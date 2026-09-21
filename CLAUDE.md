@@ -12,7 +12,8 @@ to a public source or a derivation; the validation library in
 ```
 wellsim/core/          physics, oilfield units, pure functions, no UI
   units.py             unit tables; conversion only at I/O boundaries
-  pvt/                 base.py (PVTModel, PVTState, RangeWarning), dry_gas.py, black_oil.py
+  pvt/                 base.py (PVTModel, PVTState, RangeWarning), dry_gas.py, black_oil.py,
+                       heat_capacity.py (ideal-gas cp0, k0, delta_h0 from a gravity pseudo-composition)
   ipr/gas.py           pseudo-pressure PSS gas IPR with non-Darcy D (oil.py lands in M4)
   geometry.py          flow-path segments (hydraulic diameter, area, roughness, sin theta)
   temperature.py       linear flowing profile
@@ -90,21 +91,28 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-M2 (dry-gas blowout rate end to end) is complete, and M2.5-1 (partial-penetration skin)
-landed at `35eeca9`; 389 tests pass in about 20 s. Gate G1 for the gas VLP is met against
-a published Cullender-Smith example (0.03%) and a nine-well field table; the 1422,
-2.222e-15, Jones and Geertsma constants and the Papatzacos and Brons-Marting forms are
-VERIFIED, Firoozabadi-Katz is still a placeholder. Known model limits are all surfaced
-as result warnings; informational items (the partial-penetration skin actually used) go
-on `Result.notes`. Partial penetration: `exposed_interval` (h_p), `exposed_top_offset`
-(h_1), `kv_kh` (0.1 with a warning when omitted); mechanical skin scales by h/h_p; the
-non-Darcy D carries h_p^2 with gas viscosity at p_wf and reservoir temperature.
+M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
+`35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio) have landed; 407 tests pass
+in about 25 s. Gate G1 for the gas VLP is met against a published Cullender-Smith
+example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
+constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
+still a placeholder. Known model limits are all surfaced as result warnings;
+informational items (the partial-penetration skin used, the heat-capacity composition
+and k0) go on `Result.notes`. Partial penetration: `exposed_interval` (h_p),
+`exposed_top_offset` (h_1), `kv_kh` (0.1 with a warning when omitted); mechanical skin
+scales by h/h_p; the non-Darcy D carries h_p^2 with gas viscosity at p_wf and reservoir
+temperature. Heat capacity: `core/pvt/heat_capacity.py` builds a CH4/C2H6 (or C2H6/C3H8)
+pseudo-composition from gravity and inerts (raises if the hydrocarbons come out lighter
+than methane, so a gravity inconsistent with its acid-gas fractions is an error), with
+pure-component cp FETCHED from NIST WebBook; `DryGasPVT.k_ratio(t)` feeds the sonic
+velocity everywhere; `Exit.k_override: 1.28` reproduces pre-M2.5-2 results exactly.
+The rate of `dry_gas_vertical` moved -0.03% and its choked exit pressure +1.7%.
 
 Next, in the agreed order (details in `docs/TODO-M3.md`):
 
 1. Done (M2.5-1): partial-penetration skin in the gas IPR; "rate overstated" warning retired.
-2. cp(T) ideal-gas heat capacity function for natural gas, replacing the constant
-   cp/cv 1.28 in the sonic velocity.
+2. Done (M2.5-2): ideal-gas cp(T) of a gravity pseudo-composition replaces the constant
+   cp/cv 1.28 in the sonic velocity; `Exit.k_override` keeps the old value available.
 3. Adiabatic total-enthalpy balance along the march as the first temperature model
    (real-gas enthalpy, kinetic and potential terms); Hasan-Kabir later.
 4. Contraction loss at an exit restriction or choked internal narrowing.

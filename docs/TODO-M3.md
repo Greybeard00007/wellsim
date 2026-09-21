@@ -36,7 +36,12 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
 ## Also open
 
 - Default non-Darcy beta correlation (spec open question 2); Jones is the placeholder.
-- cp/cv for the sonic velocity is a constant 1.28; replace with an ideal-gas heat capacity
-  correlation once the enthalpy model above exists (same cp).
+- Done (M2.5-2): cp/cv for the sonic velocity is the ideal-gas cp0(T)/cv0(T) of a
+  gravity pseudo-composition (`core/pvt/heat_capacity.py`, NIST WebBook data), at local
+  temperature; `Exit.k_override` reproduces the old constant 1.28. `delta_h0` (analytic
+  integral of cp0) is ready for the enthalpy balance above.
+- Real-gas isentropic exponent at internal chokes (high pressure) is not modelled; k0 is
+  ideal-gas and the sonic velocity pairs it with the real-gas isothermal (dp/drho)_T.
+  The departure-function correction belongs with the real-gas enthalpy in item 2.
 - Restriction contraction loss at an `exit_id` or a choked internal narrowing (spec 9.4).
 - Hand checks listed at the end of `docs/PROVENANCE.md`.

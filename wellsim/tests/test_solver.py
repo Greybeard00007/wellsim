@@ -173,7 +173,8 @@ def test_partial_penetration_explicit_kv_kh_and_offset(gas_case_dict):
     for r in (top, bottom):
         assert not any(w.startswith("kv_kh not given") for w in r.warnings)
         assert r.ipr["kv_kh"] == 0.25 and r.ipr["kv_kh_defaulted"] is False
-    assert "top offset 30.0 ft" in bottom.notes[0]
+    pp = [n for n in bottom.notes if n.startswith("partial penetration")]
+    assert len(pp) == 1 and "top offset 30.0 ft" in pp[0]
     assert abs(top.ipr["skin_partial_penetration"] - bottom.ipr["skin_partial_penetration"]) < 1e-10
     assert abs(top.gas_rate - bottom.gas_rate) / top.gas_rate < 1e-9
 
@@ -195,7 +196,7 @@ def test_partial_penetration_silent_at_full_pay(gas_case_dict):
         r = solve(case_from_dict(d))
         assert not any(w.startswith("partial penetration") for w in r.warnings)
         assert not any(w.startswith("kv_kh not given") for w in r.warnings)
-        assert r.notes == []
+        assert not any(n.startswith("partial penetration") for n in r.notes)
         assert r.ipr["skin_partial_penetration"] == 0.0
         assert r.ipr["skin_total"] == r.ipr["skin"]
 

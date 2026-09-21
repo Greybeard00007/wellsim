@@ -156,3 +156,8 @@ class PVTModel(ABC):
 
     @abstractmethod
     def bg(self, p: float, t: float) -> float: ...
+
+    def k_ratio(self, t: float) -> float:
+        """Ideal-gas heat capacity ratio cp0/cv0 at temperature ``t`` (degF), used for the
+        sonic velocity. Gas models implement it; others raise."""
+        raise NotImplementedError(f"{type(self).__name__} has no heat-capacity model")

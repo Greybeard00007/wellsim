@@ -27,6 +27,7 @@ import math
 import warnings
 from typing import Callable
 
+import wellsim.core.pvt.heat_capacity as heat_capacity
 from wellsim.core.pvt.base import (
     M_AIR,
     P_SC,
@@ -280,6 +281,27 @@ class DryGasPVT(PVTModel):
         self.z_method = z_method
         self._z = Z_METHODS[z_method]
         self.tpc, self.ppc = pseudocriticals(self.gas_sg, self.n2, self.co2, self.h2s)
+        # gravity-based pseudo-composition for the ideal-gas heat capacity (heat_capacity.py);
+        # raises if the gravity and inerts are inconsistent, warns above 0.90 HC gravity
+        self.composition = heat_capacity.pseudo_composition(self.gas_sg, self.n2, self.co2, self.h2s)
+
+    # --- ideal-gas heat capacity ------------------------------------------------------
+
+    def cp0_molar(self, t: float) -> float:
+        """Ideal-gas cp, Btu/(lbmol degR), at ``t`` degF."""
+        return heat_capacity.cp0_molar(t, self.composition)
+
+    def cp0_mass(self, t: float) -> float:
+        """Ideal-gas cp, Btu/(lbm degR), at ``t`` degF."""
+        return heat_capacity.cp0_mass(t, self.composition)
+
+    def k_ratio(self, t: float) -> float:
+        """Ideal-gas cp0/cv0 at ``t`` degF (warns outside 200 to 600 K)."""
+        return heat_capacity.k0(t, self.composition)
+
+    def delta_h0(self, t1: float, t2: float) -> float:
+        """Ideal-gas enthalpy change t1 -> t2 (degF), Btu/lbmol."""
+        return heat_capacity.delta_h0(t1, t2, self.composition)
 
     def z(self, p: float, t: float) -> float:
         return self._z(p / self.ppc, rankine(t) / self.tpc)

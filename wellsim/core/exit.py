@@ -8,10 +8,11 @@ Sonic velocity of a real gas, isentropic:
     c^2 = k * g_c * (dp/drho)_T      with k = cp/cv
 which reduces to the textbook c = sqrt(k Z R T g_c / M) when Z is constant. The
 isothermal derivative (drho/dp)_T is taken from the PVT model by finite difference,
-so any PVT model that gives gas density works. k is a case input (default 1.28,
-typical for a 0.6 to 0.7 gravity sweet gas at wellhead temperatures) and is a
-recognised uncertainty; the ideal-gas cp/cv of natural gas varies from about 1.32
-(methane) down to about 1.2 for heavier gases.
+so any PVT model that gives gas density works. k is the ideal-gas cp0/cv0 of the gas at
+the local temperature from the PVT model (``pvt.k_ratio(t)``, heat_capacity.py, M2.5-2)
+unless a fixed value is passed (``Exit.k_override`` in the case schema reproduces the
+pre-M2.5-2 constant 1.28). The real-gas isentropic exponent at high pressure is not
+modelled (docs/TODO-M3.md).
 
 The same Mach number is used in the marching integrator's acceleration term so that
 the integrator's singularity and the choke criterion coincide.
@@ -31,7 +32,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "G_C",
-    "K_RATIO_DEFAULT",
     "gas_mass_rate",
     "drho_dp_isothermal",
     "sonic_velocity",
@@ -41,7 +41,6 @@ __all__ = [
 ]
 
 G_C = 32.174  # lbm ft / (lbf s2)
-K_RATIO_DEFAULT = 1.28
 
 
 def gas_mass_rate(q_mscfd: float, gas_sg: float) -> float:
@@ -58,8 +57,11 @@ def drho_dp_isothermal(pvt: "PVTModel", p: float, t: float, rho: float | None = 
     return (pvt.gas_density(p + dp, t) - rho) / dp
 
 
-def sonic_velocity(pvt: "PVTModel", p: float, t: float, k: float = K_RATIO_DEFAULT, rho: float | None = None) -> float:
-    """Isentropic real-gas sonic velocity, ft/s."""
+def sonic_velocity(pvt: "PVTModel", p: float, t: float, k: float | None = None, rho: float | None = None) -> float:
+    """Isentropic real-gas sonic velocity, ft/s. ``k`` None means the PVT model's ideal-gas
+    cp0/cv0 at ``t``; a number is used as given (override)."""
+    if k is None:
+        k = pvt.k_ratio(t)
     d = drho_dp_isothermal(pvt, p, t, rho)
     if d <= 0.0:
         raise ValueError(f"non-positive drho/dp at p = {p} psia, T = {t} degF")
@@ -92,7 +94,7 @@ def _mach(pvt, p, t, w, area, k):
     return v / c, rho, v, c
 
 
-def sonic_pressure(pvt: "PVTModel", w: float, t: float, area: float, p_lo: float, k: float = K_RATIO_DEFAULT) -> float:
+def sonic_pressure(pvt: "PVTModel", w: float, t: float, area: float, p_lo: float, k: float | None = None) -> float:
     """Pressure at which mass rate ``w`` (lbm/s) through ``area`` (ft2) at ``t`` is exactly
     Mach 1. ``p_lo`` must be a pressure at which Mach >= 1 (the bracket grows upward from it).
     Used for a choked exit and for a choked internal restriction."""
@@ -115,7 +117,7 @@ def exit_state(
     p_ambient: float,
     t_exit: float,
     area: float,
-    k: float = K_RATIO_DEFAULT,
+    k: float | None = None,
 ) -> ExitState:
     """Exit pressure and Mach number for a gas rate ``q_mscfd`` discharging into ``p_ambient``.
 

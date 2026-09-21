@@ -254,9 +254,10 @@ class Exit(WellsimModel):
     exit_id: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
         default=None, description="Exit restriction ID; None means the flow-path ID at surface"
     )
-    gas_cp_cv: Annotated[float, Field(gt=1.0, lt=2.0)] = Field(
-        default=1.28,
-        description="Heat capacity ratio used for the real-gas sonic velocity in the choke check",
+    k_override: Optional[Annotated[float, Field(gt=1.0, lt=2.0)]] = Field(
+        default=None,
+        description="Fixed heat capacity ratio for the sonic velocity; None uses the ideal-gas cp0(T)/cv0(T) "
+        "of the gas at local temperature. 1.28 reproduces pre-M2.5-2 results",
     )
 
 

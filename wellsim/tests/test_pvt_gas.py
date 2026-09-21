@@ -276,13 +276,27 @@ def test_dry_gas_z_method_alternate_and_bad_name():
 def test_make_pvt_dry_gas_from_schema(gas_case_dict):
     from wellsim.cases.schema import Case
 
-    gas_case_dict["fluid"].update({"co2": 0.05, "h2s": 0.10})
+    # Gravity 0.70 (M2.5-2): the fixture's 0.65 with 15% acid gas implies a hydrocarbon
+    # molar mass of 15.55, below methane, which the heat-capacity pseudo-composition now
+    # rejects instead of clamping. 0.70 with the same inerts is consistent (M_HC 17.25).
+    gas_case_dict["fluid"].update({"gas_sg": 0.70, "co2": 0.05, "h2s": 0.10})
     gas_case_dict["options"] = {"correlations": {"gas_z": "hall_yarborough"}}
     case = Case.model_validate(gas_case_dict)
     pvt = make_pvt(case.fluid, case.options.correlations)
     assert isinstance(pvt, DryGasPVT)
     assert pvt.z_method == "hall_yarborough"
-    tpc, ppc = sutton_pseudocriticals(0.65)
+    tpc, ppc = sutton_pseudocriticals(0.70)
     tpc_c, ppc_c, _ = wichert_aziz(tpc, ppc, 0.05, 0.10)
     assert pvt.tpc == pytest.approx(tpc_c) and pvt.ppc == pytest.approx(ppc_c)
     assert 0.7 < pvt.state(5000.0, 200.0).z < 1.1
+
+
+def test_make_pvt_rejects_gravity_inconsistent_with_inerts(gas_case_dict):
+    # COMPUTED (M2.5-2): 0.65 gravity with 5% CO2 and 10% H2S leaves the hydrocarbons
+    # lighter than methane; the solver raises rather than clamps.
+    from wellsim.cases.schema import Case
+
+    gas_case_dict["fluid"].update({"co2": 0.05, "h2s": 0.10})
+    case = Case.model_validate(gas_case_dict)
+    with pytest.raises(ValueError, match="below methane"):
+        make_pvt(case.fluid, case.options.correlations)
