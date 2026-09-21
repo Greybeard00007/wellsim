@@ -1,0 +1,111 @@
+# wellsim: briefing for a fresh session
+
+## Purpose
+
+Personal steady-state blowout-rate and dynamic-kill simulator (Stage 1 spec in
+`docs/wellsim-stage1-spec.md`). Every physics number it reports must be traceable
+to a public source or a derivation; the validation library in
+`docs/wellsim-validation-library.md` defines the gates.
+
+## Repo layout
+
+```
+wellsim/core/          physics, oilfield units, pure functions, no UI
+  units.py             unit tables; conversion only at I/O boundaries
+  pvt/                 base.py (PVTModel, PVTState, RangeWarning), dry_gas.py, black_oil.py
+  ipr/gas.py           pseudo-pressure PSS gas IPR with non-Darcy D (oil.py lands in M4)
+  geometry.py          flow-path segments (hydraulic diameter, area, roughness, sin theta)
+  temperature.py       linear flowing profile
+  friction.py          Colebrook-White
+  exit.py              real-gas sonic velocity, Mach-1 exit check, sonic_pressure()
+  vlp/march.py         marching integrator, regular through Mach 1, internal-choke reset
+  vlp/correlations/    single_phase_gas.py (multiphase lands in M3)
+  nodal.py             scan + Brent, dual rate/pressure convergence, stability flags
+  numerics.py          own brent()/bracket (no scipy in the solver path)
+  solver.py            solve(case) -> Result, pure; collects every warning
+wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml
+wellsim/tests/         pytest; every expected value carries a provenance tag
+docs/                  spec, validation library, PROVENANCE.md, TODO-M3.md
+```
+
+## Running things
+
+```
+.venv\Scripts\python -m pytest            # pyproject already adds -q; do not add another -q (it hides the summary)
+.venv\Scripts\python -c "from wellsim.cases.loader import load_case; from wellsim.core.solver import solve; r = solve(load_case('wellsim/cases/examples/dry_gas_vertical.yaml')); print(r.gas_rate, r.pwf, r.exit.p, r.exit.choked, r.choke_md, r.warnings)"
+```
+
+Examples: `dry_gas_vertical` (choked exit, ~587 MMscf/d), `dry_gas_big_bore_liner`
+(casing over 6 in open hole, unchoked narrowing), `dry_gas_parted_tubing` (choke at
+the 500 ft restriction, exit choked too), `black_oil_annulus_kill` (raises
+NotImplementedError until M4). Diagnostic scripts run with `PYTHONPATH=.` and live in
+the session scratchpad, never in the repo.
+
+## Provenance rules
+
+`docs/PROVENANCE.md` lists every value a test compares against, with one tag:
+
+- FETCHED: read from a named page or PDF in-session (secondary unless the paper is named)
+- COMPUTED: derived in the test, or an internal-consistency / trend check
+- MEMORY: recalled from a publication, not verified against it
+- NEEDS HAND CHECK: MEMORY item that a gate depends on; listed at the end of the doc
+- VERIFIED: independently checked by the owner against a named source or hand derivation
+
+Every test value carries its tag in a comment, and the doc gets a row when a test is
+added. Never cite a source as consulted when it was not. When a value cannot be
+confirmed, keep the test on the stated assumption and record the gap; do not tune inputs
+to make it pass.
+
+## Working conventions
+
+- Diagnostics are printed and reported, not committed. Commit only what the owner asks
+  for, with the message they give.
+- Tolerances are never loosened without the owner's explicit approval; an outlier is
+  documented and tested as an outlier (see D40 in PROVENANCE.md).
+- Assumptions become warnings on the result, never silent defaults (defaulted exit
+  temperature, partial penetration, choked exit or restriction, extrapolated
+  correlations via RangeWarning).
+- The solver raises rather than clamps: Mach > 1 outside the choke logic raises
+  SupersonicError; correlations warn but never clamp inputs.
+- Report numbers faithfully; state what was and was not verified.
+- Commit messages end with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`.
+
+## Environment traps (Windows 11, project .venv, Python 3.13)
+
+- Git Bash heredocs containing apostrophes or triple quotes fail to parse. Write patch
+  scripts and long files with the Write tool, then run them; keep heredocs quote-free.
+- `PYTHONIOENCODING=utf-8` when printing extracted PDF text (cp1252 console).
+- Importing `scipy.optimize` was once blocked by an application-control policy; the
+  solver path uses its own Brent for that reason. Keep scipy out of hot loops.
+- No poppler: read PDFs with `pypdf` (`PdfReader(...).extract_text()`).
+- Many textbook aggregator sites (GlobalSpec, ScienceDirect topics, ResearchGate,
+  scribd, petrowiki, PSU e-education) refuse WebFetch; university eprint PDFs work.
+- Git warns about LF to CRLF on every commit; harmless.
+
+## Git
+
+Remote `origin` is `a private homelab remote (address not published)` (homelab,
+SSH, works without prompts). Branch `main` only. Push after each commit the owner asks
+to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
+
+## Current state
+
+M2 (dry-gas blowout rate end to end) is complete and pushed at `614d1e7`; 372 tests pass
+in about 11 s. Gate G1 for the gas VLP is met against a published Cullender-Smith example
+(0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma constants
+are VERIFIED, Firoozabadi-Katz is still a placeholder. Known model limits are all
+surfaced as result warnings.
+
+Next, in the agreed order (details in `docs/TODO-M3.md`):
+
+1. Partial-penetration skin in the gas IPR; retire the "rate overstated" warning.
+2. cp(T) ideal-gas heat capacity function for natural gas, replacing the constant
+   cp/cv 1.28 in the sonic velocity.
+3. Adiabatic total-enthalpy balance along the march as the first temperature model
+   (real-gas enthalpy, kinetic and potential terms); Hasan-Kabir later.
+4. Contraction loss at an exit restriction or choked internal narrowing.
+5. Decide the default non-Darcy beta correlation (spec open question 2).
+6. Then M3 proper: multiphase correlations, gates G1 and G2.
+
+Hand checks still owed are listed at the end of `docs/PROVENANCE.md`; the black-oil
+ones (Standing, Vasquez-Beggs) must be done before M4.
