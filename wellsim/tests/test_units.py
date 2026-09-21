@@ -17,7 +17,10 @@ from wellsim.core.units import (
     "value, unit, kind, expected",
     [
         (1.0, "bar", "pressure", 14.503773773),
-        (0.0, "psig", "pressure", 14.695950),
+        (0.0, "psig", "pressure", 14.7),
+        (5000.0, "psig", "pressure", 5014.7),
+        (0.0, "barg", "pressure", 14.7),
+        (1.0, "atm", "pressure", 14.695950),
         (100.0, "degC", "temperature", 212.0),
         (273.15, "K", "temperature", 32.0),
         (671.67, "degR", "temperature", 212.0),
@@ -61,7 +64,7 @@ def test_roundtrip_every_unit(kind):
 def test_convert_infers_kind():
     assert convert(1.0, "bar", "psia") == pytest.approx(14.503773773)
     assert convert(212.0, "degF", "degC") == pytest.approx(100.0)
-    assert convert(1000.0, "psig", "psia") == pytest.approx(1014.69595)
+    assert convert(1000.0, "psig", "psia") == pytest.approx(1014.7)
 
 
 def test_convert_ambiguous_needs_kind():
@@ -118,7 +121,7 @@ def test_parse_quantity_rejects_garbage():
 
 def test_coerce_forms():
     assert coerce(3500, "pressure") == 3500.0
-    assert coerce("3500 psig", "pressure") == pytest.approx(3514.69595)
+    assert coerce("3500 psig", "pressure") == pytest.approx(3514.7)
     assert coerce("3500", "pressure") == 3500.0
     assert coerce({"value": 250, "unit": "bar"}, "pressure") == pytest.approx(3625.943443)
     assert coerce({"value": "250 bar"}, "pressure") == pytest.approx(3625.943443)
