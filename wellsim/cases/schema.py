@@ -363,8 +363,11 @@ class Correlations(WellsimModel):
     gas_viscosity: Literal["lee_gonzalez_eakin"] = "lee_gonzalez_eakin"
     water: Literal["mccain"] = "mccain"
     surface_tension: Literal["baker_swerdloff"] = "baker_swerdloff"
-    non_darcy_beta: Literal["jones", "geertsma", "firoozabadi_katz"] = Field(
-        default="jones", description="Turbulence factor correlation for the gas IPR; geertsma needs porosity"
+    non_darcy_beta: Literal["auto", "jones", "geertsma", "firoozabadi_katz"] = Field(
+        default="auto",
+        description="Turbulence factor correlation for the gas IPR. 'auto' (default, M2.5-5): Jones when only "
+        "permeability is given, Geertsma when reservoir.porosity is also supplied; the result notes which "
+        "was used. geertsma needs porosity; firoozabadi_katz is an unattributed placeholder",
     )
     vlp: Optional[list[VlpCorrelation]] = Field(
         default=None, description="Correlations to run; None means the default for the fluid type"

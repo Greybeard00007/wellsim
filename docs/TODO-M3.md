@@ -66,7 +66,11 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   0.9 s); unloaded the same solves take 0.28, 0.18 and 0.22 s. Timing on this box
   varies 4x with load, so budget checks need a quiet machine or a relative measure.
 
-- Default non-Darcy beta correlation (spec open question 2); Jones is the placeholder.
+- Done (M2.5-5): default non-Darcy beta is `auto`: Jones when only permeability is
+  given, Geertsma when porosity is also supplied; the result notes which was used and
+  why. Spec open question 2 is closed.
+- Inverse mode: back out effective kh from an observed rate or shut-in pressure; typical
+  inputs are a schematic, survey and DDRs only.
 - Done (M2.5-2): cp/cv for the sonic velocity is the ideal-gas cp0(T)/cv0(T) of a
   gravity pseudo-composition (`core/pvt/heat_capacity.py`, NIST WebBook data), at local
   temperature; `Exit.k_override` reproduces the old constant 1.28. `delta_h0` (analytic

@@ -97,7 +97,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD `f800a14` (this handoff commit sits on top). 558 tests: 557 run by default in
+HEAD: "M2.5-5: default beta decided" on top of `6ce0b88`. 559 tests: 558 run by default in
 25 to 140 s depending on machine load, plus one wall-time test behind `-m perf`.
 Gate G1 (gas VLP) holds against a published Cullender-Smith example (0.03%) and a
 nine-well field table; the nine wells are pinned bit-for-bit on the profile path.
@@ -138,8 +138,12 @@ Known biases and rules:
 - Wellbore heat transfer is not modelled: cooling is overstated at low rates.
 - Every table for the owner fits 80 columns; every summary also goes to out/last_summary.md.
 
+- M2.5-5 default non-Darcy beta decided: `auto` = Jones with permeability only, Geertsma
+  when porosity is supplied, named on the result notes (spec open question 2 closed).
+
 Still open (details in `docs/TODO-M3.md` and the hand-check list in `docs/PROVENANCE.md`):
-default non-Darcy beta (Jones is the placeholder); Firoozabadi-Katz curve-fit attribution;
-black-oil hand checks (Standing, Vasquez-Beggs) before M4; performance pass before Monte
-Carlo (the parted-tubing case runs 0.7 s quiet, over 1 s loaded); Hasan-Kabir heat
-transfer; gradual tapers (every area change is sudden); then M3 multiphase, gates G1/G2.
+Firoozabadi-Katz curve-fit attribution; black-oil hand checks (Standing, Vasquez-Beggs)
+before M4; performance pass before Monte Carlo (the parted-tubing case runs 0.7 s quiet,
+over 1 s loaded); Hasan-Kabir heat transfer; gradual tapers (every area change is
+sudden); inverse mode (back out kh from an observed rate or shut-in pressure with only a
+schematic, survey and DDRs); then M3 multiphase, gates G1/G2.

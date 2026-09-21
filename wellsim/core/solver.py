@@ -169,13 +169,28 @@ def solve(case: Case) -> Result:
         tvd_res = case.well.md_to_tvd(res.depth_md)
         h_res = enthalpy(pvt, res.pressure, res.temperature) / m_gas if adiabatic else None  # Btu/lbm
 
+        # default non-Darcy beta (M2.5-5): Geertsma when porosity is supplied, else Jones
+        beta_choice = opts.correlations.non_darcy_beta
+        if beta_choice == "auto":
+            beta_method = "geertsma" if res.porosity is not None else "jones"
+            beta_reason = (
+                "porosity supplied, so Geertsma (phi^-5.5 k^-0.5)" if res.porosity is not None
+                else "only permeability supplied, so Jones (k^-1.55)"
+            )
+        else:
+            beta_method = beta_choice
+            beta_reason = f"{beta_choice} requested in options.correlations.non_darcy_beta"
         ipr = GasIPR(
             pvt=pvt, p_res=res.pressure, t_res=res.temperature, k=res.permeability, h=res.net_pay,
             r_e=res.drainage_radius, r_w=res.wellbore_radius, skin=res.skin, h_p=res.exposed_interval,
             h_1=res.exposed_top_offset, kv_kh=res.kv_kh,
-            beta=res.non_darcy_beta, beta_method=opts.correlations.non_darcy_beta, porosity=res.porosity,
+            beta=res.non_darcy_beta, beta_method=beta_method, porosity=res.porosity,
         )
         notes: list[str] = []
+        if res.non_darcy_beta is not None:
+            notes.append(f"non-Darcy beta: user value {res.non_darcy_beta:.4g} 1/ft (correlations not used)")
+        else:
+            notes.append(f"non-Darcy beta: {ipr.beta_source} = {ipr.beta:.4g} 1/ft ({beta_reason})")
         comp = pvt.composition
         hc = ", ".join(f"{n} {y:.3f}" for n, y in comp.fractions.items() if y > 0.0)
         if adiabatic:
