@@ -8,16 +8,22 @@ WebBook gas-phase thermochemistry pages on 21 Sep 2026 (see docs/PROVENANCE.md):
     C2H6  table, Gurvich, Veyts et al. 1989   webbook.nist.gov/cgi/cbook.cgi?ID=C74840&Mask=1
     C3H8  table, Chao 1973                    webbook.nist.gov/cgi/cbook.cgi?ID=C74986&Mask=1
     N2    Shomate 100-500 K and 500-2000 K    webbook.nist.gov/cgi/cbook.cgi?ID=C7727379&Mask=1
-    CO2   Shomate 298-1200 K                  webbook.nist.gov/cgi/cbook.cgi?ID=C124389&Mask=1
-    H2S   Shomate 298-1400 K                  webbook.nist.gov/cgi/cbook.cgi?ID=C7783064&Mask=1
+    CO2   table: NIST fluid data (Span-Wagner 1996) at 0.01 MPa, 216.59 to 291.59 K,
+          webbook.nist.gov/cgi/fluid.cgi?ID=C124389&Type=IsoBar&P=0.01 ..., plus the
+          JANAF (Chase 1998) rows 300 to 700 K from cbook.cgi?ID=C124389&Mask=1&Type=JANAFG
+    H2S   table: NIST fluid data (Lemmon-Span 2006) at 0.01 MPa, 200 to 300 K,
+          fluid.cgi?ID=C7783064&Type=IsoBar&P=0.01 ..., plus the JANAF rows 298 to 700 K
+          from cbook.cgi?ID=C7783064&Mask=1&Type=JANAFG
 
-The hydrocarbons use a quartic in T (K) fitted at import to the fetched table rows from
-200 to 700 K (COMPUTED fit; max error against the table between 200 and 600 K is tested
-below 0.3%). NIST gives a methane Shomate fit only from 298 K and it extrapolates 8%
-high at 200 K, so the table fit is used for all three hydrocarbons. The inert Shomate
-fits for CO2 and H2S start at 298 K; between 200 and 298 K they are extrapolated with no
-fetched check (documented in PROVENANCE.md). Molecular weights are the values printed
-on the same NIST pages.
+Every component except N2 uses a quartic in T (K) fitted at import to the fetched table
+rows from 200 to 700 K (COMPUTED fit; max error against the table between 200 and 600 K
+is tested below 0.3%). NIST gives Shomate fits for CH4, CO2 and H2S only from 298 K and
+they extrapolate poorly below it (methane 8% high at 200 K, CO2 2.2% low at 216.6 K,
+H2S 1.6% high at 200 K against the fluid data), so the table fits are used. The fluid
+data at 0.01 MPa are real-gas values; the pressure departure at 0.01 MPa is far below
+the 0.3% fit tolerance. CO2 fluid data start at the triple point (216.59 K); 200 to
+216.59 K is fit extrapolation. Molecular weights are the values printed on the NIST
+compound pages.
 
 Pseudo-composition from gravity (modelling decision, COMPUTED):
     M_mix = M_air gamma; inerts removed by mole fraction give M_HC; the hydrocarbon
@@ -81,16 +87,24 @@ CP_TABLES = {
              (500.0, 77.94), (600.0, 89.19), (700.0, 99.14)),
     "C3H8": ((150.0, 48.79), (200.0, 56.07), (273.15, 68.74), (298.15, 73.60), (300.0, 73.93),
              (400.0, 94.01), (500.0, 112.59), (600.0, 128.70), (700.0, 142.67)),
+    # fluid.cgi isobar rows (Span-Wagner 1996, vapor, 0.01 MPa) then JANAF (Chase 1998) rows
+    "CO2": ((216.59, 33.282), (241.59, 34.488), (266.59, 35.696), (291.59, 36.870),
+            (300.0, 37.22), (400.0, 41.34), (500.0, 44.61), (600.0, 47.32), (700.0, 49.57)),
+    # fluid.cgi isobar rows (Lemmon-Span 2006, vapor, 0.01 MPa) then JANAF (Chase 1998) rows
+    "H2S": ((200.0, 33.591), (225.0, 33.617), (250.0, 33.734), (275.0, 33.923), (300.0, 34.172),
+            (298.0, 34.20), (300.0, 34.22), (400.0, 35.54), (500.0, 37.20), (600.0, 38.97), (700.0, 40.76)),
 }
 
 # FETCHED: Shomate coefficients (A, B, C, D, E) with their stated ranges; F, G, H not needed
 # for cp or for cp integrals between two temperatures.
 #   cp = A + B t + C t^2 + D t^3 + E / t^2,  t = T / 1000
+# Only N2 keeps a Shomate form (its 100 to 500 K set covers the range). The fetched CO2
+# (298 to 1200 K: 24.99735, 55.18696, -33.69137, 7.948387, -0.136638) and H2S (298 to
+# 1400 K: 26.88412, 18.67809, 3.434203, -3.378702, 0.135882) sets are recorded in
+# PROVENANCE.md and not used, because they miss the fluid data below 298 K by more than 1%.
 SHOMATE = {
     "N2": (((100.0, 500.0), (28.98641, 1.853978, -9.647459, 16.63537, 0.000117)),
            ((500.0, 2000.0), (19.50583, 19.88705, -8.598535, 1.369784, 0.527601))),
-    "CO2": (((298.0, 1200.0), (24.99735, 55.18696, -33.69137, 7.948387, -0.136638)),),
-    "H2S": (((298.0, 1400.0), (26.88412, 18.67809, 3.434203, -3.378702, 0.135882)),),
 }
 
 _FIT_DEGREE = 4
@@ -168,23 +182,24 @@ def _shomate_integral(coef, t1_k: float, t2_k: float) -> float:
 class GasComposition:
     """Mole fractions of the six components and the mixture molar mass, lbm/lbmol.
 
-    ``hc_poly`` is the mole-fraction-weighted sum of the hydrocarbon quartics (highest
-    power first) and ``inerts`` the (fraction, name) pairs with y > 0, both precomputed so
-    the per-call evaluation in the march is plain Python arithmetic."""
+    ``table_poly`` is the mole-fraction-weighted sum of the table-fitted quartics (highest
+    power first) and ``shomate_parts`` the (fraction, name) pairs with y > 0 for the
+    Shomate components, both precomputed so the per-call evaluation in the march is plain
+    Python arithmetic."""
 
     fractions: dict[str, float]
     molar_mass: float
     hc_gravity: float
     hc_split: tuple[str, str]
-    hc_poly: tuple[float, ...] = field(default=(), repr=False, compare=False)
-    inerts: tuple[tuple[float, str], ...] = field(default=(), repr=False, compare=False)
+    table_poly: tuple[float, ...] = field(default=(), repr=False, compare=False)
+    shomate_parts: tuple[tuple[float, str], ...] = field(default=(), repr=False, compare=False)
 
     def cp_j(self, t_k: float) -> float:
         """Mixture ideal-gas cp, J/(mol K), T in K; no range check."""
         acc = 0.0
-        for c in self.hc_poly:
+        for c in self.table_poly:
             acc = acc * t_k + c
-        for y, name in self.inerts:
+        for y, name in self.shomate_parts:
             acc += y * component_cp_j(t_k, name)
         return acc
 
@@ -211,9 +226,12 @@ def pseudo_composition(gas_sg: float, n2: float = 0.0, co2: float = 0.0, h2s: fl
     m_hc = (m_mix - m_inert) / y_hc
     m1, m2, m3 = MOLAR_MASS["CH4"], MOLAR_MASS["C2H6"], MOLAR_MASS["C3H8"]
     if m_hc < m1 * (1.0 - 1e-9):
+        sg_min = (m1 * y_hc + m_inert) / M_AIR  # all-methane hydrocarbons with the same inerts
         raise ValueError(
-            f"hydrocarbon molar mass {m_hc:.3f} from gravity {gas_sg:.4f} and inerts is below methane "
-            f"({m1}); the gravity or the inert fractions are inconsistent"
+            f"hydrocarbon molar mass {m_hc:.3f} from gravity {gas_sg:.4f} with inerts "
+            f"n2 {n2:.4f}, co2 {co2:.4f}, h2s {h2s:.4f} is below methane ({m1}); the minimum feasible "
+            f"mixture gravity for these inert fractions is {sg_min:.4f} (pure methane hydrocarbons). "
+            "The gravity or the inert fractions are inconsistent; nothing is clamped"
         )
     if m_hc > m3 * (1.0 + 1e-9):
         raise ValueError(
@@ -232,9 +250,9 @@ def pseudo_composition(gas_sg: float, n2: float = 0.0, co2: float = 0.0, h2s: fl
         hc = {"CH4": 0.0, "C2H6": (1.0 - x) * y_hc, "C3H8": x * y_hc}
     fractions = {**hc, "N2": n2, "CO2": co2, "H2S": h2s}
     fractions = {k: max(v, 0.0) for k, v in fractions.items()}
-    hc_poly = tuple(float(v) for v in sum(fractions[n] * _POLY[n] for n in CP_TABLES))
-    inerts = tuple((fractions[n], n) for n in SHOMATE if fractions[n] > 0.0)
-    return GasComposition(fractions, m_mix, hc_gravity, split, hc_poly, inerts)
+    table_poly = tuple(float(v) for v in sum(fractions[n] * _POLY[n] for n in CP_TABLES))
+    shomate_parts = tuple((fractions[n], n) for n in SHOMATE if fractions[n] > 0.0)
+    return GasComposition(fractions, m_mix, hc_gravity, split, table_poly, shomate_parts)
 
 
 # --- mixture API, oilfield units ------------------------------------------------------
