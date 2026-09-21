@@ -69,9 +69,9 @@ def test_operating_point_lies_on_both_curves(example_result):
     assert abs(op.q - r.gas_rate) < 1e-9
     # the IPR pwf at the operating rate and the VLP pwf from the final march agree
     assert abs(op.pwf - r.pwf) < 10.0 * case.options.numerics.vlp_pressure_tol
-    # scan curves bracket the operating point
+    # scan curves bracket the operating point (pwf-space scan lists rates in decreasing order)
     qs = np.array(r.nodal.q_scan)
-    assert qs[0] < op.q < qs[-1]
+    assert qs.min() < op.q < qs.max()
 
 
 def test_result_is_pure_and_carries_inputs(example_result):

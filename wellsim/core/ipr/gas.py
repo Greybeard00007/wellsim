@@ -186,19 +186,44 @@ class GasIPR:
         self.c = IPR_CONSTANT * self.t_r / (self.k * self.h)
         self.m = PseudoPressure(self.pvt, self.t_res, 1.05 * self.p_res)
         self.m_res = self.m(self.p_res)
-        # Absolute open flow: the maximum of rate(p). With D carrying mu at p_wf the curve
-        # turns over by ~0.1% a few hundred psi above atmospheric (mu falls, D rises, while
-        # m(p) has nothing left to give), so the maximum is located by a coarse scan rather
-        # than assumed at p = 14.7.
-        p_hi = min(1500.0, self.p_res)
-        best_p, best_q = 14.7, self.rate(14.7)
-        n = 30
-        for i in range(1, n + 1):
-            p = 14.7 + (p_hi - 14.7) * i / n
-            q = self.rate(p)
-            if q > best_q:
-                best_p, best_q = p, q
-        self.p_aof, self.q_aof = best_p, best_q
+        # Absolute open flow: the maximum of the raw rate(p). With D carrying mu at p_wf the
+        # curve turns over above atmospheric (mu falls, D rises, while m(p) has nothing left
+        # to give); for a thin interval the turnover can sit at hundreds of psi. The maximum
+        # is located by a scan over the whole [14.7, p_res] range refined by golden section,
+        # and rate(p) is capped at it below p_aof (flat cap; see rate()).
+        self.p_aof, self.q_aof = self._locate_maximum()
+
+    def _locate_maximum(self) -> tuple[float, float]:
+        p_lo, p_hi = 14.7, self.p_res
+        n = 60
+        ps = [p_lo + (p_hi - p_lo) * i / n for i in range(n + 1)]
+        qs = [self._rate_raw(p) for p in ps]
+        i = max(range(n + 1), key=lambda j: qs[j])
+        a = ps[max(i - 1, 0)]
+        b = ps[min(i + 1, n)]
+        if a == b:
+            return ps[i], qs[i]
+        # golden-section maximisation on [a, b]
+        g = (math.sqrt(5.0) - 1.0) / 2.0
+        x1 = b - g * (b - a)
+        x2 = a + g * (b - a)
+        f1, f2 = self._rate_raw(x1), self._rate_raw(x2)
+        for _ in range(60):
+            if f1 < f2:
+                a, x1, f1 = x1, x2, f2
+                x2 = a + g * (b - a)
+                f2 = self._rate_raw(x2)
+            else:
+                b, x2, f2 = x2, x1, f1
+                x1 = b - g * (b - a)
+                f1 = self._rate_raw(x1)
+            if b - a < 1e-6:
+                break
+        p_best = x1 if f1 >= f2 else x2
+        q_best = max(f1, f2)
+        if qs[i] > q_best:
+            p_best, q_best = ps[i], qs[i]
+        return p_best, q_best
 
     # --- non-Darcy ---------------------------------------------------------------
 
@@ -212,7 +237,19 @@ class GasIPR:
     # --- the two directions ------------------------------------------------------
 
     def rate(self, p_wf: float) -> float:
-        """Gas rate, Mscf/d, for a flowing bottomhole pressure. 0 if p_wf >= p_res."""
+        """Gas rate, Mscf/d, for a flowing bottomhole pressure. 0 if p_wf >= p_res. Below
+        the pressure of maximum rate (``p_aof``) the rate is capped at that maximum
+        (``q_aof``): the raw curve's turnover there is an artefact of D carrying mu(p_wf),
+        not a physical decline (owner decision, nodal solve in pwf space)."""
+        if p_wf < self.p_aof:
+            return self.q_aof
+        return self._rate_raw(p_wf)
+
+    def cap_active(self, p_wf: float) -> bool:
+        return p_wf < self.p_aof
+
+    def _rate_raw(self, p_wf: float) -> float:
+        """Uncapped rate(p_wf) from the deliverability equation."""
         if p_wf >= self.p_res:
             return 0.0
         dm = self.m_res - self.m(max(p_wf, 0.0))
@@ -254,4 +291,6 @@ class GasIPR:
             "kv_kh_defaulted": self.kv_kh_defaulted,
             "geometry_term": self.geom,
             "non_darcy": self.include_non_darcy,
+            "q_aof": self.q_aof,
+            "p_aof": self.p_aof,
         }

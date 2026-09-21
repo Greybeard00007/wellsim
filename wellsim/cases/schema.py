@@ -373,7 +373,13 @@ class Numerics(WellsimModel):
         gt=0, description="Nodal convergence also requires |pwf_ipr - pwf_vlp| within this at the operating point"
     )] = 0.5
     nodal_scan_points: Annotated[int, Field(ge=4, le=200)] = Field(
-        default=16, description="Rate grid points scanned for intersections before Brent refinement"
+        default=16, description="Grid points scanned for intersections before Brent refinement"
+    )
+    nodal_space: Literal["pwf", "rate"] = Field(
+        default="pwf",
+        description="'pwf': root of pwf_vlp(q_ipr(pwf)) - pwf between ambient and reservoir pressure "
+        "(default; single-valued for any IPR). 'rate': the pre-closeout scan and Brent in rate, kept "
+        "for one release",
     )
 
 

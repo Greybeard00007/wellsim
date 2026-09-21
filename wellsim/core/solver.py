@@ -12,6 +12,7 @@ Every RangeWarning raised anywhere inside is collected onto the result.
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -22,7 +23,7 @@ from wellsim.cases.schema import Case
 from wellsim.core.exit import ExitState, exit_state, exit_state_adiabatic, gas_mass_rate
 from wellsim.core.geometry import FlowSegment, exit_area, flow_path_segments
 from wellsim.core.ipr.gas import GasIPR
-from wellsim.core.nodal import NodalResult, find_operating_point
+from wellsim.core.nodal import NodalResult, find_operating_point, find_operating_point_pwf
 from wellsim.core.pvt import collect_range_warnings, make_pvt
 from wellsim.core.pvt.base import M_AIR
 from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU, enthalpy, isenthalpic_outlet_temperature
@@ -225,8 +226,18 @@ def solve(case: Case) -> Result:
         # because D carries mu(p_wf), and an operating point can sit between rate(p_amb)
         # and that peak
         q_max = ipr.aof()
-        if q_max <= 0.0:
+        if q_max <= 0.0 or res.pressure <= p_amb:
             nodal = NodalResult([], [], [], [], None, "no_flow", ["reservoir pressure is at or below ambient"])
+        elif num.nodal_space == "pwf":
+
+            def pwf_vlp_inf(q: float) -> float:
+                v = pwf_vlp(q)
+                return math.inf if v is None else v
+
+            nodal = find_operating_point_pwf(
+                ipr.rate, pwf_vlp_inf, p_amb, res.pressure, n_scan=num.nodal_scan_points,
+                pressure_tol=num.pressure_tol, rate_tol=num.rate_tol,
+            )
         else:
             nodal = find_operating_point(
                 ipr.pwf, pwf_vlp, 1e-3 * q_max, q_max, n_scan=num.nodal_scan_points, rate_tol=num.rate_tol,
@@ -302,6 +313,12 @@ def solve(case: Case) -> Result:
                 )
             else:
                 temp_info["sandface_t"] = res.temperature
+            if ipr.cap_active(pwf):
+                notes.append(
+                    f"IPR capped at its maximum: pwf {pwf:.0f} psia is below the pressure of maximum rate "
+                    f"{ipr.p_aof:.0f} psia, so the inflow is held at {ipr.q_aof:.0f} Mscf/d (the raw curve's "
+                    "turnover below that pressure is an artefact of D carrying mu at pwf)"
+                )
             if q >= 0.99 * ipr.q_aof:
                 notes.append(
                     f"reservoir-limited, wellbore backpressure negligible: the operating rate {q:.0f} Mscf/d "

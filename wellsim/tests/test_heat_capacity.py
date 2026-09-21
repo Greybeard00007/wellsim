@@ -249,17 +249,19 @@ def test_k_override_reproduces_pre_change_rate():
     # commit 96c9a61 before this change: 586799.5424418742 Mscf/d (pwf 4068.2932 psia, exit
     # 212.2462 psia). M2.5-3a replaced the forward-difference (dp/drho)_T with the analytic
     # form, moving it by -8.7e-7 relative to 586799.0326747787 (pwf 4068.2950, exit 212.2394).
-    # The M2.5-3b closeout scan to the IPR maximum moved it again by -3.0e-10 to
-    # 586799.032499237 (pwf 4068.295046609809, exit 212.2394269301541); k_override = 1.28
-    # reproduces that value exactly and the 96c9a61 value to 1e-5.
+    # The M2.5-3b closeout scan to the IPR maximum moved it by -3.0e-10 to 586799.032499237
+    # (pwf 4068.295046609809, exit 212.2394269301541); the pwf-space nodal solve (root
+    # converged to 1e-6 psi) moved it by +2.2e-8 to 586799.0457176144 (pwf 4068.2951397330726,
+    # exit 212.2394317088271). k_override = 1.28 reproduces that value exactly and the
+    # 96c9a61 value to 1e-5.
     case = load_case(EXAMPLES_DIR / "dry_gas_vertical.yaml")
     d = case_to_dict(case)
     d["exit"]["k_override"] = 1.28
     r = solve(case_from_dict(d))
-    assert r.gas_rate == pytest.approx(586799.032499237, rel=1e-12)
+    assert r.gas_rate == pytest.approx(586799.0457176144, rel=1e-12)
     assert r.gas_rate == pytest.approx(586799.5424418742, rel=1e-5)
-    assert r.pwf == pytest.approx(4068.295046609809, rel=1e-9)
-    assert r.exit.p == pytest.approx(212.2394269301541, rel=1e-9)
+    assert r.pwf == pytest.approx(4068.2951397330726, rel=1e-9)
+    assert r.exit.p == pytest.approx(212.2394317088271, rel=1e-9)
     assert r.correlations["heat_capacity_ratio"] == "k_override"
     assert any("k_override = 1.28" in w for w in r.warnings)
 

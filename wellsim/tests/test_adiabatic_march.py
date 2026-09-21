@@ -181,13 +181,16 @@ def test_fanno_choking_length_and_temperature_profile(m_in):
 def test_profile_mode_and_k_override_reproduce_0dc1bad():
     # COMPUTED regression: rates on the profile temperature path (ideal-gas k0; and
     # k_override 1.28), reproduced to 1e-9 by model 'profile' and by k_override alone.
-    # Values as of the M2.5-3b closeout, when the nodal scan was extended to the true IPR
-    # maximum; at 0dc1bad they were 586648.8658039935, 613182.922833526, 72351.44504419934
-    # (moved by -2.7e-10, -2.1e-6, +7.3e-6 relative from the changed scan grid).
+    # Values with the pwf-space nodal solve (default since 0a10f1d's successor): the root
+    # is converged to 1e-6 psi. History: 0dc1bad (rate space) 586648.8658039935,
+    # 613182.922833526, 72351.44504419934; 0a10f1d (rate space, scan to the IPR maximum)
+    # 586648.8656466319, 613181.6118758222, 72351.97522397226. The pwf-space values differ
+    # from those by +2.0e-8, -1.2e-5, -7.3e-6 relative: the rate-space Brent stopped at a
+    # 0.5 psi residual, which is ~1e-5 in rate.
     expected_profile = {
-        "dry_gas_vertical": 586648.8656466319,
-        "dry_gas_big_bore_liner": 613181.6118758222,
-        "dry_gas_parted_tubing": 72351.97522397226,
+        "dry_gas_vertical": 586648.877532835,
+        "dry_gas_big_bore_liner": 613174.0972666596,
+        "dry_gas_parted_tubing": 72351.44439532896,
     }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RangeWarning)
@@ -202,7 +205,7 @@ def test_profile_mode_and_k_override_reproduce_0dc1bad():
         d = case_to_dict(load_case(EXAMPLES_DIR / "dry_gas_vertical.yaml"))
         d["exit"]["k_override"] = 1.28  # adiabatic requested by default, override forces the old path
         r = solve(case_from_dict(d))
-        assert rel(r.gas_rate, 586799.032499237) < 1e-9  # 586799.0326747787 at 0dc1bad
+        assert rel(r.gas_rate, 586799.0457176144) < 1e-9  # 586799.032499237 at 0a10f1d (rate space)
         assert any(w.startswith("k_override = 1.28 forces") for w in r.warnings)
         assert r.temperature["model"] == "profile"
 
@@ -277,8 +280,8 @@ def test_ipr_peak_above_ambient_still_finds_operating_point():
         d["reservoir"]["kv_kh"] = 0.1
         r = solve(case_from_dict(d))
     assert r.flowing and r.nodal.status == "ok"
-    assert r.nodal.q_scan[-1] > r.nodal.q_scan[-2]
-    assert r.gas_rate > 0.99 * r.nodal.q_scan[-1]
+    assert min(r.nodal.q_scan) <= r.gas_rate <= max(r.nodal.q_scan)
+    assert r.gas_rate > 0.99 * max(r.nodal.q_scan)
     assert any(n.startswith("reservoir-limited") for n in r.notes)
     assert r.temperature["sandface_t"] < r.inputs["reservoir"]["temperature"] - 20.0
     assert any(n.startswith("sandface Joule-Thomson cooling") and "exceeds 20 degF" in n for n in r.notes)

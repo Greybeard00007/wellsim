@@ -121,13 +121,17 @@ def test_sonic_velocity_reuses_state():
 
 
 def test_example_rates_unchanged_by_analytic_derivative():
-    # COMPUTED regression: rates at f72d4f6 (forward-difference (dp/drho)_T with a 0.5%
-    # pressure step), recomputed from an archive of that commit; the analytic derivative
-    # moves them by -9e-7, -5.0e-6 and -1.6e-6 relative. Tolerance 1e-5 (owner's target).
+    # COMPUTED regression, profile path. Originally the rates at f72d4f6 (forward-difference
+    # (dp/drho)_T, rate-space nodal): 586649.3960513026, 613185.9727507554, 72351.55918858296,
+    # which the analytic derivative moved by -9e-7, -5.0e-6, -1.6e-6 (owner's 1e-5 target,
+    # met at 0dc1bad). The pwf-space nodal solve then converged the root tighter than the
+    # rate-space Brent had (that one stopped at a 0.5 psi residual), moving big_bore_liner
+    # to 1.9e-5 from f72d4f6; the pinned values are now the pwf-space ones (values only,
+    # tolerance unchanged at 1e-5).
     expected = {
-        "dry_gas_vertical": 586649.3960513026,
-        "dry_gas_big_bore_liner": 613185.9727507554,
-        "dry_gas_parted_tubing": 72351.55918858296,
+        "dry_gas_vertical": 586648.877532835,
+        "dry_gas_big_bore_liner": 613174.0972666596,
+        "dry_gas_parted_tubing": 72351.44439532896,
     }
     # Since M2.5-3b the default temperature model is adiabatic; this regression is on the
     # pre-3b 'profile' path, which is what those values were computed with.
