@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 wellsim/validation/sources/
+
+*.egg-info/
+build/
+dist/

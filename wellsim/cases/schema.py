@@ -1,0 +1,350 @@
+"""Case schema (spec section 3). All stored values are in canonical oilfield units.
+
+Structural validation only lives here (depth ordering, geometry consistency,
+flow-path / string agreement). Physics-range warnings belong to the solver.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal, Optional, Union
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from wellsim.cases.quantities import (
+    Compressibility,
+    Diameter,
+    DPressure,
+    Fraction,
+    GasOilRatio,
+    Length,
+    MudWeight,
+    Permeability,
+    Power,
+    Pressure,
+    Salinity,
+    Temperature,
+    Time,
+    Viscosity,
+)
+
+STEEL_ROUGHNESS_IN = 0.0018  # commercial steel, inches (0.00015 ft)
+OPEN_HOLE_ROUGHNESS_IN = 0.05
+_DEPTH_TOL_FT = 0.01
+
+
+class WellsimModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+# --- reservoir ------------------------------------------------------------------
+
+class Reservoir(WellsimModel):
+    pressure: Annotated[Pressure, Field(gt=0)]
+    temperature: Annotated[Temperature, Field(gt=-100)]
+    depth_md: Annotated[Length, Field(gt=0, description="MD of the inflow node (middle of exposed interval)")]
+    net_pay: Annotated[Length, Field(gt=0)]
+    permeability: Annotated[Permeability, Field(gt=0)]
+    wellbore_radius: Annotated[Length, Field(gt=0)]
+    drainage_radius: Annotated[Length, Field(gt=0)]
+    skin: float = 0.0
+    exposed_interval: Optional[Annotated[Length, Field(gt=0)]] = Field(
+        default=None, description="Perforated / open interval; None means full net pay"
+    )
+    porosity: Optional[Fraction] = Field(default=None, description="Needed only for transient IPR")
+    total_compressibility: Optional[Annotated[Compressibility, Field(gt=0)]] = Field(
+        default=None, description="Needed only for transient IPR"
+    )
+    time_since_start: Optional[Annotated[Time, Field(gt=0)]] = Field(
+        default=None, description="Time since blowout start; enables transient IPR"
+    )
+    non_darcy_beta: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="Override for gas non-Darcy beta, 1/ft; None uses the correlation"
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "Reservoir":
+        if self.wellbore_radius >= self.drainage_radius:
+            raise ValueError("wellbore_radius must be smaller than drainage_radius")
+        if self.exposed_interval is not None and self.exposed_interval > self.net_pay + _DEPTH_TOL_FT:
+            raise ValueError("exposed_interval cannot exceed net_pay")
+        if self.time_since_start is not None and (self.porosity is None or self.total_compressibility is None):
+            raise ValueError("transient IPR (time_since_start) needs porosity and total_compressibility")
+        return self
+
+
+# --- fluids ---------------------------------------------------------------------
+
+class BlackOil(WellsimModel):
+    type: Literal["black_oil"] = "black_oil"
+    oil_api: Annotated[float, Field(gt=0, lt=100)]
+    gas_sg: Annotated[float, Field(gt=0.5, lt=2.0, description="Gas specific gravity, air = 1")]
+    gor: Annotated[GasOilRatio, Field(ge=0, description="Producing gas-oil ratio")]
+    water_cut: Fraction = 0.0
+    water_salinity: Salinity = Field(default=0.0, description="TDS; 0 = fresh water")
+    bubble_point: Optional[Annotated[Pressure, Field(gt=0)]] = Field(
+        default=None, description="None means calculated from the Rs correlation"
+    )
+
+
+class DryGas(WellsimModel):
+    type: Literal["dry_gas"] = "dry_gas"
+    gas_sg: Annotated[float, Field(gt=0.5, lt=2.0, description="Gas specific gravity, air = 1")]
+    n2: Fraction = 0.0
+    co2: Fraction = 0.0
+    h2s: Fraction = 0.0
+    condensate_yield: Annotated[float, Field(ge=0, description="stb/MMscf; must be 0 in Stage 1")] = 0.0
+
+    @model_validator(mode="after")
+    def _check(self) -> "DryGas":
+        if self.n2 + self.co2 + self.h2s >= 1.0:
+            raise ValueError("n2 + co2 + h2s must be less than 1")
+        if self.condensate_yield > 0:
+            raise ValueError("wet gas (condensate_yield > 0) is not supported in Stage 1")
+        return self
+
+
+Fluid = Annotated[Union[BlackOil, DryGas], Field(discriminator="type")]
+
+
+# --- well -----------------------------------------------------------------------
+
+class SurveyPoint(WellsimModel):
+    md: Annotated[Length, Field(ge=0)]
+    tvd: Annotated[Length, Field(ge=0)]
+
+
+class HoleSection(WellsimModel):
+    """Casing, liner, or open hole. Sections must tile 0..total_depth_md."""
+    top_md: Annotated[Length, Field(ge=0)]
+    bottom_md: Annotated[Length, Field(gt=0)]
+    id: Annotated[Diameter, Field(gt=0)]
+    kind: Literal["casing", "liner", "open_hole"] = "casing"
+    roughness: Optional[Annotated[Diameter, Field(ge=0)]] = Field(
+        default=None, description="None -> steel default, or open-hole default for kind=open_hole"
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "HoleSection":
+        if self.bottom_md <= self.top_md:
+            raise ValueError("bottom_md must be greater than top_md")
+        if self.roughness is None:
+            self.roughness = OPEN_HOLE_ROUGHNESS_IN if self.kind == "open_hole" else STEEL_ROUGHNESS_IN
+        return self
+
+
+class StringSection(WellsimModel):
+    """Drillstring or tubing section. Sections must tile 0..string bottom."""
+    top_md: Annotated[Length, Field(ge=0)]
+    bottom_md: Annotated[Length, Field(gt=0)]
+    od: Annotated[Diameter, Field(gt=0)]
+    id: Annotated[Diameter, Field(gt=0)]
+    roughness: Annotated[Diameter, Field(ge=0)] = STEEL_ROUGHNESS_IN
+
+    @model_validator(mode="after")
+    def _check(self) -> "StringSection":
+        if self.bottom_md <= self.top_md:
+            raise ValueError("bottom_md must be greater than top_md")
+        if self.id >= self.od:
+            raise ValueError("string id must be smaller than od")
+        return self
+
+
+def _check_tiling(sections, name: str, start: float = 0.0) -> None:
+    expected = start
+    for i, s in enumerate(sections):
+        if abs(s.top_md - expected) > _DEPTH_TOL_FT:
+            raise ValueError(
+                f"{name} section {i} starts at {s.top_md} ft, expected {expected} ft "
+                "(sections must be contiguous from surface)"
+            )
+        expected = s.bottom_md
+
+
+class Well(WellsimModel):
+    total_depth_md: Annotated[Length, Field(gt=0)]
+    survey: Optional[list[SurveyPoint]] = Field(default=None, description="None means vertical (tvd = md)")
+    hole: list[HoleSection] = Field(min_length=1)
+    string: Optional[list[StringSection]] = Field(default=None, description="None means no string in hole")
+
+    @property
+    def string_bottom_md(self) -> Optional[float]:
+        return self.string[-1].bottom_md if self.string else None
+
+    @model_validator(mode="after")
+    def _check(self) -> "Well":
+        td = self.total_depth_md
+        if self.survey is not None:
+            if len(self.survey) < 2:
+                raise ValueError("survey needs at least two points")
+            if self.survey[0].md > _DEPTH_TOL_FT or self.survey[0].tvd > _DEPTH_TOL_FT:
+                raise ValueError("survey must start at md = tvd = 0")
+            for a, b in zip(self.survey, self.survey[1:]):
+                if b.md <= a.md:
+                    raise ValueError("survey md must increase monotonically")
+                if b.tvd < a.tvd - _DEPTH_TOL_FT:
+                    raise ValueError("survey tvd must not decrease (horizontal is allowed, up-dip is not)")
+                if (b.tvd - a.tvd) > (b.md - a.md) + _DEPTH_TOL_FT:
+                    raise ValueError("survey tvd increment cannot exceed md increment")
+            if self.survey[-1].md < td - _DEPTH_TOL_FT:
+                raise ValueError("survey must extend to total_depth_md")
+        _check_tiling(self.hole, "hole")
+        if abs(self.hole[-1].bottom_md - td) > _DEPTH_TOL_FT:
+            raise ValueError("hole sections must end at total_depth_md")
+        if self.string is not None:
+            if not self.string:
+                raise ValueError("string list is empty; use null for no string")
+            _check_tiling(self.string, "string")
+            if self.string[-1].bottom_md > td + _DEPTH_TOL_FT:
+                raise ValueError("string bottom cannot be below total_depth_md")
+            for s in self.string:
+                for h in self.hole:
+                    overlap = min(s.bottom_md, h.bottom_md) - max(s.top_md, h.top_md)
+                    if overlap > _DEPTH_TOL_FT and s.od >= h.id:
+                        raise ValueError(
+                            f"string od {s.od} in is not smaller than hole id {h.id} in between "
+                            f"{max(s.top_md, h.top_md)} and {min(s.bottom_md, h.bottom_md)} ft md"
+                        )
+        return self
+
+
+FlowPath = Literal["no_string", "annulus", "drillstring", "tubing"]
+"""no_string: open hole / casing with nothing in it; annulus: between string and hole;
+drillstring / tubing: inside the string. Combined annulus + string flow is deferred."""
+
+
+# --- exit and temperature -------------------------------------------------------
+
+class Exit(WellsimModel):
+    ambient_pressure: Annotated[Pressure, Field(gt=0)] = Field(
+        default=14.7, description="Pressure the flow discharges into; subsea becomes mudline hydrostatic later"
+    )
+    exit_id: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
+        default=None, description="Exit restriction ID; None means the flow-path ID at surface"
+    )
+
+
+class TemperatureModel(WellsimModel):
+    model: Literal["linear"] = "linear"
+    exit_temperature: Optional[Temperature] = Field(
+        default=None,
+        description="Flowing temperature at exit; None means reservoir temperature minus default_exit_loss",
+    )
+    default_exit_loss: Annotated[float, Field(ge=0, description="degF")] = 10.0
+
+
+# --- kill -----------------------------------------------------------------------
+
+class NewtonianRheology(WellsimModel):
+    type: Literal["newtonian"] = "newtonian"
+    viscosity: Annotated[Viscosity, Field(gt=0)] = 1.0
+
+
+Rheology = NewtonianRheology  # power_law and bingham join this after the water cases validate
+
+
+class InjectionSection(WellsimModel):
+    """One leg of the injection path. Annular if od_inner is set."""
+    length: Annotated[Length, Field(gt=0)]
+    id: Annotated[Diameter, Field(gt=0)]
+    od_inner: Optional[Annotated[Diameter, Field(gt=0)]] = None
+    roughness: Annotated[Diameter, Field(ge=0)] = STEEL_ROUGHNESS_IN
+
+    @model_validator(mode="after")
+    def _check(self) -> "InjectionSection":
+        if self.od_inner is not None and self.od_inner >= self.id:
+            raise ValueError("od_inner must be smaller than id")
+        return self
+
+
+class InjectionPath(WellsimModel):
+    type: Literal["relief_well", "drillstring"]
+    sections: list[InjectionSection] = Field(
+        default_factory=list,
+        description="Explicit path geometry; for type=drillstring an empty list means use well.string",
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "InjectionPath":
+        if self.type == "relief_well" and not self.sections:
+            raise ValueError("relief_well injection path needs at least one section")
+        return self
+
+
+class Kill(WellsimModel):
+    injection_depth_md: Annotated[Length, Field(gt=0)]
+    kill_fluid_density: Annotated[MudWeight, Field(gt=0)]
+    rheology: Rheology = Field(default_factory=NewtonianRheology)
+    injection_path: InjectionPath
+    pump_pressure_limit: Annotated[DPressure, Field(gt=0)]
+    available_hhp: Annotated[Power, Field(gt=0)]
+
+
+# --- options --------------------------------------------------------------------
+
+VlpCorrelation = Literal[
+    "single_phase_gas", "hagedorn_brown", "beggs_brill", "gray", "duns_ros", "teles_waltrich"
+]
+
+
+class Correlations(WellsimModel):
+    rs_pb: Literal["standing", "vasquez_beggs"] = "standing"
+    bo: Literal["standing", "vasquez_beggs"] = "standing"
+    oil_viscosity: Literal["beggs_robinson"] = "beggs_robinson"
+    gas_z: Literal["dak", "hall_yarborough"] = "dak"
+    pseudocritical: Literal["sutton"] = "sutton"
+    gas_viscosity: Literal["lee_gonzalez_eakin"] = "lee_gonzalez_eakin"
+    water: Literal["mccain"] = "mccain"
+    surface_tension: Literal["baker_swerdloff"] = "baker_swerdloff"
+    vlp: Optional[list[VlpCorrelation]] = Field(
+        default=None, description="Correlations to run; None means the default for the fluid type"
+    )
+
+
+class Numerics(WellsimModel):
+    vlp_max_segment: Annotated[Length, Field(gt=0)] = 100.0
+    vlp_pressure_tol: Annotated[DPressure, Field(gt=0)] = 0.1
+    rate_tol: Annotated[float, Field(gt=0, description="relative")] = 1e-3
+
+
+class Options(WellsimModel):
+    correlations: Correlations = Field(default_factory=Correlations)
+    numerics: Numerics = Field(default_factory=Numerics)
+
+
+# --- case -----------------------------------------------------------------------
+
+class Case(WellsimModel):
+    name: str
+    description: str = ""
+    source: str = Field(default="", description="Citation, for validation cases")
+    notes: str = Field(default="", description="Anything assumed because the source did not state it")
+    reservoir: Reservoir
+    fluid: Fluid
+    well: Well
+    flow_path: FlowPath
+    exit: Exit = Field(default_factory=Exit)
+    temperature: TemperatureModel = Field(default_factory=TemperatureModel)
+    kill: Optional[Kill] = None
+    options: Options = Field(default_factory=Options)
+
+    @model_validator(mode="after")
+    def _check(self) -> "Case":
+        td = self.well.total_depth_md
+        if self.reservoir.depth_md > td + _DEPTH_TOL_FT:
+            raise ValueError("reservoir depth_md cannot be below well total_depth_md")
+        has_string = self.well.string is not None
+        if self.flow_path == "no_string" and has_string:
+            raise ValueError(
+                "flow_path 'no_string' but well.string is set; remove the string or choose annulus/drillstring/tubing"
+            )
+        if self.flow_path in ("annulus", "drillstring", "tubing") and not has_string:
+            raise ValueError(f"flow_path '{self.flow_path}' needs well.string")
+        if self.kill is not None:
+            if self.kill.injection_depth_md > td + _DEPTH_TOL_FT:
+                raise ValueError("kill injection_depth_md cannot be below well total_depth_md")
+            if self.kill.injection_path.type == "drillstring" and not self.kill.injection_path.sections:
+                if not has_string:
+                    raise ValueError("drillstring injection path with no sections needs well.string")
+                if self.kill.injection_depth_md > self.well.string_bottom_md + _DEPTH_TOL_FT:
+                    raise ValueError("drillstring injection depth cannot be below the string bottom")
+        return self
