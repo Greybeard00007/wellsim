@@ -3,9 +3,10 @@
     m(p_r) - m(p_wf) = 1422 T q / (k h) * [ln(r_e/r_w) - 0.75 + s + D q]
 
 with m(p) = 2 * integral_0^p p'/(mu Z) dp' in psia^2/cp, q in Mscf/d, T in degR, k in md,
-h in ft. The constant 1422 follows from the radial Darcy integral in SI converted to
-these units (derived in tests/test_ipr_gas.py, COMPUTED); its usual citation is
-Lee, "Well Testing" (1982) and Ahmed, "Reservoir Engineering Handbook" ch. 8 (MEMORY).
+h in ft. The constant 1422 is VERIFIED by independent hand derivation from Darcy radial
+flow in field units at standard conditions of 14.7 psia and 60 degF (see
+docs/PROVENANCE.md); the SI derivation in tests/test_ipr_gas.py gives 1422.4. Usual
+citations: Lee, "Well Testing" (1982); Ahmed, "Reservoir Engineering Handbook" ch. 8.
 
 Non-Darcy coefficient, from the Forchheimer equation integrated radially with the
 mass flux evaluated over the perforated interval h_p (derived in the tests):
@@ -13,14 +14,19 @@ mass flux evaluated over the perforated interval h_p (derived in the tests):
     D = 2.222e-15 * gamma_g * k * h * beta / (mu_wf * r_w * h_p^2)     [d/Mscf]
 
 with beta in 1/ft and mu_wf the gas viscosity at the flowing bottomhole pressure.
-The form and constant agree with Ahmed ch. 8 (MEMORY).
+VERIFIED by hand from the general form 2.715e-15 beta k M p_sc / (h mu r_w T_sc) with
+M = 28.97 gamma at 14.7 psia and 60 degF. Form as in Ahmed ch. 8.
 
-Beta correlations (all MEMORY, spec open question 2; `Reservoir.non_darcy_beta`
+Beta correlations (spec open question 2 on the default; `Reservoir.non_darcy_beta`
 overrides them):
-    jones (1987, SPE 16949):             beta = 6.15e10 / k^1.55            k md, beta 1/ft
-    geertsma (1974, SPEJ):               beta = 0.005 / (phi^5.5 k^0.5)      beta 1/cm, k cm^2
-                                          = 48511 / (phi^5.5 k^0.5)          beta 1/ft, k md
-    firoozabadi_katz (1979, JPT):        beta = 2.6e10 / k^1.2              k md, beta 1/ft
+    jones (1987, SPE 16949):        beta = 6.15e10 / k^1.55        k md, beta 1/ft
+        VERIFIED: Elsanoose et al., Energies 2022, 15, 7616, eq. 7.
+    geertsma (1974, SPEJ, SPE-4706-PA): beta = 0.005 / (phi^5.5 k^0.5)   beta 1/cm, k cm^2
+                                       = 48511 / (phi^5.5 k^0.5)       beta 1/ft, k md
+        VERIFIED: same paper, eq. 5; field constant by hand conversion.
+    firoozabadi_katz:               beta = 2.6e10 / k^1.2          k md, beta 1/ft
+        MEMORY, NEEDS HAND CHECK: the 1979 JPT paper gives a chart; this is a later
+        curve fit whose author has not been identified. Placeholder only.
 Default is Jones because it needs only permeability.
 
 Partial penetration: the exposed interval enters only through h_p in D. A partial-
