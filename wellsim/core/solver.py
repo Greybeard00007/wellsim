@@ -85,9 +85,25 @@ def _static_warnings(case: Case) -> list[str]:
     if case.flow_path == "annulus":
         w.append("annular flow uses the hydraulic diameter (ID - OD); known weak point (spec 4.3)")
     if r.exposed_interval is not None and r.exposed_interval < r.net_pay:
+        ratio = r.exposed_interval / r.net_pay
         w.append(
-            "exposed_interval < net_pay: the perforated interval enters the non-Darcy term only; "
-            "partial-penetration mechanical skin is not applied (deferred)"
+            f"partial penetration: exposed_interval / net_pay = {ratio:.2f}; the exposed interval enters "
+            "only the non-Darcy term and partial-penetration skin is not applied, so the rate is "
+            "overstated (deferred to M3, docs/TODO-M3.md)"
+        )
+    tm = case.temperature
+    t_res = r.temperature
+    t_exit = tm.exit_temperature if tm.exit_temperature is not None else t_res - tm.default_exit_loss
+    if tm.exit_temperature is None:
+        w.append(
+            f"exit temperature defaulted to reservoir temperature minus {tm.default_exit_loss:g} degF "
+            f"({t_exit:.1f} degF): the warm end of the plausible range; expansion (Joule-Thomson and "
+            "kinetic) cooling is not modelled, so the rate may be understated by roughly 2 to 6%"
+        )
+    if t_exit > t_res:
+        w.append(
+            f"exit temperature {t_exit:.1f} degF exceeds reservoir temperature {t_res:.1f} degF: "
+            "the flowing profile is inverted; check the inputs"
         )
     if r.time_since_start is not None:
         w.append("transient IPR (time_since_start) not implemented; pseudo-steady state used")
@@ -138,7 +154,8 @@ def solve(case: Case) -> Result:
             nodal = NodalResult([], [], [], [], None, "no_flow", ["reservoir pressure is at or below ambient"])
         else:
             nodal = find_operating_point(
-                ipr.pwf, pwf_vlp, 1e-3 * q_max, q_max, n_scan=num.nodal_scan_points, rate_tol=num.rate_tol
+                ipr.pwf, pwf_vlp, 1e-3 * q_max, q_max, n_scan=num.nodal_scan_points, rate_tol=num.rate_tol,
+                pressure_tol=num.pressure_tol,
             )
         warnings.extend(nodal.warnings)
 
@@ -151,8 +168,11 @@ def solve(case: Case) -> Result:
             exit_st, profile = pwf_vlp(q, keep=True)
             pwf = profile.p_end
             mismatch = abs(pwf - nodal.operating.pwf)
-            if mismatch > 10.0 * num.vlp_pressure_tol:
-                warnings.append(f"IPR and VLP pwf differ by {mismatch:.2f} psi at the operating point")
+            if mismatch > num.pressure_tol:
+                warnings.append(
+                    f"IPR and VLP pwf differ by {mismatch:.2f} psi at the operating point "
+                    f"(pressure_tol {num.pressure_tol} psi)"
+                )
             if exit_st.choked:
                 warnings.append(
                     f"exit is choked: exit pressure {exit_st.p:.1f} psia above ambient {p_amb:.1f} psia "

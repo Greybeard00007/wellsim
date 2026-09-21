@@ -97,7 +97,11 @@ class BlackOil(WellsimModel):
 
 class DryGas(WellsimModel):
     type: Literal["dry_gas"] = "dry_gas"
-    gas_sg: Annotated[float, Field(gt=0.5, lt=2.0, description="Gas specific gravity, air = 1")]
+    gas_sg: Annotated[float, Field(
+        gt=0.5, lt=2.0,
+        description="Well-stream gas specific gravity (air = 1): all produced gas plus the gas equivalent "
+                    "of any liquid, not the separator gas gravity",
+    )]
     n2: Fraction = 0.0
     co2: Fraction = 0.0
     h2s: Fraction = 0.0
@@ -332,6 +336,9 @@ class Numerics(WellsimModel):
     vlp_max_segment: Annotated[Length, Field(gt=0)] = 100.0
     vlp_pressure_tol: Annotated[DPressure, Field(gt=0)] = 0.1
     rate_tol: Annotated[float, Field(gt=0, description="relative")] = 1e-3
+    pressure_tol: Annotated[DPressure, Field(
+        gt=0, description="Nodal convergence also requires |pwf_ipr - pwf_vlp| within this at the operating point"
+    )] = 0.5
     nodal_scan_points: Annotated[int, Field(ge=4, le=200)] = Field(
         default=16, description="Rate grid points scanned for intersections before Brent refinement"
     )

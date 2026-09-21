@@ -20,12 +20,14 @@ def brent(
     fb: float | None = None,
     xtol: float = 1e-12,
     rtol: float = 1e-9,
+    ftol: float = math.inf,
     maxiter: int = 100,
 ) -> float:
     """Brent-Dekker root of ``f`` on the bracket ``[a, b]`` (``f(a)`` and ``f(b)`` of opposite sign).
 
-    Converges when the bracket is narrower than ``xtol + rtol * |x|``. Pass ``fa``/``fb``
-    if already evaluated. Raises ValueError if the bracket is invalid.
+    Converges when the bracket is narrower than ``xtol + rtol * |x|`` AND ``|f(x)| <= ftol``
+    (dual criterion; ``ftol`` defaults to no residual requirement). Pass ``fa``/``fb`` if
+    already evaluated. Raises ValueError if the bracket is invalid.
     """
     fa = f(a) if fa is None else fa
     fb = f(b) if fb is None else fb
@@ -44,9 +46,15 @@ def brent(
         if abs(fc) < abs(fb):
             a, b, c = b, c, b
             fa, fb, fc = fb, fc, fb
-        tol1 = 2.0 * (xtol + rtol * abs(b))
+        # dual criterion: the loose x tolerance applies only once the residual is within ftol;
+        # until then a much tighter x tolerance keeps the ordinary Brent steps (and the
+        # bracket invariant) going instead of forcing tol1-sized steps out of the bracket
+        if abs(fb) <= ftol:
+            tol1 = 2.0 * (xtol + rtol * abs(b))
+        else:
+            tol1 = 2.0 * (1e-15 + 1e-12 * abs(b))
         xm = 0.5 * (c - b)
-        if abs(xm) <= tol1 or fb == 0.0:
+        if fb == 0.0 or abs(xm) <= tol1:
             return b
         if abs(e) >= tol1 and abs(fa) > abs(fb):
             s = fb / fa

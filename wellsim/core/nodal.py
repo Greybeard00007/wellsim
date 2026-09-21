@@ -64,7 +64,10 @@ def find_operating_point(
     *,
     n_scan: int = 16,
     rate_tol: float = 1e-3,
+    pressure_tol: float = 0.5,
 ) -> NodalResult:
+    """Dual convergence at each intersection: the rate bracket is within ``rate_tol``
+    (relative) AND the IPR-minus-VLP pressure residual is within ``pressure_tol`` (psi)."""
     if not (0.0 < q_min < q_max):
         raise ValueError("need 0 < q_min < q_max")
     n_scan = max(4, int(n_scan))
@@ -115,7 +118,7 @@ def find_operating_point(
             return v
 
         try:
-            q_root = brent(gg, qa, qb, fa=ga, fb=gb, xtol=1e-9 * q_max, rtol=rate_tol)
+            q_root = brent(gg, qa, qb, fa=ga, fb=gb, xtol=1e-9 * q_max, rtol=rate_tol, ftol=pressure_tol)
         except RuntimeError as e:
             warnings.append(str(e))
             continue

@@ -140,11 +140,56 @@ def test_non_darcy_override_and_beta_choice(gas_case_dict):
 
 
 def test_static_warnings(gas_case_dict):
-    gas_case_dict["reservoir"]["exposed_interval"] = 20.0
     gas_case_dict["exit"] = {"exit_id": 3.0}
     r = solve(case_from_dict(gas_case_dict))
-    assert any("partial-penetration" in w for w in r.warnings)
     assert any("exit_id" in w for w in r.warnings)
+
+
+def test_partial_penetration_warning_fires_with_ratio(gas_case_dict):
+    gas_case_dict["reservoir"]["exposed_interval"] = 20.0  # net_pay is 50
+    r = solve(case_from_dict(gas_case_dict))
+    hits = [w for w in r.warnings if w.startswith("partial penetration")]
+    assert len(hits) == 1
+    assert "exposed_interval / net_pay = 0.40" in hits[0]
+    assert "overstated" in hits[0]
+
+
+def test_partial_penetration_warning_silent_at_full_pay(gas_case_dict):
+    for value in (None, 50.0):
+        d = copy.deepcopy(gas_case_dict)
+        if value is not None:
+            d["reservoir"]["exposed_interval"] = value
+        r = solve(case_from_dict(d))
+        assert not any(w.startswith("partial penetration") for w in r.warnings)
+
+
+def test_default_exit_temperature_warning(gas_case_dict):
+    r = solve(case_from_dict(gas_case_dict))  # no temperature block: defaulted
+    hits = [w for w in r.warnings if w.startswith("exit temperature defaulted")]
+    assert len(hits) == 1
+    assert "190.0 degF" in hits[0] and "2 to 6%" in hits[0]
+    d = copy.deepcopy(gas_case_dict)
+    d["temperature"] = {"exit_temperature": 150.0}
+    r2 = solve(case_from_dict(d))
+    assert not any(w.startswith("exit temperature defaulted") for w in r2.warnings)
+    assert not any("exceeds reservoir temperature" in w for w in r2.warnings)
+
+
+def test_exit_temperature_above_reservoir_warns(gas_case_dict):
+    gas_case_dict["temperature"] = {"exit_temperature": 210.0}  # reservoir is 200
+    r = solve(case_from_dict(gas_case_dict))
+    assert any("exceeds reservoir temperature 200.0 degF" in w for w in r.warnings)
+
+
+def test_dual_nodal_convergence_pressure_residual(gas_case_dict):
+    # the IPR and final-march VLP pressures at the operating point agree within pressure_tol
+    gas_case_dict["reservoir"]["permeability"] = 2000.0  # steep IPR: rate_tol alone leaves psi-level residuals
+    for ptol in (0.5, 0.05):
+        d = copy.deepcopy(gas_case_dict)
+        d["options"] = {"numerics": {"pressure_tol": ptol}}
+        r = solve(case_from_dict(d))
+        assert abs(r.pwf - r.nodal.operating.pwf) <= ptol
+        assert not any(w.startswith("IPR and VLP pwf differ") for w in r.warnings)
 
 
 def test_black_oil_not_implemented(examples_dir):
