@@ -97,78 +97,49 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
-`35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
-landed, with M2.5-3a and 3b on top; 558 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
-example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
-constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
-still a placeholder. Known model limits are all surfaced as result warnings;
-informational items (the partial-penetration skin used, the heat-capacity composition
-and k0) go on `Result.notes`. Partial penetration: `exposed_interval` (h_p),
-`exposed_top_offset` (h_1), `kv_kh` (0.1 with a warning when omitted); mechanical skin
-scales by h/h_p; the non-Darcy D carries h_p^2 with gas viscosity at p_wf and reservoir
-temperature. Heat capacity: `core/pvt/heat_capacity.py` builds a CH4/C2H6 (or C2H6/C3H8)
-pseudo-composition from gravity and inerts (raises if the hydrocarbons come out lighter
-than methane, so a gravity inconsistent with its acid-gas fractions is an error), with
-pure-component cp FETCHED from NIST WebBook; `DryGasPVT.k_ratio(t)` feeds the sonic
-velocity everywhere; `Exit.k_override: 1.28` reproduces pre-M2.5-2 results exactly.
-The rate of `dry_gas_vertical` moved -0.03% and its choked exit pressure +1.7%.
-M2.5-3a (real-gas thermodynamics groundwork for the enthalpy balance): `PVTState` carries
-Tpr, Ppr, reduced density, both analytic DAK partials and (dp/drho)_T from one Z solve;
-`sonic_velocity(..., state=st)` and `gas_gradient` reuse it (one Z solve per gradient
-evaluation; the old forward difference is gone, rates moved by at most 5e-6 relative).
-`core/pvt/real_gas_thermo.py` has h_dep, h(T,p), cp_real, cv_real, mu_JT, adiabatic sound
-speed and an isenthalpic throttle, all checked against quadrature and finite differences.
-`DryGasPVT(..., tpc=, ppc=)` overrides the pseudo-criticals. DAK warns below Tpr 1.05.
-NIST methane gates are pinned (true critical point = DAK accuracy gate, Sutton =
-regression gate; departures run a few percent small, temperatures warm).
-M2.5-3b: the default `temperature.model` is `adiabatic`: the march carries [x, p, T]
-with the coupled momentum and energy equations (`gas_gradient_adiabatic`, Cramer's rule
-per rhs call), chokes where the determinant vanishes (v = adiabatic c_s), conserves
-h + v^2/2 across area changes, and starts from an exit temperature fixed by the total
-enthalpy H_t = h(p_res, T_res)/M - TVD/J (isenthalpic sandface throttle, `sandface_jt`).
-`model: profile` (alias `linear`) is the pre-3b path bit-for-bit (nine-well test pins it
-at 1e-12); `k_override` forces it. `Result.temperature` carries sandface T, exit T, exit
-Mach and min Tpr. Total-enthalpy drift < 0.01 K per march with `vlp_temperature_tol`
-0.005 degF. `DryGasPVT.state(p, t, warm=True)` warm-starts the DAK Newton (adiabatic
-path only); `check_range` issues each (correlation, variable) once per collector block.
-dry_gas_vertical: rate +2.5% vs profile mode, exit 52 degF; 0.22 s per solve on a quiet
-machine and 0.9 s under load (budget 1 s; timings on this box vary 4x with load). The
-nodal solve is in pwf space: f(pwf) = pwf_vlp(q_ipr(pwf)) - pwf, Brent between ambient and
-reservoir pressure converged to 1e-6 psi, with the IPR capped flat at its maximum below
-p_aof (cap note on the result) and a march that cannot pass the rate counted as +inf
-(a jump straight to negative is reported wellbore-limited). `numerics.nodal_space =
-"rate"` keeps the old scan-in-rate solver for one release. The outflow is "not evaluable"
-(+inf in pwf space, reason on the result notes) when the choked exit pressure would exceed
-reservoir pressure, and the energy-balance inversions (exit, restrictions) never raise: a
-state outside the dry-gas region (Ppr > 1 with Tpr < 1.05; Ppr <= 1 with Tpr < 0.7 or
-Z < 0.3) counts as Mach > 1. An f jump from +inf to negative raises NodalError.
-M2.5-4: area changes in the adiabatic march are sudden (`core/vlp/area_change.py`): a
-narrower conduit below is a flow-direction expansion solved by the Borda-Carnot momentum
-balance (subsonic root; the adiabatic sonic state when none exists, which replaced the
-k0 sonic reset), a wider conduit below is a contraction solved as a Crane loss
-K_c = 0.5 (1 - beta^2) plus an isentropic deceleration on the DAK entropy
-(`real_gas_thermo.entropy`, NIST-gated at 0.8% / 1.2%). Both are bracketed Brents in
-pressure with the energy-balance temperature inside. `MarchResult.area_changes` records
-each step; the solver notes them. Examples moved +0.01% and +0.13%; the parted-tubing
-choke is unchanged. Wall time rose about 30% (0.32 / 0.36 / 0.70 s on a quiet machine). Pinned rates moved by up to
-1.2e-5 when the default changed, because the rate-space Brent had stopped at a 0.5 psi
-residual. Sandface JT cooling above
-20 degF is flagged as a steady-state assumption (early-time exits are warmer).
+HEAD `f800a14` (this handoff commit sits on top). 558 tests: 557 run by default in
+25 to 140 s depending on machine load, plus one wall-time test behind `-m perf`.
+Gate G1 (gas VLP) holds against a published Cullender-Smith example (0.03%) and a
+nine-well field table; the nine wells are pinned bit-for-bit on the profile path.
 
-Next, in the agreed order (details in `docs/TODO-M3.md`):
+Completed 21 Sep 2026 (M2.5 series), each with its proving test:
+- M2.5-1 partial-penetration pseudo-skin (Papatzacos, `core/ipr/partial_penetration.py`):
+  owner hand value 15.46 to 0.01% and Brons-Marting cross-check 2.8%, both VERIFIED
+  against Lu et al. 2010; mechanical skin scaled by h/h_p; D keeps h_p^2.
+- M2.5-2 ideal-gas cp(T) from a gravity pseudo-composition (`core/pvt/heat_capacity.py`,
+  NIST WebBook data, fits < 0.1%): owner hand values k0 1.270 and 1.30; `Exit.k_override`
+  reproduces the old constant 1.28.
+- M2.5-3a real-gas thermodynamics from analytic DAK partials (`core/pvt/real_gas_thermo.py`:
+  h_dep, cp, cv, mu_JT, sound speed, entropy): NIST methane gates, true critical point
+  (DAK accuracy) and Sutton (regression), departure 6/11%, mu_JT 5/10%, sound speed
+  2.4/2.5%, throttle 2.0/4.5 K, entropy 0.8/1.2%.
+- M2.5-3b adiabatic energy equation in the march (default `temperature.model`), choke at
+  the adiabatic sound speed, isenthalpic sandface throttle: Fanno choking length within
+  0.5% and temperature profile within 0.1% from M 0.2 and 0.5; total enthalpy drift
+  < 0.01 K per march. `model: profile` is the pre-3b path bit-for-bit.
+- Nodal solve in pwf space (f = pwf_vlp(q_ipr(pwf)) - pwf, IPR capped at its maximum,
+  outflow "not evaluable" above the reservoir-pressure ceiling; f jump raises NodalError):
+  pwf and rate spaces agree to 1e-6; rate space kept one release behind `nodal_space`.
+- M2.5-4 sudden area changes (`core/vlp/area_change.py`): Borda-Carnot expansion (low-Mach
+  loss to 1e-4), Crane K_c = 0.5 (1 - beta^2) contraction with isentropic deceleration:
+  isentropic nozzle from M 0.3 matches A/A* within 0.1% (ratios 1.5, 2; ratio 3 chokes).
+- Exit discharge coefficient `exit.cd` (default 1.0, warning when a restricted exit leaves
+  it unset); the exit restriction is entered as a sudden contraction (Crane loss only at
+  cd = 1). Restricted-exit rates fell about 2x against the old throat-pressure start.
 
-1. Done (M2.5-1): partial-penetration skin in the gas IPR; "rate overstated" warning retired.
-2. Done (M2.5-2): ideal-gas cp(T) of a gravity pseudo-composition replaces the constant
-   cp/cv 1.28 in the sonic velocity; `Exit.k_override` keeps the old value available.
-3. Done (M2.5-3a/3b): adiabatic total-enthalpy balance along the march (real-gas
-   enthalpy, kinetic and potential terms). Hasan-Kabir heat transfer is still open.
-4. Done (M2.5-4): sudden area changes in the adiabatic march (Borda-Carnot expansion,
-   Crane loss plus isentropic contraction, `core/vlp/area_change.py`); the `exit_id`
-   restriction is entered the same way, with `exit.cd` (default 1.0, warning when a
-   restricted exit leaves it unset) scaling the exit area; cd < 1 skips the Crane loss.
-5. Decide the default non-Darcy beta correlation (spec open question 2).
-6. Then M3 proper: multiphase correlations, gates G1 and G2.
+Known biases and rules:
+- DAK departures run a few percent small, so marched temperatures run warm (about 2 to
+  4 K per throttle in the methane checks).
+- The sandface Joule-Thomson throttle is steady-state; early-time exit temperatures are
+  warmer than reported (note fires above 20 degF of cooling).
+- Gas-region rule for every energy-balance inversion (exit, restrictions, area changes):
+  Tpr < 1.05 at Ppr > 1, or Tpr < 0.7 or Z < 0.3 at Ppr <= 1, is refused and treated as
+  Mach > 1, never interpolated. The DAK warm start is used only at Tpr >= 1.
+- Wellbore heat transfer is not modelled: cooling is overstated at low rates.
+- Every table for the owner fits 80 columns; every summary also goes to out/last_summary.md.
 
-Hand checks still owed are listed at the end of `docs/PROVENANCE.md`; the black-oil
-ones (Standing, Vasquez-Beggs) must be done before M4.
+Still open (details in `docs/TODO-M3.md` and the hand-check list in `docs/PROVENANCE.md`):
+default non-Darcy beta (Jones is the placeholder); Firoozabadi-Katz curve-fit attribution;
+black-oil hand checks (Standing, Vasquez-Beggs) before M4; performance pass before Monte
+Carlo (the parted-tubing case runs 0.7 s quiet, over 1 s loaded); Hasan-Kabir heat
+transfer; gradual tapers (every area change is sudden); then M3 multiphase, gates G1/G2.
