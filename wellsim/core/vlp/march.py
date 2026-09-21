@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from wellsim.core.exit import K_RATIO_DEFAULT, sonic_pressure
+from wellsim.core.exit import sonic_pressure
 from wellsim.core.vlp.correlations import single_phase_gas
 
 if TYPE_CHECKING:
@@ -153,7 +153,7 @@ def march(
     p_tol: float = 0.1,
     x_tol: float = 0.05,
     min_step: float = 1e-4,
-    k_ratio: float = K_RATIO_DEFAULT,
+    k_ratio: float | None = None,
     p_floor: float = 1.0,
     correlation: str = single_phase_gas.NAME,
 ) -> MarchResult:

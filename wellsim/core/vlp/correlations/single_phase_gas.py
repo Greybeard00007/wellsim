@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from wellsim.core.exit import G_C, K_RATIO_DEFAULT, sonic_velocity
+from wellsim.core.exit import G_C, sonic_velocity
 from wellsim.core.friction import darcy_friction_factor, reynolds_number
 
 if TYPE_CHECKING:
@@ -65,9 +65,10 @@ class GasGradient:
 
 
 def gas_gradient(
-    pvt: "PVTModel", p: float, t: float, w: float, seg: "FlowSegment", k: float = K_RATIO_DEFAULT
+    pvt: "PVTModel", p: float, t: float, w: float, seg: "FlowSegment", k: float | None = None
 ) -> GasGradient:
-    """Gradient terms at (p, t) for mass rate ``w`` (lbm/s) in segment ``seg``."""
+    """Gradient terms at (p, t) for mass rate ``w`` (lbm/s) in segment ``seg``. ``k`` None
+    means the PVT model's ideal-gas cp0/cv0 at ``t``."""
     st = pvt.state(p, t)
     rho, mu = st.rho_g, st.mu_g
     v = w / (rho * seg.area)

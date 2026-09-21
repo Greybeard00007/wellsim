@@ -117,7 +117,7 @@ def solve(case: Case) -> Result:
     num = opts.numerics
     res = case.reservoir
     p_amb = case.exit.ambient_pressure
-    k_ratio = case.exit.gas_cp_cv
+    k_ratio = case.exit.k_override  # None: ideal-gas cp0/cv0 at local temperature
     warnings = _static_warnings(case)
 
     with collect_range_warnings() as range_warnings:
@@ -134,6 +134,16 @@ def solve(case: Case) -> Result:
             beta=res.non_darcy_beta, beta_method=opts.correlations.non_darcy_beta, porosity=res.porosity,
         )
         notes: list[str] = []
+        comp = pvt.composition
+        hc = ", ".join(f"{n} {y:.3f}" for n, y in comp.fractions.items() if y > 0.0)
+        if k_ratio is None:
+            notes.append(
+                f"heat capacity ratio: ideal-gas cp0/cv0 = {pvt.k_ratio(t_exit):.4f} at the exit "
+                f"({t_exit:.1f} degF) and {pvt.k_ratio(res.temperature):.4f} at reservoir temperature, from the "
+                f"gravity pseudo-composition {hc} (M = {comp.molar_mass:.3f}, HC gravity {comp.hc_gravity:.3f})"
+            )
+        else:
+            notes.append(f"heat capacity ratio: fixed k_override = {k_ratio} (ideal-gas cp0/cv0 not used)")
         if ipr.h_pd < 1.0:
             notes.append(
                 f"partial penetration: Papatzacos pseudo-skin s_pp = {ipr.s_pp:.2f} for h_pD = {ipr.h_pd:.3f} "
@@ -190,7 +200,12 @@ def solve(case: Case) -> Result:
             if exit_st.choked:
                 warnings.append(
                     f"exit is choked: exit pressure {exit_st.p:.1f} psia above ambient {p_amb:.1f} psia "
-                    f"(sonic velocity uses cp/cv = {k_ratio})"
+                    + (
+                        f"(sonic velocity uses the fixed k_override = {k_ratio})"
+                        if k_ratio is not None
+                        else f"(sonic velocity uses ideal-gas cp0/cv0 = {pvt.k_ratio(t_exit):.4f} at "
+                        f"{t_exit:.1f} degF; the real-gas isentropic exponent is not modelled)"
+                    )
                 )
             for c in profile.chokes:
                 warnings.append(
@@ -213,6 +228,8 @@ def solve(case: Case) -> Result:
         "gas_z": opts.correlations.gas_z,
         "non_darcy_beta": ipr.beta_source,
         "exit": "real_gas_isentropic_mach_1",
+        "heat_capacity_ratio": "k_override" if k_ratio is not None else "ideal_gas_cp0_pseudo_composition",
+        "cp0_composition": pvt.composition.as_dict(),
     }
     return Result(
         case_name=case.name,
