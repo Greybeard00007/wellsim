@@ -97,7 +97,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
 `35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
-landed, with M2.5-3a and 3b on top; 526 tests pass (1 strict xfail) in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
+landed, with M2.5-3a and 3b on top; 526 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
 example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
 constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
 still a placeholder. Known model limits are all surfaced as result warnings;
