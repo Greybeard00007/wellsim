@@ -16,7 +16,7 @@ from wellsim.cases.loader import case_from_dict, case_to_dict, load_case
 from wellsim.core.exit import exit_state_adiabatic, gas_mass_rate
 from wellsim.core.geometry import exit_area, flow_path_segments
 from wellsim.core.ipr.gas import GasIPR
-from wellsim.core.nodal import find_operating_point_pwf
+from wellsim.core.nodal import NodalError, find_operating_point_pwf
 from wellsim.core.pvt import DryGasPVT, make_pvt
 from wellsim.core.pvt.base import M_AIR, RangeWarning
 from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU, enthalpy
@@ -173,20 +173,95 @@ def test_synthetic_operating_point_on_the_cap():
     assert n.operating.q == pytest.approx(q_max, rel=1e-12)
     assert n.operating.pwf == pytest.approx(1514.7, abs=1e-5)
     assert n.residual_psi < 1e-6
-    # an outflow the wellbore cannot pass above q = 60 (+inf), passable outflow below the
-    # inflow there: the sign change is a jump from +inf to negative, and the operating point
-    # is the lowest pwf whose rate the wellbore passes (q = 60 on the declining IPR branch)
-    n2 = find_operating_point_pwf(q_ipr, lambda q: math.inf if q > 60.0 else 14.7 + 0.5 * q * q, 14.7, p_res)
-    assert n2.status == "ok"
-    assert n2.operating.q == pytest.approx(60.0, rel=1e-6)
-    assert n2.operating.pwf == pytest.approx(p_res - 60.0 / q_max * (p_res - p_cap), abs=1e-3)
-    assert any(w.startswith("wellbore-limited") for w in n2.warnings)
-    # an outflow that becomes unattainable only above the crossing: ordinary root
-    n4 = find_operating_point_pwf(q_ipr, lambda q: math.inf if q > 99.0 else 14.7 + 0.15 * q * q, 14.7, p_res)
-    assert n4.status == "ok" and abs(n4.operating.pwf - 1514.7) < 1e-3 or n4.operating.q == pytest.approx(99.0, rel=1e-6)
+    # an outflow that jumps from not-evaluable (+inf) above q = 60 straight to a value below
+    # the inflow: physically impossible (the outflow pressure must rise to the ceiling
+    # first), so the solver raises naming the two pressures instead of guessing
+    with pytest.raises(NodalError, match="jumps from not-evaluable"):
+        find_operating_point_pwf(q_ipr, lambda q: math.inf if q > 60.0 else 14.7 + 0.5 * q * q, 14.7, p_res)
+    # a legitimate ceiling: the outflow pressure climbs to p_res and beyond it is
+    # not-evaluable; f stays positive there and the root is found where f crosses zero
+    def vlp_ceiling(q):
+        v = 14.7 + 0.15 * q * q
+        return math.inf if v > p_res else v
+
+    n4 = find_operating_point_pwf(q_ipr, vlp_ceiling, 14.7, p_res)
+    assert n4.status == "ok" and abs(n4.operating.pwf - 1514.7) < 1e-3
     # no flow: static column above reservoir pressure everywhere
     n3 = find_operating_point_pwf(q_ipr, lambda q: p_res + 100.0, 14.7, p_res)
     assert n3.status == "no_flow" and n3.operating is None
+
+
+@pytest.fixture(scope="module")
+def exit_restriction_results():
+    out = {}
+    for exit_id in (1.0, 0.5, 0.25):
+        d = _case("dry_gas_vertical", **{"exit.exit_id": exit_id})
+        out[exit_id] = _quiet(lambda: solve(case_from_dict(d)))
+    return out
+
+
+def test_exit_restrictions_solve_to_choked_exit_with_monotonic_f(exit_restriction_results):
+    # COMPUTED (step 0d): with a 1.0, 0.5 and 0.25 in exit restriction the outflow is
+    # not-evaluable at high rates (exit pressure would exceed reservoir pressure, mapped
+    # to +inf) and the solve still lands on a choked exit. Across the scan f is strictly
+    # decreasing over its finite points, and every +inf point precedes them.
+    for exit_id, r in exit_restriction_results.items():
+        assert r.flowing and r.nodal.status == "ok", exit_id
+        assert r.exit.choked and r.exit.not_evaluable is None
+        f = [(math.inf if v is None else v - p) for p, v in zip(r.nodal.pwf_ipr, r.nodal.pwf_vlp)]
+        finite = [x for x in f if math.isfinite(x)]
+        assert all(b < a for a, b in zip(finite, finite[1:])), (exit_id, f)
+        # not-evaluable (+inf) points form a prefix: the outflow is monotone in rate, so
+        # once it becomes evaluable it stays evaluable at every lower rate
+        first_finite = next(i for i, x in enumerate(f) if math.isfinite(x))
+        assert all(not math.isfinite(x) for x in f[:first_finite])
+        assert all(math.isfinite(x) for x in f[first_finite:]), (exit_id, f)
+        assert f[-1] < 0.0
+        assert any(n.startswith("outflow not evaluable") and "exceed reservoir pressure" in n for n in r.notes)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="owner's criterion as stated (0.25 within 5%) is not met: the well's exit pressure rises "
+    "as the orifice shrinks (3800 -> 4202 -> 4283 psia), so the choked mass flux rises with it; "
+    "observed q(0.5)/q(1.0) = 0.292, q(0.25)/q(0.5) = 0.258. Recorded as a gap in PROVENANCE.md; "
+    "the fixed-exit-pressure identity is tested in test_choked_rate_scales_with_area_at_fixed_exit_pressure",
+)
+def test_choked_rate_scales_with_exit_area(exit_restriction_results):
+    # COMPUTED (owner's criterion): q(0.5)/q(1.0) and q(0.25)/q(0.5) both 0.25 within 5%.
+    q = {k: r.gas_rate for k, r in exit_restriction_results.items()}
+    assert abs(q[0.5] / q[1.0] - 0.25) < 0.05 * 0.25, q
+    assert abs(q[0.25] / q[0.5] - 0.25) < 0.05 * 0.25, q
+
+
+def test_choked_rate_scales_with_area_at_fixed_exit_pressure():
+    # COMPUTED: at the same total enthalpy and the same choked exit pressure the mass flux
+    # is the same, so the rate is proportional to area; the rate that chokes each orifice
+    # at p* = 4000 psia is found by bisection on q and the ratios are 0.25 to 1e-6.
+    d = _case("dry_gas_vertical")
+    c = case_from_dict(d)
+    res = c.reservoir
+    pvt = make_pvt(c.fluid, c.options.correlations)
+    segs = flow_path_segments(c.well, c.flow_path, res.depth_md)
+    m = M_AIR * pvt.gas_sg
+    ht = enthalpy(pvt, res.pressure, res.temperature) / m - c.well.md_to_tvd(res.depth_md) / J_FT_LBF_PER_BTU
+    p_target = 4000.0
+
+    def q_for(exit_id):
+        area = exit_area(segs, exit_id)
+        lo, hi = 1.0, 2.0e6
+        for _ in range(80):
+            mid = 0.5 * (lo + hi)
+            ex = _quiet(lambda: exit_state_adiabatic(pvt, mid, 14.7, area, ht, res.temperature - 40.0, p_max=res.pressure))
+            if ex.not_evaluable is not None or ex.p > p_target:
+                hi = mid
+            else:
+                lo = mid
+        return 0.5 * (lo + hi)
+
+    q1, q05, q025 = q_for(1.0), q_for(0.5), q_for(0.25)
+    assert abs(q05 / q1 - 0.25) < 1e-6, (q1, q05)
+    assert abs(q025 / q05 - 0.25) < 1e-6, (q05, q025)
 
 
 def test_thin_interval_case_solves_in_pwf_space_and_reports():

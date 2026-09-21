@@ -203,14 +203,23 @@ def solve(case: Case) -> Result:
                 h_in = enthalpy(pvt, p_in, res.temperature) / m_gas  # enters at T_res and pwf
             return h_in - tvd_res / J_FT_LBF_PER_BTU
 
+        not_evaluable: dict[str, float] = {}  # reason -> lowest rate it was seen at
+
+        def _record(reason: str, q: float) -> None:
+            not_evaluable[reason] = min(q, not_evaluable.get(reason, math.inf))
+
         def pwf_vlp(q: float, keep: bool = False):
             w = gas_mass_rate(q, pvt.gas_sg)
             if adiabatic:
-                ex = exit_state_adiabatic(pvt, q, p_amb, a_exit, h_total_for(q), res.temperature - 40.0)
+                ex = exit_state_adiabatic(pvt, q, p_amb, a_exit, h_total_for(q), res.temperature - 40.0,
+                                          p_max=res.pressure)
+                if ex.not_evaluable is not None:
+                    _record(ex.not_evaluable, q)
+                    return (ex, None) if keep else None
                 m = march(
                     pvt, segments, None, w, ex.p, 0.0, res.depth_md,
                     max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol,
-                    adiabatic=True, t_start=ex.t, t_tol=num.vlp_temperature_tol,
+                    adiabatic=True, t_start=ex.t, t_tol=num.vlp_temperature_tol, p_max=res.pressure,
                 )
             else:
                 ex = exit_state(pvt, q, p_amb, t_exit, a_exit, k_ratio)
@@ -218,6 +227,8 @@ def solve(case: Case) -> Result:
                     pvt, segments, temperature, w, ex.p, 0.0, res.depth_md,
                     max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol, k_ratio=k_ratio,
                 )
+            if not m.ok:
+                _record(m.message, q)
             if keep:
                 return ex, m
             return m.p_end if m.ok else None
@@ -244,6 +255,8 @@ def solve(case: Case) -> Result:
                 pressure_tol=num.pressure_tol,
             )
         warnings.extend(nodal.warnings)
+        for reason, q_low in sorted(not_evaluable.items(), key=lambda kv: kv[1]):
+            notes.append(f"outflow not evaluable from {q_low:.0f} Mscf/d upward: {reason}")
 
         exit_st: ExitState | None = None
         profile: MarchResult | None = None

@@ -179,6 +179,7 @@ def march(
     adiabatic: bool = False,
     t_start: float | None = None,
     t_tol: float = 0.005,
+    p_max: float = math.inf,
 ) -> MarchResult:
     """Integrate the pressure from ``md_start`` to ``md_end`` for mass rate ``w`` (lbm/s).
 
@@ -264,25 +265,38 @@ def march(
         for seg in path:
             x_target = min(seg.bottom_md, hi) if down else max(seg.top_md, lo)
             h = max_step  # fresh step size in every conduit
+            mach_in = None  # Mach entering a new conduit at the continuity pressure (adiabatic)
             if adiabatic and prev_area is not None and seg.area != prev_area:
-                # any area change: total enthalpy h + v^2/2 conserved at the continuity pressure
-                from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J
-
+                # any area change: total enthalpy h + v^2/2 conserved at the continuity pressure.
+                # No physical temperature there means the kinetic energy exceeds the available
+                # enthalpy, i.e. Mach > 1 at this pressure: never raise, treat as Mach > 1.
                 h_local = k1[3].h_total  # h/M + v^2/2 with the previous area
-                t = temperature_from_total_enthalpy(pvt, p, w, seg.area, h_local, t)
+                try:
+                    t = temperature_from_total_enthalpy(pvt, p, w, seg.area, h_local, t)
+                except (ValueError, RuntimeError):
+                    mach_in = math.inf
+                    if not (down and seg.area < prev_area):
+                        return finish(False, f"no physical state entering {seg.conduit} at md {x:.1f} ft, "
+                                             f"p {p:.1f} psia: kinetic energy exceeds the available enthalpy")
             if down and prev_area is not None and seg.area < prev_area:
                 # narrowing on the way down: Mach rises here and only here
-                if adiabatic:
-                    g_in = single_phase_gas.gas_gradient_adiabatic(pvt, p, t, w, seg)
-                else:
-                    g_in = single_phase_gas.gas_gradient(pvt, p, temperature.at(x), w, seg, k_ratio)
-                n_eval += 1
-                if g_in.mach >= 1.0:
+                if mach_in is None:
                     if adiabatic:
-                        p_star, t = sonic_pressure_adiabatic(pvt, w, seg.area, p, k1[3].h_total, t)
+                        g_in = single_phase_gas.gas_gradient_adiabatic(pvt, p, t, w, seg)
+                    else:
+                        g_in = single_phase_gas.gas_gradient(pvt, p, temperature.at(x), w, seg, k_ratio)
+                    n_eval += 1
+                    mach_in = g_in.mach
+                if mach_in >= 1.0:
+                    if adiabatic:
+                        sonic = sonic_pressure_adiabatic(pvt, w, seg.area, p, k1[3].h_total, t, p_max)
+                        if sonic is None:
+                            return finish(False, f"restriction at md {x:.1f} ft entering {seg.conduit}: sonic "
+                                                 f"pressure would exceed the ceiling {p_max:.0f} psia")
+                        p_star, t = sonic
                     else:
                         p_star = sonic_pressure(pvt, w, temperature.at(x), seg.area, p, k_ratio)
-                    chokes.append(InternalChoke(x, p, p_star, g_in.mach, seg.conduit))
+                    chokes.append(InternalChoke(x, p, p_star, mach_in, seg.conduit))
                     p = p_star
             prev_area = seg.area
             k1 = rhs(seg, x, p, t)
