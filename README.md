@@ -23,15 +23,21 @@ value came from, and which need a hand check against the original papers, is in
 
 
 M2: dry-gas blowout rate end to end. `wellsim.core.solver.solve(case)` returns a `Result`
-carrying the rate, flowing BHP, exit state (choked or not), the pressure profile, the nodal
-curves, correlation choices, the canonical inputs and every warning. Pieces: gas IPR with
-pseudo-pressure and non-Darcy skin (`core/ipr/gas.py`), flow-path geometry
-(`core/geometry.py`), linear temperature profile (`core/temperature.py`), single-phase gas
-gradient with the acceleration term (`core/vlp/correlations/single_phase_gas.py`), a
-marching integrator that is regular through the sonic point (`core/vlp/march.py`), the
-real-gas Mach 1 exit check (`core/exit.py`) and the nodal scan-plus-Brent solver
-(`core/nodal.py`). The VLP is checked against a published Cullender-Smith worked example;
-provenance of every expected value is in `docs/PROVENANCE.md`.
+carrying the rate, flowing BHP, exit state (choked or not), choked-restriction depths, the
+pressure profile, the nodal curves, correlation choices, the canonical inputs and every
+warning. Pieces: gas IPR with pseudo-pressure and non-Darcy skin (`core/ipr/gas.py`),
+flow-path geometry (`core/geometry.py`), linear temperature profile (`core/temperature.py`),
+single-phase gas gradient with the acceleration term
+(`core/vlp/correlations/single_phase_gas.py`), a marching integrator that is regular through
+the sonic point and resets to the sonic pressure at any choked internal narrowing
+(`core/vlp/march.py`), the real-gas Mach 1 exit check (`core/exit.py`) and the nodal
+scan-plus-Brent solver with dual rate-and-pressure convergence (`core/nodal.py`). Results warn
+about choked exits and restrictions, defaulted exit temperature, partial penetration, and
+every correlation used outside its published range. The VLP is checked against a published
+Cullender-Smith worked example and a nine-well field table; provenance of every expected
+value is in `docs/PROVENANCE.md`. Examples: `dry_gas_vertical` (choked exit),
+`dry_gas_big_bore_liner` (casing over open hole), `dry_gas_parted_tubing` (choke at an
+internal restriction).
 
 ```python
 from wellsim.cases.loader import load_case
