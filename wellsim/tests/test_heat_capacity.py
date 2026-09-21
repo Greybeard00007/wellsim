@@ -247,14 +247,17 @@ def test_pvt_k_ratio_and_sonic_velocity_use_k0():
 def test_k_override_reproduces_pre_change_rate():
     # COMPUTED: the dry_gas_vertical rate with the pre-M2.5-2 constant k = 1.28, recorded at
     # commit 96c9a61 before this change: 586799.5424418742 Mscf/d (pwf 4068.2932 psia, exit
-    # 212.2462 psia). k_override = 1.28 must reproduce it exactly.
+    # 212.2462 psia). M2.5-3a replaced the forward-difference (dp/drho)_T with the analytic
+    # form, moving it by -8.7e-7 relative to 586799.0326747787 (pwf 4068.2950, exit 212.2394);
+    # k_override = 1.28 reproduces the M2.5-3a value exactly and the 96c9a61 value to 1e-5.
     case = load_case(EXAMPLES_DIR / "dry_gas_vertical.yaml")
     d = case_to_dict(case)
     d["exit"]["k_override"] = 1.28
     r = solve(case_from_dict(d))
-    assert r.gas_rate == pytest.approx(586799.5424418742, rel=1e-12)
-    assert r.pwf == pytest.approx(4068.2932471609615, rel=1e-9)
-    assert r.exit.p == pytest.approx(212.24617793419773, rel=1e-9)
+    assert r.gas_rate == pytest.approx(586799.0326747787, rel=1e-12)
+    assert r.gas_rate == pytest.approx(586799.5424418742, rel=1e-5)
+    assert r.pwf == pytest.approx(4068.295047846494, rel=1e-9)
+    assert r.exit.p == pytest.approx(212.23942699361552, rel=1e-9)
     assert r.correlations["heat_capacity_ratio"] == "k_override"
     assert any("k_override = 1.28" in w for w in r.warnings)
 
