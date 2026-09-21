@@ -47,7 +47,13 @@ def test_example_profile_is_consistent(example_result):
     dmd, dp = np.diff(p.md), np.diff(p.p)
     assert np.all(dmd >= 0.0)  # one row each side of the casing shoe shares its md
     assert np.all(dp[dmd > 0.0] > 0.0)
-    assert np.all(dp[dmd == 0.0] == 0.0)  # no pressure jump at the (unchoked) narrowing
+    # M2.5-4: the unchoked narrowing (a flow-direction expansion) carries a Borda-Carnot
+    # pressure step, recorded on the profile; the rows sharing that md differ by exactly it
+    acs = r.profile.area_changes
+    assert len(acs) == 1 and not acs[0].choked
+    jumps = dp[dmd == 0.0]
+    assert len(jumps) == 1 and abs(jumps[0] - (acs[0].p_after - acs[0].p_before)) < 1e-9
+    assert abs(jumps[0]) < 5.0  # 8.681 to 8.5 in: a small recovery
     assert r.choke_md == []
     # Mach falls with depth within each conduit; it steps up where the hole narrows from
     # the 8.681 in casing to the 8.5 in open hole

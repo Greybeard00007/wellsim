@@ -51,6 +51,16 @@ TOL = {
     "true_critical": (6.0, 5.0, 2.4, 2.0),
     "sutton": (11.0, 10.0, 2.5, 4.5),
 }
+# FETCHED (M2.5-4, 21 Sep 2026, same isotherm pages): entropy S, J/(mol K)
+NIST_S = {
+    250: {0.01: 120.22, 2: 74.928, 5: 65.152, 10: 55.107, 20: 44.771, 30: 40.799},
+    300: {0.01: 126.59, 2: 81.772, 5: 72.954, 10: 65.137, 20: 56.099, 30: 51.227},
+    350: {0.01: 132.26, 2: 87.690, 5: 79.288, 10: 72.247, 20: 64.326, 30: 59.575},
+}
+# entropy departure difference s(T, p) - s(T, 0.01 MPa), % of the NIST value; observed
+# maxima 0.697% (true critical point) and 0.964% (Sutton); rule: at least the maximum, at
+# most 1.25x, rounded up
+TOL_S = {"true_critical": 0.8, "sutton": 1.2}
 
 
 def degf(t_k):
@@ -99,6 +109,22 @@ def test_enthalpy_departure(run):
             worst = max(worst, abs(hm - hn) / abs(hn))
             assert abs(hm - hn) <= tol * abs(hn), (name, tk, pm, hm, hn)
     assert worst > 0.0
+
+
+def test_entropy_departure(run):
+    # FETCHED NIST entropy vs the closed-form DAK entropy departure (M2.5-4): isothermal
+    # s(T, p) - s(T, 0.01 MPa), which includes -R ln(p/0.01) and the departure difference.
+    from wellsim.core.pvt.real_gas_thermo import entropy
+
+    name, pvt = run
+    tol = TOL_S[name] / 100.0
+    for tk, rows in NIST_S.items():
+        t = degf(tk)
+        s0 = entropy(pvt, 0.01 * MPA, t) * 4.1868
+        for pm in (2, 5, 10, 20, 30):
+            dm = entropy(pvt, pm * MPA, t) * 4.1868 - s0
+            dn = rows[pm] - rows[0.01]
+            assert abs(dm - dn) <= tol * abs(dn), (name, tk, pm, dm, dn)
 
 
 def test_joule_thomson_and_sound_speed_at_300k(run):

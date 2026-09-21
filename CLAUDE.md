@@ -20,6 +20,7 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   friction.py          Colebrook-White
   exit.py              real-gas sonic velocity, Mach-1 exit check, sonic_pressure()
   vlp/march.py         marching integrator, regular through Mach 1, internal-choke reset
+  vlp/area_change.py   sudden expansion (Borda-Carnot) and contraction (Crane loss + isentropic) steps
   vlp/correlations/    single_phase_gas.py (multiphase lands in M3)
   nodal.py             pwf-space root of pwf_vlp(q_ipr(pwf)) - pwf (default); rate-space scan + Brent kept one release
   numerics.py          own brent()/bracket (no scipy in the solver path)
@@ -97,7 +98,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
 `35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
-landed, with M2.5-3a and 3b on top; 526 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
+landed, with M2.5-3a and 3b on top; 554 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
 example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
 constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
 still a placeholder. Known model limits are all surfaced as result warnings;
@@ -140,7 +141,16 @@ p_aof (cap note on the result) and a march that cannot pass the rate counted as 
 (+inf in pwf space, reason on the result notes) when the choked exit pressure would exceed
 reservoir pressure, and the energy-balance inversions (exit, restrictions) never raise: a
 state outside the dry-gas region (Ppr > 1 with Tpr < 1.05; Ppr <= 1 with Tpr < 0.7 or
-Z < 0.3) counts as Mach > 1. An f jump from +inf to negative raises NodalError. Pinned rates moved by up to
+Z < 0.3) counts as Mach > 1. An f jump from +inf to negative raises NodalError.
+M2.5-4: area changes in the adiabatic march are sudden (`core/vlp/area_change.py`): a
+narrower conduit below is a flow-direction expansion solved by the Borda-Carnot momentum
+balance (subsonic root; the adiabatic sonic state when none exists, which replaced the
+k0 sonic reset), a wider conduit below is a contraction solved as a Crane loss
+K_c = 0.5 (1 - beta^2) plus an isentropic deceleration on the DAK entropy
+(`real_gas_thermo.entropy`, NIST-gated at 0.8% / 1.2%). Both are bracketed Brents in
+pressure with the energy-balance temperature inside. `MarchResult.area_changes` records
+each step; the solver notes them. Examples moved +0.01% and +0.13%; the parted-tubing
+choke is unchanged. Wall time rose about 30% (0.32 / 0.36 / 0.70 s on a quiet machine). Pinned rates moved by up to
 1.2e-5 when the default changed, because the rate-space Brent had stopped at a 0.5 psi
 residual. Sandface JT cooling above
 20 degF is flagged as a steady-state assumption (early-time exits are warmer).
@@ -152,7 +162,9 @@ Next, in the agreed order (details in `docs/TODO-M3.md`):
    cp/cv 1.28 in the sonic velocity; `Exit.k_override` keeps the old value available.
 3. Done (M2.5-3a/3b): adiabatic total-enthalpy balance along the march (real-gas
    enthalpy, kinetic and potential terms). Hasan-Kabir heat transfer is still open.
-4. Contraction loss at an exit restriction or choked internal narrowing.
+4. Done (M2.5-4): sudden area changes in the adiabatic march (Borda-Carnot expansion,
+   Crane loss plus isentropic contraction, `core/vlp/area_change.py`); the `exit_id`
+   restriction itself still has no contraction loss.
 5. Decide the default non-Darcy beta correlation (spec open question 2).
 6. Then M3 proper: multiphase correlations, gates G1 and G2.
 

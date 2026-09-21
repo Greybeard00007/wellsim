@@ -50,7 +50,10 @@ early-time exit temperatures are warmer than reported, and the result notes flag
 cooling above 20 degF. States outside the gas region the model represents (Tpr below 1.05
 at Ppr above 1, or Tpr below 0.7 or Z below 0.3 at Ppr at or below 1) are refused and treated
 as Mach above 1 in the choke searches, never interpolated; the outflow is then reported as
-not evaluable rather than computed from a liquid-like density root. The VLP is checked against a published
+not evaluable rather than computed from a liquid-like density root. Area changes are treated
+as sudden: a flow-direction expansion follows the Borda-Carnot momentum balance (choked at the
+adiabatic sonic state when no subsonic root exists) and a contraction follows a Crane loss plus
+an isentropic deceleration; gradual tapers are not modelled. The VLP is checked against a published
 Cullender-Smith worked example and a nine-well field table; provenance of every expected
 value is in `docs/PROVENANCE.md`. Examples: `dry_gas_vertical` (choked exit),
 `dry_gas_big_bore_liner` (casing over open hole), `dry_gas_parted_tubing` (choke at an

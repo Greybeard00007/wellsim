@@ -40,7 +40,14 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from wellsim.core.exit import sonic_pressure, sonic_pressure_adiabatic, temperature_from_total_enthalpy
+from wellsim.core.exit import _mach_adiabatic, sonic_pressure
+from wellsim.core.vlp.area_change import (
+    AreaChange,
+    AreaChangeNotEvaluable,
+    contraction_with_loss,
+    crane_contraction_coefficient,
+    expansion_borda_carnot,
+)
 from wellsim.core.vlp.correlations import single_phase_gas
 
 if TYPE_CHECKING:
@@ -110,6 +117,7 @@ class MarchResult:
     t_end: float | None = None  # temperature at md_end (adiabatic: marched; profile: prescribed)
     tpr: np.ndarray | None = None  # pseudo-reduced temperature along the profile
     h_total: np.ndarray | None = None  # adiabatic: h/M + v^2/(2 g_c J) + g z/(g_c J), Btu/lbm (z = -TVD along md)
+    area_changes: list[AreaChange] = field(default_factory=list)  # adiabatic: sudden expansions / contractions
 
     @property
     def min_tpr(self) -> float | None:
@@ -128,6 +136,7 @@ class MarchResult:
             "adiabatic": self.adiabatic, "t_end": self.t_end,
             "tpr": None if self.tpr is None else self.tpr.tolist(),
             "h_total": None if self.h_total is None else self.h_total.tolist(),
+            "area_changes": [a.as_dict() for a in self.area_changes],
         }
 
 
@@ -180,6 +189,7 @@ def march(
     t_start: float | None = None,
     t_tol: float = 0.005,
     p_max: float = math.inf,
+    k_c: float | None = None,
 ) -> MarchResult:
     """Integrate the pressure from ``md_start`` to ``md_end`` for mass rate ``w`` (lbm/s).
 
@@ -191,10 +201,13 @@ def march(
 
     ``adiabatic`` (M2.5-3b) marches the state [x, p, T] with the coupled momentum and
     energy equations (``single_phase_gas.gas_gradient_adiabatic``) from ``t_start``;
-    ``temperature`` is then unused, the choke criterion is the adiabatic sound speed, and
-    across an area change T follows from conservation of h + v^2/2. Otherwise the
-    temperature comes from the prescribed ``temperature`` profile and the arithmetic is
-    the pre-3b path unchanged.
+    ``temperature`` is then unused and the choke criterion is the adiabatic sound speed.
+    Area changes (M2.5-4, downward marches) are sudden: a narrower conduit below is a
+    flow-direction expansion solved with the Borda-Carnot momentum balance (choked when
+    no subsonic root exists), a wider conduit below is a flow-direction contraction solved
+    as a Crane loss (``k_c``, None = 0.5 (1 - beta^2)) plus an isentropic deceleration;
+    see ``area_change.py``. Otherwise the temperature comes from the prescribed
+    ``temperature`` profile and the arithmetic is the pre-3b path unchanged.
     """
     if correlation != single_phase_gas.NAME:
         raise NotImplementedError(f"VLP correlation {correlation!r} lands in M3")
@@ -213,6 +226,7 @@ def march(
 
     trace = _Trace()
     chokes: list[InternalChoke] = []
+    area_changes: list[AreaChange] = []
     n_eval = 0
     n_steps = 0
     n_rej = 0
@@ -258,47 +272,51 @@ def march(
             evaluations=n_eval, correlation=correlation, choked_md=choked_md, chokes=chokes, rejected=n_rej,
             adiabatic=adiabatic, t_end=t if adiabatic else temperature.at(x),
             tpr=np.array(trace.tpr), h_total=np.array(trace.h_total) if adiabatic else None,
+            area_changes=area_changes,
         )
 
     try:
         prev_area = None
+        prev_seg = None
         for seg in path:
             x_target = min(seg.bottom_md, hi) if down else max(seg.top_md, lo)
             h = max_step  # fresh step size in every conduit
-            mach_in = None  # Mach entering a new conduit at the continuity pressure (adiabatic)
             if adiabatic and prev_area is not None and seg.area != prev_area:
-                # any area change: total enthalpy h + v^2/2 conserved at the continuity pressure.
-                # No physical temperature there means the kinetic energy exceeds the available
-                # enthalpy, i.e. Mach > 1 at this pressure: never raise, treat as Mach > 1.
-                h_local = k1[3].h_total  # h/M + v^2/2 with the previous area
+                if not down:
+                    raise NotImplementedError("adiabatic upward march across an area change is not supported")
+                # sudden area change (M2.5-4): the state above is known, solve the state below
+                h_local = k1[3].h_total  # h/M + v^2/2 at the boundary, previous conduit
                 try:
-                    t = temperature_from_total_enthalpy(pvt, p, w, seg.area, h_local, t)
-                except (ValueError, RuntimeError):
-                    mach_in = math.inf
-                    if not (down and seg.area < prev_area):
-                        return finish(False, f"no physical state entering {seg.conduit} at md {x:.1f} ft, "
-                                             f"p {p:.1f} psia: kinetic energy exceeds the available enthalpy")
-            if down and prev_area is not None and seg.area < prev_area:
-                # narrowing on the way down: Mach rises here and only here
-                if mach_in is None:
-                    if adiabatic:
-                        g_in = single_phase_gas.gas_gradient_adiabatic(pvt, p, t, w, seg)
+                    if seg.area < prev_area:
+                        # flow-direction expansion (narrower below): Borda-Carnot, subsonic root
+                        p_new, t_new, mach_new, choked_here, resid = expansion_borda_carnot(
+                            pvt, w, prev_area, seg.area, p, t, h_local, p_max)
+                        if choked_here:
+                            mach_before = _mach_adiabatic(pvt, p, w, seg.area, h_local, t)[0]
+                            chokes.append(InternalChoke(x, p, p_new, mach_before, seg.conduit))
+                        area_changes.append(AreaChange(x, "expansion", prev_seg.conduit, seg.conduit, p, t,
+                                                       p_new, t_new, mach_new, choked_here, 0.0, resid))
                     else:
-                        g_in = single_phase_gas.gas_gradient(pvt, p, temperature.at(x), w, seg, k_ratio)
-                    n_eval += 1
-                    mach_in = g_in.mach
-                if mach_in >= 1.0:
-                    if adiabatic:
-                        sonic = sonic_pressure_adiabatic(pvt, w, seg.area, p, k1[3].h_total, t, p_max)
-                        if sonic is None:
-                            return finish(False, f"restriction at md {x:.1f} ft entering {seg.conduit}: sonic "
-                                                 f"pressure would exceed the ceiling {p_max:.0f} psia")
-                        p_star, t = sonic
-                    else:
-                        p_star = sonic_pressure(pvt, w, temperature.at(x), seg.area, p, k_ratio)
-                    chokes.append(InternalChoke(x, p, p_star, mach_in, seg.conduit))
+                        # flow-direction contraction (wider below): Crane loss + isentropic deceleration
+                        kc = crane_contraction_coefficient(prev_seg.d_hyd, seg.d_hyd) if k_c is None else k_c
+                        p_new, t_new, mach_new, loss, resid = contraction_with_loss(
+                            pvt, w, prev_area, seg.area, p, t, h_local, p_max, kc)
+                        area_changes.append(AreaChange(x, "contraction", prev_seg.conduit, seg.conduit, p, t,
+                                                       p_new, t_new, mach_new, False, loss, resid))
+                    p, t = p_new, t_new
+                except AreaChangeNotEvaluable as e:
+                    return finish(False, f"area change at md {x:.1f} ft entering {seg.conduit}: {e}")
+            elif (not adiabatic) and down and prev_area is not None and seg.area < prev_area:
+                # profile mode (pre-3b path, unchanged): narrowing on the way down, Mach rises
+                # here and only here; if choked, reset to the k-based sonic pressure
+                g_in = single_phase_gas.gas_gradient(pvt, p, temperature.at(x), w, seg, k_ratio)
+                n_eval += 1
+                if g_in.mach >= 1.0:
+                    p_star = sonic_pressure(pvt, w, temperature.at(x), seg.area, p, k_ratio)
+                    chokes.append(InternalChoke(x, p, p_star, g_in.mach, seg.conduit))
                     p = p_star
             prev_area = seg.area
+            prev_seg = seg
             k1 = rhs(seg, x, p, t)
             trace.add(x, k1[3], seg.conduit, zt(seg, x))
             while True:
