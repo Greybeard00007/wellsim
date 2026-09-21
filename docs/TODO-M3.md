@@ -3,13 +3,15 @@
 Physics deferred during M2, in priority order. Each item names the warning the solver
 emits today so the placeholder can be retired when the item lands.
 
-## 1. Partial-penetration skin
+## 1. Partial-penetration skin (done, M2.5-1)
 
-When `reservoir.exposed_interval` is shorter than `net_pay` the exposed interval enters
-only the non-Darcy D term (through h_p^2). No mechanical partial-penetration skin is added,
-so the rate is overstated. Implement the Brons-Marting or Odeh (1980) skin for the
-top-of-reservoir scenario (spec 4.2), add it to the IPR geometry term, and retire the
-"partial-penetration skin is not applied" warning.
+Papatzacos (1987, SPE-13956-PA) pseudo-skin in `core/ipr/partial_penetration.py` from
+`exposed_interval` (h_p), `exposed_top_offset` (h_1) and `kv_kh`; mechanical skin scaled
+by h/h_p; D keeps h_p^2. The "skin is not applied" warning is retired; the result carries
+a note with s_pp, h_pD and kv/kh, a warning when kv_kh is defaulted to 0.1, and a warning
+when h_pD < 0.05. Formula is MEMORY (see PROVENANCE.md). Still out of scope: deviated
+(slanted) penetration through the pay; the pseudo-skin assumes a vertical well and a
+horizontal open interval measured along the zone thickness.
 
 ## 2. Temperature: adiabatic total-enthalpy balance along the march
 

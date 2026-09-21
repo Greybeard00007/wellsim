@@ -29,9 +29,16 @@ overrides them):
         curve fit whose author has not been identified. Placeholder only.
 Default is Jones because it needs only permeability.
 
-Partial penetration: the exposed interval enters only through h_p in D. A partial-
-penetration (Brons-Marting / Odeh) mechanical skin is not added yet; the solver
-warns when exposed_interval < net_pay.
+Partial penetration (M2.5-1). The open interval h_p enters in three places:
+    1. D above carries h_p^2 (mass flux over the open interval, not the net pay). The
+       h_p^2 form is MEMORY (Ahmed ch. 8); the constant is VERIFIED. Reduces to the
+       full-pay form exactly when h_p = h.
+    2. The Papatzacos (1987, SPE-13956-PA) pseudo-skin s_pp, computed in
+       partial_penetration.py from h_p, the top offset h_1 and kv/kh (formula MEMORY).
+    3. The mechanical skin is scaled by h/h_p (MEMORY: damage acts over the open
+       interval only):  s_total = s_pp + (h / h_p) s_d.
+When h_p < h and kv/kh is not given, 0.1 is used and ``kv_kh_defaulted`` is set so the
+solver can warn; the physics layer never defaults silently on its own.
 """
 
 from __future__ import annotations
@@ -42,6 +49,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from wellsim.core.ipr.partial_penetration import papatzacos_skin
 from wellsim.core.numerics import brent
 
 if TYPE_CHECKING:
@@ -143,6 +151,8 @@ class GasIPR:
     r_w: float  # ft
     skin: float = 0.0
     h_p: float | None = None  # perforated / exposed interval, ft; None = h
+    h_1: float = 0.0  # top of the open interval below the top of the zone, ft
+    kv_kh: float | None = None  # vertical/horizontal permeability ratio; None with h_p < h -> 0.1, flagged
     beta: float | None = None  # 1/ft; None -> correlation
     beta_method: str = "jones"
     porosity: float | None = None
@@ -159,7 +169,19 @@ class GasIPR:
         else:
             self.beta_source = "user"
         self.t_r = self.t_res + 459.67
-        self.geom = math.log(self.r_e / self.r_w) - 0.75 + self.skin
+        # partial penetration: Papatzacos pseudo-skin plus mechanical skin scaled by h/h_p
+        self.h_pd = self.h_p / self.h
+        self.kv_kh_defaulted = False
+        if self.h_p < self.h:
+            if self.kv_kh is None:
+                self.kv_kh = 0.1
+                self.kv_kh_defaulted = True
+            self.s_pp = papatzacos_skin(self.h, self.h_p, self.h_1, self.r_w, self.kv_kh)
+        else:
+            self.s_pp = 0.0
+        self.s_mech = (self.h / self.h_p) * self.skin
+        self.s_total = self.s_pp + self.s_mech
+        self.geom = math.log(self.r_e / self.r_w) - 0.75 + self.s_total
         self.c = IPR_CONSTANT * self.t_r / (self.k * self.h)
         self.m = PseudoPressure(self.pvt, self.t_res, 1.05 * self.p_res)
         self.m_res = self.m(self.p_res)
@@ -222,6 +244,13 @@ class GasIPR:
             "beta_1_per_ft": self.beta,
             "beta_source": self.beta_source,
             "skin": self.skin,
+            "skin_mechanical_scaled": self.s_mech,
+            "skin_partial_penetration": self.s_pp,
+            "skin_total": self.s_total,
+            "h_pd": self.h_pd,
+            "h_1_ft": self.h_1,
+            "kv_kh": self.kv_kh,
+            "kv_kh_defaulted": self.kv_kh_defaulted,
             "geometry_term": self.geom,
             "non_darcy": self.include_non_darcy,
         }

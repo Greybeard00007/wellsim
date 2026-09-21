@@ -52,6 +52,7 @@ class Result:
     ipr: dict[str, Any]
     warnings: list[str] = field(default_factory=list)
     range_warnings: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # informational, not assumptions
     elapsed_s: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
@@ -75,6 +76,7 @@ class Result:
             "ipr": self.ipr,
             "warnings": list(self.warnings),
             "range_warnings": list(self.range_warnings),
+            "notes": list(self.notes),
             "elapsed_s": self.elapsed_s,
         }
 
@@ -84,13 +86,6 @@ def _static_warnings(case: Case) -> list[str]:
     r = case.reservoir
     if case.flow_path == "annulus":
         w.append("annular flow uses the hydraulic diameter (ID - OD); known weak point (spec 4.3)")
-    if r.exposed_interval is not None and r.exposed_interval < r.net_pay:
-        ratio = r.exposed_interval / r.net_pay
-        w.append(
-            f"partial penetration: exposed_interval / net_pay = {ratio:.2f}; the exposed interval enters "
-            "only the non-Darcy term and partial-penetration skin is not applied, so the rate is "
-            "overstated (deferred to M3, docs/TODO-M3.md)"
-        )
     tm = case.temperature
     t_res = r.temperature
     t_exit = tm.exit_temperature if tm.exit_temperature is not None else t_res - tm.default_exit_loss
@@ -135,8 +130,27 @@ def solve(case: Case) -> Result:
         ipr = GasIPR(
             pvt=pvt, p_res=res.pressure, t_res=res.temperature, k=res.permeability, h=res.net_pay,
             r_e=res.drainage_radius, r_w=res.wellbore_radius, skin=res.skin, h_p=res.exposed_interval,
+            h_1=res.exposed_top_offset, kv_kh=res.kv_kh,
             beta=res.non_darcy_beta, beta_method=opts.correlations.non_darcy_beta, porosity=res.porosity,
         )
+        notes: list[str] = []
+        if ipr.h_pd < 1.0:
+            notes.append(
+                f"partial penetration: Papatzacos pseudo-skin s_pp = {ipr.s_pp:.2f} for h_pD = {ipr.h_pd:.3f} "
+                f"(open {ipr.h_p:.1f} of {ipr.h:.1f} ft, top offset {ipr.h_1:.1f} ft) with kv/kh = {ipr.kv_kh:g}; "
+                f"mechanical skin {res.skin:g} scaled by h/h_p to {ipr.s_mech:.2f}; total skin {ipr.s_total:.2f}"
+            )
+            if ipr.kv_kh_defaulted:
+                warnings.append(
+                    "kv_kh not given for a partially penetrating well: 0.1 assumed for the Papatzacos "
+                    f"pseudo-skin (s_pp = {ipr.s_pp:.2f}); supply reservoir.kv_kh to remove this assumption"
+                )
+            if ipr.h_pd < 0.05:
+                warnings.append(
+                    f"penetration ratio h_pD = {ipr.h_pd:.3f} is below 0.05: the Papatzacos pseudo-skin "
+                    f"({ipr.s_pp:.1f}) and the h_p^2 non-Darcy term dominate the inflow; the correlation is "
+                    "being used at the thin end of its range, check the inputs"
+                )
 
         def pwf_vlp(q: float, keep: bool = False):
             ex = exit_state(pvt, q, p_amb, t_exit, a_exit, k_ratio)
@@ -220,5 +234,6 @@ def solve(case: Case) -> Result:
         ipr=ipr.describe(),
         warnings=warnings,
         range_warnings=range_strs,
+        notes=notes,
         elapsed_s=time.perf_counter() - t0,
     )

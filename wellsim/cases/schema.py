@@ -57,7 +57,15 @@ class Reservoir(WellsimModel):
     drainage_radius: Annotated[Length, Field(gt=0)]
     skin: float = 0.0
     exposed_interval: Optional[Annotated[Length, Field(gt=0)]] = Field(
-        default=None, description="Perforated / open interval; None means full net pay"
+        default=None, description="h_p: open (perforated) interval length; None means full net pay"
+    )
+    exposed_top_offset: Annotated[Length, Field(ge=0)] = Field(
+        default=0.0,
+        description="h_1: distance from the top of the zone to the top of the open interval; 0 = drilled in from the top",
+    )
+    kv_kh: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="Vertical/horizontal permeability ratio for the partial-penetration skin; None with a partial interval uses 0.1 and warns",
     )
     porosity: Optional[Fraction] = Field(default=None, description="Needed only for transient IPR")
     total_compressibility: Optional[Annotated[Compressibility, Field(gt=0)]] = Field(
@@ -76,6 +84,9 @@ class Reservoir(WellsimModel):
             raise ValueError("wellbore_radius must be smaller than drainage_radius")
         if self.exposed_interval is not None and self.exposed_interval > self.net_pay + _DEPTH_TOL_FT:
             raise ValueError("exposed_interval cannot exceed net_pay")
+        h_p = self.net_pay if self.exposed_interval is None else self.exposed_interval
+        if self.exposed_top_offset + h_p > self.net_pay + _DEPTH_TOL_FT:
+            raise ValueError("exposed_top_offset + exposed_interval cannot exceed net_pay")
         if self.time_since_start is not None and (self.porosity is None or self.total_compressibility is None):
             raise ValueError("transient IPR (time_since_start) needs porosity and total_compressibility")
         return self
