@@ -129,12 +129,16 @@ Blocked (HTTP 403 or refused): GlobalSpec Appendix E example, ScienceDirect "Cul
 | friction :: test_colebrook_smooth_pipe_moody_value | f at Re 1e5, smooth | 0.018, 2% | MEMORY | Moody chart / Prandtl smooth-pipe law 0.01799. |
 | friction :: other tests | Colebrook self-consistency, laminar, rough limit, Re units | | COMPUTED | Colebrook-White form itself is MEMORY (standard). |
 | nodal, geometry, temperature, solver tests | synthetic curves, geometry arithmetic, example case behaviour | | COMPUTED | |
+| choke :: test_parted_tubing_* , test_rate_invariant_to_geometry_above_the_choke, test_march_sonic_reset_matches_sonic_pressure, test_supersonic_safety_net, test_step_size_resets_at_conduit_boundary | internal choke at a downward narrowing | Mach <= 1 everywhere; choke reported at 500 ft; every pressure discontinuity is a recorded choke; rate identical (0.00000%) when the casing above the choke is changed from 8.681 to 12.415 in; p below the restriction equals sonic_pressure(); Mach > 1 elsewhere raises | COMPUTED | The reset-to-sonic-pressure treatment is a modelling decision (see the equation table). No published restricted-flow case checked. |
+| solver :: test_partial_penetration_*, test_default_exit_temperature_warning, test_exit_temperature_above_reservoir_warns | warnings | fire and stay silent as specified | COMPUTED | The 2 to 6% rate understatement quoted in the exit-temperature warning is this code's own sensitivity (dry_gas_vertical, exit 250 to 60 degF: rate +6%, BHP -3%, exit p -9%), not a published figure. |
+| solver :: test_dual_nodal_convergence_pressure_residual, nodal :: test_pressure_tolerance_tightens_beyond_rate_tolerance | dual convergence | residual within pressure_tol (0.5 and 0.05 psi) on a 2000 md IPR; synthetic curves | COMPUTED | |
 
 ## Equation forms and coefficients (M2)
 
 | Item | Coefficients | Status |
 |---|---|---|
 | Single-phase gas gradient with acceleration term | derived; sonic velocity c^2 = k g_c (dp/drho)_T | COMPUTED. The choice to take the density derivative along an isentropic path (so the integrator singularity coincides with Mach 1) is a modelling decision, documented in `single_phase_gas.py`. |
+| Internal choke at a restriction | at each downward narrowing, if Mach >= 1 at the continuity pressure the pressure is reset to the sonic pressure of the narrower conduit and the march continues; pressures above the restriction are a continuity estimate | COMPUTED modelling decision. Consistent with the exit treatment (Mach 1 at the controlling area); no contraction loss, no supersonic expansion above the throat. Spec 9.4 lists restrictions as a stretch item. |
 | Cullender-Smith reference form (tests only) | 18.75, 0.6716 (Moody) / 2.6665 (Fanning) | COMPUTED / MEMORY as above |
 | Gas IPR 1422 | | COMPUTED derivation; MEMORY attribution |
 | Non-Darcy D 2.222e-15 | | COMPUTED derivation; MEMORY attribution |
