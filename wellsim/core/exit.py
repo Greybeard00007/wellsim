@@ -1,0 +1,123 @@
+"""Exit (critical flow) condition for single-phase gas (spec 4.5).
+
+The exit is choked when the gas would have to leave faster than its sonic velocity
+to discharge at ambient pressure. Then the exit pressure floats above ambient to the
+value that makes Mach = 1 at the exit area.
+
+Sonic velocity of a real gas, isentropic:
+    c^2 = k * g_c * (dp/drho)_T      with k = cp/cv
+which reduces to the textbook c = sqrt(k Z R T g_c / M) when Z is constant. The
+isothermal derivative (drho/dp)_T is taken from the PVT model by finite difference,
+so any PVT model that gives gas density works. k is a case input (default 1.28,
+typical for a 0.6 to 0.7 gravity sweet gas at wellhead temperatures) and is a
+recognised uncertainty; the ideal-gas cp/cv of natural gas varies from about 1.32
+(methane) down to about 1.2 for heavier gases.
+
+The same Mach number is used in the marching integrator's acceleration term so that
+the integrator's singularity and the choke criterion coincide.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from wellsim.core.numerics import bracket_upward, brent
+from wellsim.core.pvt.base import M_AIR, P_SC, R_PSIA_FT3, T_SC_R
+
+if TYPE_CHECKING:
+    from wellsim.core.pvt.base import PVTModel
+
+__all__ = [
+    "G_C",
+    "K_RATIO_DEFAULT",
+    "gas_mass_rate",
+    "drho_dp_isothermal",
+    "sonic_velocity",
+    "ExitState",
+    "exit_state",
+]
+
+G_C = 32.174  # lbm ft / (lbf s2)
+K_RATIO_DEFAULT = 1.28
+
+
+def gas_mass_rate(q_mscfd: float, gas_sg: float) -> float:
+    """lbm/s from a standard gas rate in Mscf/d (Z = 1 at standard conditions)."""
+    rho_sc = P_SC * M_AIR * gas_sg / (R_PSIA_FT3 * T_SC_R)  # lbm/scf
+    return q_mscfd * 1000.0 * rho_sc / 86400.0
+
+
+def drho_dp_isothermal(pvt: "PVTModel", p: float, t: float, rho: float | None = None) -> float:
+    """(drho/dp)_T in lbm/ft3 per psi by forward difference on the PVT gas density."""
+    if rho is None:
+        rho = pvt.gas_density(p, t)
+    dp = max(0.5, 0.005 * p)
+    return (pvt.gas_density(p + dp, t) - rho) / dp
+
+
+def sonic_velocity(pvt: "PVTModel", p: float, t: float, k: float = K_RATIO_DEFAULT, rho: float | None = None) -> float:
+    """Isentropic real-gas sonic velocity, ft/s."""
+    d = drho_dp_isothermal(pvt, p, t, rho)
+    if d <= 0.0:
+        raise ValueError(f"non-positive drho/dp at p = {p} psia, T = {t} degF")
+    return math.sqrt(k * G_C * 144.0 / d)
+
+
+@dataclass(frozen=True)
+class ExitState:
+    p: float  # psia at the exit
+    t: float  # degF
+    p_ambient: float  # psia
+    rho: float  # lbm/ft3
+    v: float  # ft/s
+    c: float  # sonic velocity, ft/s
+    mach: float
+    choked: bool
+    area: float  # ft2
+
+    def as_dict(self) -> dict:
+        return {
+            "p": self.p, "t": self.t, "p_ambient": self.p_ambient, "rho": self.rho, "v": self.v,
+            "sonic_velocity": self.c, "mach": self.mach, "choked": self.choked, "area_ft2": self.area,
+        }
+
+
+def _mach(pvt, p, t, w, area, k):
+    rho = pvt.gas_density(p, t)
+    v = w / (rho * area)
+    c = sonic_velocity(pvt, p, t, k, rho)
+    return v / c, rho, v, c
+
+
+def exit_state(
+    pvt: "PVTModel",
+    q_mscfd: float,
+    p_ambient: float,
+    t_exit: float,
+    area: float,
+    k: float = K_RATIO_DEFAULT,
+) -> ExitState:
+    """Exit pressure and Mach number for a gas rate ``q_mscfd`` discharging into ``p_ambient``.
+
+    If Mach at ambient pressure is <= 1 the exit is unchoked at ambient pressure.
+    Otherwise the exit pressure is raised until Mach = 1 (Mach falls monotonically with
+    pressure because density rises faster than sonic velocity).
+    """
+    w = gas_mass_rate(q_mscfd, pvt.gas_sg)
+    if w <= 0.0:
+        rho = pvt.gas_density(p_ambient, t_exit)
+        return ExitState(p_ambient, t_exit, p_ambient, rho, 0.0, sonic_velocity(pvt, p_ambient, t_exit, k, rho),
+                         0.0, False, area)
+    ma, rho, v, c = _mach(pvt, p_ambient, t_exit, w, area, k)
+    if ma <= 1.0:
+        return ExitState(p_ambient, t_exit, p_ambient, rho, v, c, ma, False, area)
+
+    def g(p: float) -> float:
+        return _mach(pvt, p, t_exit, w, area, k)[0] - 1.0
+
+    a, fa, b, fb = bracket_upward(g, p_ambient, ma - 1.0)
+    p_star = brent(g, a, b, fa=fa, fb=fb, xtol=1e-6, rtol=1e-10)
+    ma, rho, v, c = _mach(pvt, p_star, t_exit, w, area, k)
+    return ExitState(p_star, t_exit, p_ambient, rho, v, c, ma, True, area)

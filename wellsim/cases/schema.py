@@ -239,6 +239,10 @@ class Exit(WellsimModel):
     exit_id: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
         default=None, description="Exit restriction ID; None means the flow-path ID at surface"
     )
+    gas_cp_cv: Annotated[float, Field(gt=1.0, lt=2.0)] = Field(
+        default=1.28,
+        description="Heat capacity ratio used for the real-gas sonic velocity in the choke check",
+    )
 
 
 class TemperatureModel(WellsimModel):
@@ -316,6 +320,9 @@ class Correlations(WellsimModel):
     gas_viscosity: Literal["lee_gonzalez_eakin"] = "lee_gonzalez_eakin"
     water: Literal["mccain"] = "mccain"
     surface_tension: Literal["baker_swerdloff"] = "baker_swerdloff"
+    non_darcy_beta: Literal["jones", "geertsma", "firoozabadi_katz"] = Field(
+        default="jones", description="Turbulence factor correlation for the gas IPR; geertsma needs porosity"
+    )
     vlp: Optional[list[VlpCorrelation]] = Field(
         default=None, description="Correlations to run; None means the default for the fluid type"
     )
@@ -325,6 +332,9 @@ class Numerics(WellsimModel):
     vlp_max_segment: Annotated[Length, Field(gt=0)] = 100.0
     vlp_pressure_tol: Annotated[DPressure, Field(gt=0)] = 0.1
     rate_tol: Annotated[float, Field(gt=0, description="relative")] = 1e-3
+    nodal_scan_points: Annotated[int, Field(ge=4, le=200)] = Field(
+        default=16, description="Rate grid points scanned for intersections before Brent refinement"
+    )
 
 
 class Options(WellsimModel):

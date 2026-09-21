@@ -20,3 +20,23 @@ correlation unit-tested against published worked examples (gate G1); out-of-rang
 raises a `RangeWarning`, collected with `collect_range_warnings()`. Where every test
 value came from, and which need a hand check against the original papers, is in
 `docs/PROVENANCE.md`.
+
+
+M2: dry-gas blowout rate end to end. `wellsim.core.solver.solve(case)` returns a `Result`
+carrying the rate, flowing BHP, exit state (choked or not), the pressure profile, the nodal
+curves, correlation choices, the canonical inputs and every warning. Pieces: gas IPR with
+pseudo-pressure and non-Darcy skin (`core/ipr/gas.py`), flow-path geometry
+(`core/geometry.py`), linear temperature profile (`core/temperature.py`), single-phase gas
+gradient with the acceleration term (`core/vlp/correlations/single_phase_gas.py`), a
+marching integrator that is regular through the sonic point (`core/vlp/march.py`), the
+real-gas Mach 1 exit check (`core/exit.py`) and the nodal scan-plus-Brent solver
+(`core/nodal.py`). The VLP is checked against a published Cullender-Smith worked example;
+provenance of every expected value is in `docs/PROVENANCE.md`.
+
+```python
+from wellsim.cases.loader import load_case
+from wellsim.core.solver import solve
+
+r = solve(load_case("wellsim/cases/examples/dry_gas_vertical.yaml"))
+print(r.gas_rate, r.pwf, r.exit.p, r.exit.choked, r.warnings)
+```

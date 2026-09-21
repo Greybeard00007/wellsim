@@ -1,11 +1,12 @@
-# Provenance of PVT validation values (M1, gate G1)
+# Provenance of validation values (M1 PVT and M2 gas VLP / IPR, gate G1)
 
-Every number a PVT unit test compares against is listed here with how it was obtained.
-The tags are also used in the test comments.
+Every number a unit test compares against is listed here with how it was obtained.
+The tags are also used in the test comments. The M1 (PVT) section is first; the M2
+section (gas VLP, gas IPR, exit choke) follows it.
 
 | Tag | Meaning |
 |---|---|
-| FETCHED | Read from the named web page or PDF during the M1 session (21 Sep 2026). Secondary source unless the original paper is named. |
+| FETCHED | Read from the named web page or PDF during the M1 or M2 session (both 21 Sep 2026). Secondary source unless the original paper is named. |
 | MEMORY | Recalled from a publication. Not verified against that publication this session. |
 | COMPUTED | The expected value is the equation evaluated in the test itself, or an internal-consistency or trend check. Confirms the code matches an equation form, not that the form or coefficients are right. |
 | NEEDS HAND CHECK before M4 | Value or coefficient set that should be verified against the original paper or book before the black-oil blowout rate gate (G3) depends on it. |
@@ -83,3 +84,67 @@ From the remembered inputs the implementation gives Pb 3040 psia (5.0% from the 
 - Vasquez and Beggs (1980), SPE 6719: Table 1 coefficients for Rs and Bo, the co equation, and the undersaturated viscosity equation.
 - A Lee-Gonzalez-Eakin worked example with a printed viscosity, from McCain (1990) ch. 6 or Ahmed ch. 2, to close the LGE gap at 2%.
 - McCain (1990) ch. 16: density equation, Rsw polynomial coefficients, and viscosity ranges.
+
+
+---
+
+# M2: single-phase gas VLP, gas IPR, exit choke
+
+One published worked example with fully stated inputs was FETCHED for the VLP (gate G1).
+Nothing with a printed rate was FETCHED for the gas IPR; its constants are tied down by
+SI derivations (COMPUTED) and their textbook values are MEMORY.
+
+## Sources consulted in M2
+
+| Short name | What it is | How it was read |
+|---|---|---|
+| UTP report | N. Abdul Rahman, *Developing a Mathematical Model for Predicting the Bottom-hole Flowing Pressure of a Gas Well*, Universiti Teknologi PETRONAS final-year project report, utpedia.utp.edu.my/id/eprint/10676 (PDF, 75 pages). | Downloaded, text extracted with pypdf. Sections 4.2 (manual calculation), 4.3 (spreadsheet), Tables 1 to 3. Secondary source: reproduces the Cullender and Smith (1956) method; states its nine-well data come from "an SPE paper", not named. |
+| petroleumoffice.com "Gas Well Deliverability" | Vendor documentation page. | Fetched. Gives the pseudo-pressure IPR with 1424 T, a D-factor form attributed to Jones, Blount and Glaze (1976), and "beta = 1.88e10 / k^1.2" labelled Geertsma. The D and beta forms on that page do not match the textbook forms used here and were **not** used; see the equation table. |
+| Search snippets | Google results for the beta correlations and for the Cullender-Smith example. | A WVU thesis snippet confirms Geertsma (1974) uses exponents 1/2 on k and 5.5 on porosity; a snippet of a Cullender-Smith spreadsheet example mentions roughness 0.0006 in. No constants beyond that. |
+
+Blocked (HTTP 403 or refused): GlobalSpec Appendix E example, ScienceDirect "Cullender" topic page, ResearchGate C-S validation paper, WVU thesis PDF, petrowiki "Wellbore flow performance", PSU PNG 301 page, scribd.
+
+## Values
+
+| Test (file :: function) | What | Expected value(s) | Tag | Source and notes |
+|---|---|---|---|---|
+| vlp :: test_cullender_smith_utp_example_top_down | single-phase gas march, top-down | Pwf 2658 psia (hand, 2 steps + Simpson) and 2662 psia (spreadsheet); midpoint 2421 psia at 3409 ft; f 0.019133. Inputs: gamma 0.65, Ptf 2175 psia, Ttf 118 degF, Twf 216 degF, L 6818 ft vertical, d 2.441 in, roughness 0.0023 in, q 6300 Mscf/d. Tolerance 2% (G1). | FETCHED | UTP report sections 4.2 and 4.3. The report uses Standing pseudo-criticals (Ppc 667, Tpc 366) and an explicit Z fit; this code uses Sutton (670.1, 365.1) and DAK. Implementation gives 2657.1 psia: 0.03% from the hand value, 0.18% from the spreadsheet. Colebrook f at the wellhead 0.01952 vs the report's Jain-form 0.0195 / 0.019133. |
+| vlp :: test_cullender_smith_utp_example_bottom_up_round_trip | march up from the computed Pwf | returns Ptf within 0.05 psi | COMPUTED | |
+| vlp :: test_march_matches_own_cullender_smith | 2-step C-S with this code's PVT and friction | within 0.3% of the march | COMPUTED | Isolates the integrator from the correlation chain. C-S form in the test: 18.75 gamma L = int (p/TZ) dp / [0.001 (p/TZ)^2 + F^2], F^2 = 0.6716 f_Moody q^2/d^5. |
+| vlp :: test_cullender_smith_constant_derivation | the 18.75 and 0.6716 | derived from M_air/R and the momentum balance | COMPUTED | 18.75 = 1000 (M_air/R)/144 to 0.2%. Textbook F^2 = 2.6665 f q^2/d^5 with Fanning f (MEMORY, Lee and Wattenbarger / Ikoku): 2.6665/4 = 0.6666 vs derived 0.6716 (0.7%, standard-condition constants). |
+| vlp :: test_utp_field_wells_against_report_cullender_smith (9 wells) | march vs the report's C-S spreadsheet | A13 2665, A27 2694, B37 2978, B25 2981, B63 2932, C18 3295, C19 3107, D23 3421, D40 2947 psia; tolerance 2.5% | FETCHED (values), assumption (roughness) | UTP report Tables 2 and 3. Inputs per well: depth, gamma, tubing length, rate MMscf/d, wellhead p and T, bottomhole T, tubing ID. Roughness not stated; relative roughness 0.0009 (the spreadsheet input shown for the worked example) assumed. With that, this code is 0.4% to 2.4% **above** the report on all nine (systematic). Sensitivity: relative roughness 0.0006 brings all nine within 0.5%. Tolerance set to 2.5% for that reason; the fully specified worked example is the G1 check. |
+| vlp :: test_utp_field_wells_against_measured_summary | march vs measured Pwf | A13 2659.10, A27 2693.35, B37 2955.08, B25 2969.99, B63 2909.30, C18 3273.15, C19 3074.28, D23 3407.78, D40 3023.65 psia; mean abs error < 2%, max < 3% | FETCHED | Same tables. This code: mean 1.7%, max 2.8% (D23). The report's own C-S errors run 0.02% to 2.5%. |
+| vlp :: test_static_column_matches_fine_euler | q = 0 | 1-ft Euler integration of rho/144 | COMPUTED | |
+| vlp :: test_step_size_convergence | max step 200/0.5 psi vs 25/0.01 psi | within 0.1 psi | COMPUTED | Spec section 6 target. |
+| vlp :: test_march_lands_on_conduit_boundaries, test_acceleration_term_..., test_upward_march_reports_choke_inside, test_top_down_march_from_choked_exit_is_regular | integrator behaviour | | COMPUTED | |
+| ipr :: test_pseudo_pressure_ideal_limit | m(p) table | p^2/(mu Z) for constant mu Z | COMPUTED | Nodes exact; between nodes linear interpolation error h^2/(4 p^2). |
+| ipr :: test_ipr_constant_1422_derived_from_si | 1422 | radial Darcy integral in SI converted to Mscf/d, md, ft, degR, psia^2/cp | COMPUTED | Gives 1422.4. Textbook attribution (Lee 1982, Ahmed ch. 8) is MEMORY. The petroleumoffice page (FETCHED) prints 1424, the variant with slightly different standard-condition constants. |
+| ipr :: test_non_darcy_d_constant_derived_from_si | 2.222e-15 | Forchheimer integrated radially: D = beta rho_sc k h / (2 pi mu h_p^2 r_w) converted to field units | COMPUTED | Gives 2.2224e-15. Form D = 2.222e-15 gamma k h beta/(mu r_w h_p^2) is MEMORY of Ahmed ch. 8. The petroleumoffice page gives a Jones-Blount-Glaze form D = 3.161e-12 beta gamma T/(k h r_w^2 mu) (FETCHED) which is a different parametrisation and was not used. |
+| ipr :: test_geertsma_field_constant_from_cgs | 48511 | 0.005/(phi^5.5 sqrt(k)) in 1/cm, cm^2 converted to 1/ft, md | COMPUTED (conversion), MEMORY (cgs form), **NEEDS HAND CHECK before G3** | Exponents 1/2 and 5.5 confirmed by a search snippet of a WVU thesis; the 0.005 is MEMORY of Geertsma (1974). |
+| ipr :: beta_jones, beta_firoozabadi_katz (used in test_beta_correlations_orders_of_magnitude) | 6.15e10 k^-1.55; 2.6e10 k^-1.2 (1/ft, md) | trends only | MEMORY, **NEEDS HAND CHECK before G3** | Jones (1987) SPE 16949; Firoozabadi and Katz (1979) JPT. No numeric check available. Spec open question 2 (default beta) is still open; Jones is the placeholder default because it needs only k. |
+| ipr :: remaining GasIPR tests | inverses, monotonicity, Darcy limit, user beta, h_p | | COMPUTED | rate(p_wf) turns over by ~0.1% a few hundred psi above atmospheric because D carries mu(p_wf); the AOF is taken as the maximum of the curve. |
+| exit :: test_sonic_velocity_ideal_gas_limit | c at 20 psia | sqrt(k Z R T g_c/M) | COMPUTED | k = cp/cv = 1.28 default is MEMORY (typical for 0.6 to 0.7 gravity sweet gas); no published value checked. Listed as an uncertainty in the result warnings. |
+| exit :: choke tests | Mach = 1 at p* > ambient; linear scaling of p* with rate | | COMPUTED | |
+| friction :: test_colebrook_smooth_pipe_moody_value | f at Re 1e5, smooth | 0.018, 2% | MEMORY | Moody chart / Prandtl smooth-pipe law 0.01799. |
+| friction :: other tests | Colebrook self-consistency, laminar, rough limit, Re units | | COMPUTED | Colebrook-White form itself is MEMORY (standard). |
+| nodal, geometry, temperature, solver tests | synthetic curves, geometry arithmetic, example case behaviour | | COMPUTED | |
+
+## Equation forms and coefficients (M2)
+
+| Item | Coefficients | Status |
+|---|---|---|
+| Single-phase gas gradient with acceleration term | derived; sonic velocity c^2 = k g_c (dp/drho)_T | COMPUTED. The choice to take the density derivative along an isentropic path (so the integrator singularity coincides with Mach 1) is a modelling decision, documented in `single_phase_gas.py`. |
+| Cullender-Smith reference form (tests only) | 18.75, 0.6716 (Moody) / 2.6665 (Fanning) | COMPUTED / MEMORY as above |
+| Gas IPR 1422 | | COMPUTED derivation; MEMORY attribution |
+| Non-Darcy D 2.222e-15 | | COMPUTED derivation; MEMORY attribution |
+| Beta: Jones, Geertsma, Firoozabadi-Katz | | MEMORY. **NEEDS HAND CHECK before G3.** |
+| Colebrook-White, Swamee-Jain start | | MEMORY (standard forms) |
+| Heat capacity ratio 1.28 | | MEMORY (typical value, not a correlation) |
+
+## What a hand check needs (M2 additions)
+
+- Cullender and Smith (1956), "Practical Solution of Gas-Flow Equations for Wells and Pipelines with Large Temperature Gradients", Trans. AIME 207: the worked example and the F^2 constant, to replace the secondary UTP source.
+- The SPE paper behind the UTP report's nine-well table (the report does not name it): the roughness used, and whether "flowing pressure" is at the wellhead.
+- Ahmed, Reservoir Engineering Handbook, ch. 8 (gas well performance): the 1422 form, the D equation, the beta correlation printed there, and any example with a printed rate.
+- Jones (1987) SPE 16949, Geertsma (1974) SPEJ, Firoozabadi and Katz (1979) JPT: the beta constants and exponents.
+- GPSA Data Book or McCain: ideal-gas cp/cv of natural gas vs gravity and temperature, to replace the constant 1.28.

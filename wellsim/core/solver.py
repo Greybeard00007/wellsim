@@ -1,0 +1,193 @@
+"""``solve(case) -> Result``: the pure end-to-end blowout-rate calculation (spec 1, 5).
+
+No global state, no UI, nothing mutated on the case. M2 scope: dry gas only. Black
+oil raises NotImplementedError until M4.
+
+Pipeline
+    PVT (make_pvt) -> temperature profile -> flow-path segments -> gas IPR
+    -> outflow curve pwf_vlp(q) = [exit state for q] then march down to the inflow node
+    -> nodal scan + Brent -> operating point -> final profile
+Every RangeWarning raised anywhere inside is collected onto the result.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Any
+
+import wellsim
+from wellsim.cases.loader import case_to_dict
+from wellsim.cases.schema import Case
+from wellsim.core.exit import ExitState, exit_state, gas_mass_rate
+from wellsim.core.geometry import FlowSegment, exit_area, flow_path_segments
+from wellsim.core.ipr.gas import GasIPR
+from wellsim.core.nodal import NodalResult, find_operating_point
+from wellsim.core.pvt import collect_range_warnings, make_pvt
+from wellsim.core.temperature import make_temperature
+from wellsim.core.vlp.correlations import single_phase_gas
+from wellsim.core.vlp.march import MarchResult, march
+
+__all__ = ["Result", "solve"]
+
+
+@dataclass
+class Result:
+    case_name: str
+    inputs: dict[str, Any]
+    code_version: str
+    fluid_type: str
+    correlations: dict[str, Any]
+    gas_rate: float  # Mscf/d at standard conditions
+    oil_rate: float  # stb/d
+    water_rate: float  # stb/d
+    pwf: float | None  # psia
+    reservoir_pressure: float
+    drawdown: float | None
+    flowing: bool
+    exit: ExitState | None
+    profile: MarchResult | None
+    nodal: NodalResult
+    ipr: dict[str, Any]
+    warnings: list[str] = field(default_factory=list)
+    range_warnings: list[str] = field(default_factory=list)
+    elapsed_s: float = 0.0
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "case_name": self.case_name,
+            "inputs": self.inputs,
+            "code_version": self.code_version,
+            "fluid_type": self.fluid_type,
+            "correlations": self.correlations,
+            "gas_rate_mscfd": self.gas_rate,
+            "oil_rate_stbd": self.oil_rate,
+            "water_rate_stbd": self.water_rate,
+            "pwf_psia": self.pwf,
+            "reservoir_pressure_psia": self.reservoir_pressure,
+            "drawdown_psi": self.drawdown,
+            "flowing": self.flowing,
+            "exit": self.exit.as_dict() if self.exit else None,
+            "profile": self.profile.as_dict() if self.profile else None,
+            "nodal": self.nodal.as_dict(),
+            "ipr": self.ipr,
+            "warnings": list(self.warnings),
+            "range_warnings": list(self.range_warnings),
+            "elapsed_s": self.elapsed_s,
+        }
+
+
+def _static_warnings(case: Case) -> list[str]:
+    w: list[str] = []
+    r = case.reservoir
+    if case.flow_path == "annulus":
+        w.append("annular flow uses the hydraulic diameter (ID - OD); known weak point (spec 4.3)")
+    if r.exposed_interval is not None and r.exposed_interval < r.net_pay:
+        w.append(
+            "exposed_interval < net_pay: the perforated interval enters the non-Darcy term only; "
+            "partial-penetration mechanical skin is not applied (deferred)"
+        )
+    if r.time_since_start is not None:
+        w.append("transient IPR (time_since_start) not implemented; pseudo-steady state used")
+    if case.exit.exit_id is not None:
+        w.append("exit_id restriction: Mach 1 is checked at the restriction area; no contraction loss is applied")
+    if case.options.correlations.vlp not in (None, [single_phase_gas.NAME]):
+        w.append(f"only {single_phase_gas.NAME!r} is available in M2; requested {case.options.correlations.vlp}")
+    return w
+
+
+def solve(case: Case) -> Result:
+    t0 = time.perf_counter()
+    if case.fluid.type != "dry_gas":
+        raise NotImplementedError("black-oil blowout rate lands in M4; M2 solves dry gas only")
+    opts = case.options
+    num = opts.numerics
+    res = case.reservoir
+    p_amb = case.exit.ambient_pressure
+    k_ratio = case.exit.gas_cp_cv
+    warnings = _static_warnings(case)
+
+    with collect_range_warnings() as range_warnings:
+        pvt = make_pvt(case.fluid, opts.correlations)
+        temperature = make_temperature(case)
+        segments: list[FlowSegment] = flow_path_segments(case.well, case.flow_path, res.depth_md)
+        a_exit = exit_area(segments, case.exit.exit_id)
+        t_exit = temperature.at(0.0)
+
+        ipr = GasIPR(
+            pvt=pvt, p_res=res.pressure, t_res=res.temperature, k=res.permeability, h=res.net_pay,
+            r_e=res.drainage_radius, r_w=res.wellbore_radius, skin=res.skin, h_p=res.exposed_interval,
+            beta=res.non_darcy_beta, beta_method=opts.correlations.non_darcy_beta, porosity=res.porosity,
+        )
+
+        def pwf_vlp(q: float, keep: bool = False):
+            ex = exit_state(pvt, q, p_amb, t_exit, a_exit, k_ratio)
+            w = gas_mass_rate(q, pvt.gas_sg)
+            m = march(
+                pvt, segments, temperature, w, ex.p, 0.0, res.depth_md,
+                max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol, k_ratio=k_ratio,
+            )
+            if keep:
+                return ex, m
+            return m.p_end if m.ok else None
+
+        q_max = ipr.rate(p_amb)
+        if q_max <= 0.0:
+            nodal = NodalResult([], [], [], [], None, "no_flow", ["reservoir pressure is at or below ambient"])
+        else:
+            nodal = find_operating_point(
+                ipr.pwf, pwf_vlp, 1e-3 * q_max, q_max, n_scan=num.nodal_scan_points, rate_tol=num.rate_tol
+            )
+        warnings.extend(nodal.warnings)
+
+        exit_st: ExitState | None = None
+        profile: MarchResult | None = None
+        pwf = None
+        q = 0.0
+        if nodal.operating is not None:
+            q = nodal.operating.q
+            exit_st, profile = pwf_vlp(q, keep=True)
+            pwf = profile.p_end
+            mismatch = abs(pwf - nodal.operating.pwf)
+            if mismatch > 10.0 * num.vlp_pressure_tol:
+                warnings.append(f"IPR and VLP pwf differ by {mismatch:.2f} psi at the operating point")
+            if exit_st.choked:
+                warnings.append(
+                    f"exit is choked: exit pressure {exit_st.p:.1f} psia above ambient {p_amb:.1f} psia "
+                    f"(sonic velocity uses cp/cv = {k_ratio})"
+                )
+        else:
+            # report the exit state at a token rate so the result still describes the well
+            exit_st = exit_state(pvt, 0.0, p_amb, t_exit, a_exit, k_ratio)
+
+    range_strs = [str(w) for w in range_warnings]
+    correlations = {
+        "vlp": single_phase_gas.NAME,
+        "ipr": "gas_pseudo_pressure_pss",
+        "temperature": temperature.model,
+        "pvt": repr(pvt),
+        "gas_z": opts.correlations.gas_z,
+        "non_darcy_beta": ipr.beta_source,
+        "exit": "real_gas_isentropic_mach_1",
+    }
+    return Result(
+        case_name=case.name,
+        inputs=case_to_dict(case),
+        code_version=wellsim.__version__,
+        fluid_type=case.fluid.type,
+        correlations=correlations,
+        gas_rate=q,
+        oil_rate=0.0,
+        water_rate=0.0,
+        pwf=pwf,
+        reservoir_pressure=res.pressure,
+        drawdown=None if pwf is None else res.pressure - pwf,
+        flowing=nodal.operating is not None,
+        exit=exit_st,
+        profile=profile,
+        nodal=nodal,
+        ipr=ipr.describe(),
+        warnings=warnings,
+        range_warnings=range_strs,
+        elapsed_s=time.perf_counter() - t0,
+    )

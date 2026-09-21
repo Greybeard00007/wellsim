@@ -1,0 +1,150 @@
+"""End-to-end ``solve(case)`` on the dry-gas example: a pure function returning a result
+that carries its inputs, correlation choices, warnings and profiles (spec 1, 5).
+All COMPUTED: no published blowout-rate case is wired in yet (gate G3 is M4)."""
+
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from wellsim.cases.loader import case_from_dict, case_to_dict, load_case
+from wellsim.core.solver import Result, solve
+
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "cases" / "examples"
+
+
+@pytest.fixture(scope="module")
+def example_result():
+    case = load_case(EXAMPLES / "dry_gas_vertical.yaml")
+    return case, solve(case)
+
+
+def test_example_flows_and_is_choked(example_result):
+    case, r = example_result
+    assert isinstance(r, Result)
+    assert r.flowing and r.nodal.status == "ok"
+    assert r.gas_rate > 0.0
+    assert 14.7 < r.pwf < case.reservoir.pressure
+    assert abs(r.drawdown - (case.reservoir.pressure - r.pwf)) < 1e-9
+    assert r.exit.choked
+    assert r.exit.p > case.exit.ambient_pressure
+    assert abs(r.exit.mach - 1.0) < 1e-6
+    assert any("choked" in w for w in r.warnings)
+
+
+def test_example_profile_is_consistent(example_result):
+    case, r = example_result
+    p = r.profile
+    assert p.ok
+    assert p.md[0] == 0.0 and abs(p.md[-1] - case.reservoir.depth_md) < 1e-6
+    assert abs(p.p[0] - r.exit.p) < 1e-9
+    assert abs(p.p[-1] - r.pwf) < 1e-9
+    assert np.all(np.diff(p.md) > 0.0)
+    assert np.all(np.diff(p.p) > 0.0)
+    # Mach falls with depth within each conduit; it steps up where the hole narrows from
+    # the 8.681 in casing to the 8.5 in open hole
+    for name in set(p.conduit):
+        idx = [i for i, c in enumerate(p.conduit) if c == name]
+        assert np.all(np.diff(p.mach[idx]) <= 1e-9), name
+    i_switch = p.conduit.index(p.conduit[-1])
+    assert p.mach[i_switch] > p.mach[i_switch - 1]
+    assert p.t[0] == case.reservoir.temperature - 10.0
+    assert p.conduit[0].startswith("casing") and p.conduit[-1].startswith("open_hole")
+
+
+def test_operating_point_lies_on_both_curves(example_result):
+    case, r = example_result
+    op = r.nodal.operating
+    assert op.stable
+    assert abs(op.q - r.gas_rate) < 1e-9
+    # the IPR pwf at the operating rate and the VLP pwf from the final march agree
+    assert abs(op.pwf - r.pwf) < 10.0 * case.options.numerics.vlp_pressure_tol
+    # scan curves bracket the operating point
+    qs = np.array(r.nodal.q_scan)
+    assert qs[0] < op.q < qs[-1]
+
+
+def test_result_is_pure_and_carries_inputs(example_result):
+    case, r = example_result
+    before = case_to_dict(case)
+    r2 = solve(case)
+    assert case_to_dict(case) == before
+    assert r2.gas_rate == r.gas_rate and r2.pwf == r.pwf
+    assert r.inputs == before
+    assert r.code_version
+    assert r.correlations["vlp"] == "single_phase_gas"
+    assert r.correlations["ipr"] == "gas_pseudo_pressure_pss"
+    assert r.ipr["beta_source"] == "jones"
+
+
+def test_result_serialises(example_result):
+    _, r = example_result
+    d = r.as_dict()
+    s = json.dumps(d)
+    assert "gas_rate_mscfd" in d and "profile" in d and "nodal" in d
+    assert len(s) > 1000
+
+
+def test_range_warnings_collected(example_result):
+    # the choked exit is far below the DAK and LGE pressure ranges; the extrapolation
+    # must be reported, not silent (spec section 6)
+    _, r = example_result
+    assert any("Dranchuk" in w or "Lee-Gonzalez" in w for w in r.range_warnings)
+
+
+def test_example_runs_fast(example_result):
+    _, r = example_result
+    assert r.elapsed_s < 1.0  # spec section 6: single case under 1 s
+
+
+def test_unchoked_case(gas_case_dict):
+    # a tight reservoir in small tubing: rate too low to choke at 14.7 psia
+    gas_case_dict["reservoir"]["permeability"] = 0.5
+    gas_case_dict["reservoir"]["pressure"] = 3000.0
+    gas_case_dict["well"]["hole"][0]["id"] = 6.184
+    r = solve(case_from_dict(gas_case_dict))
+    assert r.flowing
+    assert not r.exit.choked
+    assert r.exit.p == 14.7
+    assert r.profile.p[0] == 14.7
+
+
+def test_dead_well_when_ambient_exceeds_reservoir(gas_case_dict):
+    gas_case_dict["exit"] = {"ambient_pressure": 6000.0}
+    r = solve(case_from_dict(gas_case_dict))
+    assert not r.flowing
+    assert r.gas_rate == 0.0 and r.pwf is None
+    assert r.nodal.status == "no_flow"
+
+
+def test_non_darcy_override_and_beta_choice(gas_case_dict):
+    base = solve(case_from_dict(gas_case_dict))
+    d = copy.deepcopy(gas_case_dict)
+    d["reservoir"]["non_darcy_beta"] = 1e12  # enormous turbulence: rate must drop
+    r = solve(case_from_dict(d))
+    assert r.ipr["beta_source"] == "user"
+    assert r.gas_rate < base.gas_rate
+    d2 = copy.deepcopy(gas_case_dict)
+    d2["reservoir"]["porosity"] = 0.2
+    d2["options"] = {"correlations": {"non_darcy_beta": "geertsma"}}
+    r2 = solve(case_from_dict(d2))
+    assert r2.ipr["beta_source"] == "geertsma" and r2.flowing
+
+
+def test_static_warnings(gas_case_dict):
+    gas_case_dict["reservoir"]["exposed_interval"] = 20.0
+    gas_case_dict["exit"] = {"exit_id": 3.0}
+    r = solve(case_from_dict(gas_case_dict))
+    assert any("partial-penetration" in w for w in r.warnings)
+    assert any("exit_id" in w for w in r.warnings)
+
+
+def test_black_oil_not_implemented(examples_dir):
+    case = load_case(examples_dir / "black_oil_annulus_kill.yaml")
+    with pytest.raises(NotImplementedError):
+        solve(case)
