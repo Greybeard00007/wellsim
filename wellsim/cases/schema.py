@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal, Optional, Union
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from wellsim.cases.quantities import (
@@ -29,6 +30,8 @@ from wellsim.cases.quantities import (
 
 STEEL_ROUGHNESS_IN = 0.0018  # commercial steel, inches (0.00015 ft)
 OPEN_HOLE_ROUGHNESS_IN = 0.05
+MIN_KILL_FLUID_PPG = 6.0   # below diesel; anything lower is a units mistake
+MAX_KILL_FLUID_PPG = 25.0  # above the heaviest practical mud; lbm/ft3 values start at ~50
 _DEPTH_TOL_FT = 0.01
 
 
@@ -39,9 +42,15 @@ class WellsimModel(BaseModel):
 # --- reservoir ------------------------------------------------------------------
 
 class Reservoir(WellsimModel):
-    pressure: Annotated[Pressure, Field(gt=0)]
+    pressure: Annotated[Pressure, Field(
+        gt=0, description="Reservoir pressure at datum_tvd. Bare number is psia; '5000 psig' adds 14.7"
+    )]
     temperature: Annotated[Temperature, Field(gt=-100)]
     depth_md: Annotated[Length, Field(gt=0, description="MD of the inflow node (middle of exposed interval)")]
+    datum_tvd: Optional[Annotated[Length, Field(gt=0)]] = Field(
+        default=None,
+        description="TVD the reservoir pressure is referenced to. None means the TVD of depth_md from the survey",
+    )
     net_pay: Annotated[Length, Field(gt=0)]
     permeability: Annotated[Permeability, Field(gt=0)]
     wellbore_radius: Annotated[Length, Field(gt=0)]
@@ -170,6 +179,15 @@ class Well(WellsimModel):
     def string_bottom_md(self) -> Optional[float]:
         return self.string[-1].bottom_md if self.string else None
 
+    def md_to_tvd(self, md: float) -> float:
+        """TVD at a measured depth. Vertical well: identity. Otherwise linear interpolation
+        between survey stations (minimum curvature lands with geometry.py in M2)."""
+        if self.survey is None:
+            return float(md)
+        mds = [p.md for p in self.survey]
+        tvds = [p.tvd for p in self.survey]
+        return float(np.interp(md, mds, tvds))
+
     @model_validator(mode="after")
     def _check(self) -> "Well":
         td = self.total_depth_md
@@ -272,7 +290,10 @@ class InjectionPath(WellsimModel):
 
 class Kill(WellsimModel):
     injection_depth_md: Annotated[Length, Field(gt=0)]
-    kill_fluid_density: Annotated[MudWeight, Field(gt=0)]
+    kill_fluid_density: Annotated[MudWeight, Field(
+        ge=MIN_KILL_FLUID_PPG, le=MAX_KILL_FLUID_PPG,
+        description="Bare number is ppg. Bounds catch lbm/ft3 or SG typed without a unit",
+    )]
     rheology: Rheology = Field(default_factory=NewtonianRheology)
     injection_path: InjectionPath
     pump_pressure_limit: Annotated[DPressure, Field(gt=0)]
@@ -332,6 +353,10 @@ class Case(WellsimModel):
         td = self.well.total_depth_md
         if self.reservoir.depth_md > td + _DEPTH_TOL_FT:
             raise ValueError("reservoir depth_md cannot be below well total_depth_md")
+        if self.reservoir.datum_tvd is None:
+            self.reservoir.datum_tvd = self.well.md_to_tvd(self.reservoir.depth_md)
+        elif self.reservoir.datum_tvd > self.well.md_to_tvd(td) + _DEPTH_TOL_FT:
+            raise ValueError("reservoir datum_tvd cannot be below the TVD of total_depth_md")
         has_string = self.well.string is not None
         if self.flow_path == "no_string" and has_string:
             raise ValueError(
@@ -345,6 +370,7 @@ class Case(WellsimModel):
             if self.kill.injection_path.type == "drillstring" and not self.kill.injection_path.sections:
                 if not has_string:
                     raise ValueError("drillstring injection path with no sections needs well.string")
+                # equal to the string bottom is the normal case: fluid exits at the bit
                 if self.kill.injection_depth_md > self.well.string_bottom_md + _DEPTH_TOL_FT:
                     raise ValueError("drillstring injection depth cannot be below the string bottom")
         return self

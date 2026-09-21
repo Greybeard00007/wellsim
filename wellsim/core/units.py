@@ -10,7 +10,7 @@ units. A unit converts to canonical as ``canonical = value * scale + offset``.
 
 Canonical units by kind
 -----------------------
-pressure         psia        absolute pressure
+pressure         psia        absolute pressure; a bare number is psia, "psig" adds 14.7
 dpressure        psi         pressure difference (drawdown, friction, pump limit)
 temperature      degF
 length           ft          depths, radii, pay thickness, segment length
@@ -103,6 +103,7 @@ def normalize_unit(unit: str | None) -> str:
 # --- conversion constants (exact or NIST) -------------------------------------
 
 _PSI_PER_ATM = 14.695950
+_PSIG_OFFSET = 14.7  # gauge -> absolute; matches the 14.7 psia default exit pressure
 _PSI_PER_BAR = 14.503773773
 _PSI_PER_KPA = 0.14503773773
 _FT_PER_M = 1.0 / 0.3048
@@ -141,10 +142,10 @@ _KIND_LIST = [
         {
             "psia": 1.0,
             "psi": 1.0,
-            "psig": Unit(1.0, _PSI_PER_ATM),
+            "psig": Unit(1.0, _PSIG_OFFSET),
             "bar": _PSI_PER_BAR,
             "bara": _PSI_PER_BAR,
-            "barg": Unit(_PSI_PER_BAR, _PSI_PER_ATM),
+            "barg": Unit(_PSI_PER_BAR, _PSIG_OFFSET),
             "kPa": _PSI_PER_KPA,
             "kPaa": _PSI_PER_KPA,
             "MPa": _PSI_PER_KPA * 1e3,
