@@ -100,8 +100,9 @@ def test_non_darcy_d_constant_derived_from_si():
 
 
 def test_geertsma_field_constant_from_cgs():
-    # COMPUTED: beta = 0.005/(phi^5.5 sqrt(k)) with beta 1/cm and k cm^2 (MEMORY of
-    # Geertsma 1974) converted to 1/ft and md: 1 md = 9.869233e-12 cm^2, 1 ft = 30.48 cm.
+    # COMPUTED conversion of the VERIFIED cgs form beta = 0.005/(phi^5.5 sqrt(k)), beta 1/cm,
+    # k cm^2 (Geertsma 1974 via Elsanoose et al. 2022 eq. 5) to 1/ft and md:
+    # 1 md = 9.869233e-12 cm^2, 1 ft = 30.48 cm.
     c = 0.005 / math.sqrt(9.869233e-12) * 30.48
     assert rel(c, GEERTSMA_FIELD) < 1e-4
     assert rel(beta_geertsma(100.0, 0.2), c / (0.2**5.5 * 10.0)) < 1e-12
