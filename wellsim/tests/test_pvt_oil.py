@@ -1,6 +1,7 @@
 """Gate G1 for the black-oil correlations and the BlackOilPVT model.
 
-Each expected value carries its source in a comment. Target within 2% (spec 7).
+Each expected value carries a provenance comment tagged FETCHED / MEMORY / COMPUTED as
+defined in docs/PROVENANCE.md. Target within 2% (spec 7).
 """
 
 from __future__ import annotations
@@ -33,14 +34,28 @@ def rel(a: float, b: float) -> float:
 
 # --- Standing -----------------------------------------------------------------
 
-# Source: Ahmed, T., Reservoir Engineering Handbook (Gulf Professional), ch. 2, worked
-# examples on Standing's correlations ("experimental PVT data on six different crude oil
-# systems ... two-stage surface separation"), as reproduced with printed answers in TIU
-# Reservoir Engineering I lecture 6 (N. Ali, 2023-24). Columns: T degF, Rs scf/stb at Pb,
-# gas_sg, API; Standing Pb prediction psia; Standing Bo prediction rb/stb.
-# Oil #4 of the table (T 237, Rs 968, API 40.5) is omitted: its printed Pb (2896) and Bo
-# (1.618) could not be reproduced from the inputs as transcribed here, so one of the
-# transcribed inputs is suspect and the row is not a usable check.
+# Ahmed, T., Reservoir Engineering Handbook, ch. 2, worked examples on Standing's
+# correlations ("experimental PVT data on six different crude oil systems ... two-stage
+# surface separation"). Columns: T degF, Rs scf/stb at Pb, gas_sg, API; Standing Pb
+# prediction psia; Standing Bo prediction rb/stb.
+#
+# Provenance, row by row the same:
+# - Inputs (T, Rs, gas_sg, API): MEMORY of Ahmed's table. In the TIU Reservoir Engineering I
+#   lecture 6 PDF (N. Ali, 2023-24) that reproduces this example, the table is an image and
+#   could not be text-extracted, so the inputs were NOT verified this session.
+# - Pb predictions: MEMORY of Ahmed's printed answers. Same PDF, same image problem, NOT
+#   verified. Five of the six rows recompute from the remembered inputs to within 0.03% of
+#   the remembered answers, which is consistent with both being right, but is my own
+#   computation agreeing with my own memory. NEEDS HAND CHECK against the book before M4.
+# - Bo predictions: FETCHED. The lecture's Bo error calculation was extractable text and
+#   lists predicted 1.506, 1.487, 1.495, 1.618, 1.571, 1.461 against measured 1.528, 1.474,
+#   1.529, 1.619, 1.570, 1.385.
+#
+# The sixth row of Ahmed's table, oil #4 (remembered as T 237, Rs 968, gas_sg 0.898,
+# API 40.5, Pb 2884 measured / 2896 predicted, Bo 1.619 measured / 1.618 predicted), is
+# omitted. From the remembered inputs Standing gives Pb 3040 (5.0% off) and Bo 1.635
+# (1.05% off), and no single corrected gas_sg fixes both, so at least one remembered
+# input for that row is wrong. Dropping it rather than "fixing" an input to make it pass.
 _AHMED_OILS = [
     (250.0, 751.0, 0.851, 47.1, 2181.0, 1.506),
     (220.0, 768.0, 0.855, 40.7, 2503.0, 1.487),
@@ -65,18 +80,19 @@ def test_standing_bo_ahmed_table(t, rs, gg, api, pb_pub, bo_pub):
 
 
 def test_standing_chart_example_1947():
-    # Source: Standing, M.B. (1947), API Drilling and Production Practice, the worked
-    # example printed on the bubble-point chart: "gas-oil ratio 350 CFB, gas gravity 0.75,
-    # tank oil 30 degAPI, 200 degF -> 1930 psia", and on the FVF chart: the same fluid at
-    # its bubble point -> Bo = 1.22 bbl/bbl. Standing's later equation fit (1977/1981)
-    # gives 1890 psia here, 2.1% below the chart reading; that difference is between the
-    # published chart and the published equation, not this implementation, so the Pb
-    # tolerance is 2.5%. The Ahmed table above holds the equation itself to 0.5%.
+    # MEMORY: the worked example I recall printed on Standing's (1947) bubble-point chart,
+    # "gas-oil ratio 350 CFB, gas gravity 0.75, tank oil 30 degAPI, 200 degF -> 1930 psia",
+    # and on the FVF chart for the same fluid at its bubble point, Bo = 1.22 bbl/bbl. Two
+    # web searches in the M1 session failed to confirm either number; the paper was not
+    # consulted. NEEDS HAND CHECK before M4. Standing's later equation fit gives 1890 psia
+    # here, 2.1% below the remembered chart reading, so the Pb tolerance is 2.5%; if the
+    # hand check finds a different chart value, retune or drop this test.
     assert rel(standing_pb(350.0, 200.0, 30.0, 0.75), 1930.0) < 0.025
     assert rel(standing_bo(350.0, 200.0, 30.0, 0.75), 1.22) < G1
 
 
 def test_standing_rs_is_inverse_of_pb():
+    # COMPUTED: algebraic inverse, no published value.
     for t, rs, gg, api, _, _ in _AHMED_OILS:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RangeWarning)
@@ -95,6 +111,8 @@ def test_standing_rs_is_inverse_of_pb():
     ],
 )
 def test_standing_out_of_range_warns(call, variable):
+    # Standing's data ranges coded in black_oil.py (Pb 130-7000, T 100-258, Rs 20-1425,
+    # API 16.5-63.8, gas_sg 0.59-0.95) are MEMORY; the inputs here are mine.
     with pytest.warns(RangeWarning) as rec:
         call()
     assert any(w.message.variable == variable for w in rec)
@@ -103,10 +121,13 @@ def test_standing_out_of_range_warns(call, variable):
 # --- Vasquez-Beggs (co and undersaturated viscosity are defaults; Rs/Pb/Bo alternates) --
 
 def test_vasquez_beggs_co_pengtools_example():
-    # Source: pengtools wiki, "Vasquez and Beggs Oil Compressibility correlation", worked
-    # example (SI form of the same fit): Rs = 53.24 sm3/sm3, T = 90 degC, 35 degAPI,
-    # gas SG 0.75, p = 10 MPa -> co = 0.002907 1/MPa. Converted to field units here
-    # (Rs 298.9 scf/stb, T 194 degF, p 1450.4 psia; co = 2.004e-5 1/psi).
+    # FETCHED: pengtools wiki, "Vasquez and Beggs Oil Compressibility correlation", worked
+    # example in that page's SI form: Rs = 53.24 sm3/sm3, T = 90 degC, 35 degAPI,
+    # gas SG 0.75, p = 10 MPa -> co = 0.002907 1/MPa. Unit conversion to field units
+    # (Rs 298.9 scf/stb, T 194 degF, p 1450.4 psia; co = 2.004e-5 1/psi) is mine. The
+    # field-unit coefficients (-1433, 5, 17.2, -1180, 12.61) coded in black_oil.py are
+    # MEMORY of Vasquez and Beggs (1980); they land 1.6% from the SI-form answer.
+    # NEEDS HAND CHECK before M4.
     rs = 53.24 * 5.614583
     t = 90.0 * 1.8 + 32.0
     p = 10.0 * 145.0377
@@ -114,10 +135,11 @@ def test_vasquez_beggs_co_pengtools_example():
 
 
 def test_vasquez_beggs_undersaturated_viscosity_shape():
-    # No published worked example located for this equation; checks against the printed
-    # form (Vasquez and Beggs 1980 eq. 7, reproduced in Ahmed ch. 2 eqs. 2-140/2-141):
-    # mu = mu_ob (p/pb)^m, m = 2.6 p^1.187 10^(-3.9e-5 p - 5). Continuity at Pb and
-    # monotonic increase above it.
+    # COMPUTED: no published worked example located. The expected values are the equation
+    # mu = mu_ob (p/pb)^m, m = 2.6 p^1.187 10^(-3.9e-5 p - 5) evaluated in this test, plus
+    # continuity at Pb and monotonic increase above it. The equation form was FETCHED from
+    # the TIU lecture 6 PDF (eqs. 19-21 there) and matches pengtools' Beggs-Robinson page;
+    # the Vasquez and Beggs (1980) paper was not consulted. NEEDS HAND CHECK before M4.
     mu_ob = 0.8
     pb = 2500.0
     assert vasquez_beggs_undersaturated_viscosity(mu_ob, pb, pb) == pytest.approx(mu_ob)
@@ -128,9 +150,11 @@ def test_vasquez_beggs_undersaturated_viscosity_shape():
 
 
 def test_vasquez_beggs_rs_pb_round_trip_and_bo():
-    # Alternate correlation (spec 4.1). No published worked example checked; this pins
-    # the coefficient sets (Vasquez and Beggs 1980, Table 1) through internal consistency
-    # and a comparison with Standing within the overlap of both data sets.
+    # COMPUTED: alternate correlation (spec 4.1). No published worked example checked.
+    # The Rs/Pb/Bo coefficient sets coded in black_oil.py are MEMORY of Vasquez and Beggs
+    # (1980) Table 1 (Rs: 0.0362/1.0937/25.724 and 0.0178/1.1870/23.931; Bo: 4.677e-4/
+    # 1.751e-5/-1.811e-8 and 4.670e-4/1.100e-5/1.337e-9). The 15% and 5% bands against
+    # Standing are my choice and only catch gross errors. NEEDS HAND CHECK before M4.
     for api in (25.0, 40.0):
         pb = vasquez_beggs_pb(500.0, 180.0, api, 0.75)
         assert rel(vasquez_beggs_rs(pb, 180.0, api, 0.75), 500.0) < 1e-9
@@ -141,15 +165,19 @@ def test_vasquez_beggs_rs_pb_round_trip_and_bo():
 # --- Beggs-Robinson ---------------------------------------------------------------
 
 def test_beggs_robinson_pengtools_example():
-    # Source: pengtools wiki, "Beggs and Robinson Oil Viscosity correlation", worked
+    # FETCHED: pengtools wiki, "Beggs and Robinson Oil Viscosity correlation", worked
     # example: T = 137 degF, oil SG 0.922 (22 degAPI), Rs = 90 scf/stb ->
-    # x = 1.2658, mu_od = 17.44 cP, A = 0.719, B = 0.853, mu_os = 8.24 cP.
+    # x = 1.2658, mu_od = 17.44 cP, A = 0.719, B = 0.853, mu_os = 8.24 cP. Secondary
+    # source; Beggs and Robinson (1975) not consulted. pengtools writes the dead-oil
+    # exponent in oil-SG form; the API form coded here reproduces their numbers.
     mu_dead = beggs_robinson_dead(137.0, 22.0)
     assert rel(mu_dead, 17.44) < G1
     assert rel(beggs_robinson_live(mu_dead, 90.0), 8.24) < G1
 
 
 def test_beggs_robinson_out_of_range_warns():
+    # Ranges (T 70-295 degF, Rs 20-2070, p 0-5250) FETCHED from the pengtools page;
+    # API 16-58 from a search snippet. Inputs here are mine.
     with pytest.warns(RangeWarning) as rec:
         beggs_robinson_dead(60.0, 22.0)
     assert any(w.message.variable == "T" for w in rec)
@@ -161,11 +189,11 @@ def test_beggs_robinson_out_of_range_warns():
 # --- oil density ----------------------------------------------------------------
 
 def test_oil_density_stock_tank_limit():
-    # Rs = 0, Bo = 1: density is 62.4 * oil SG. 35 API -> SG 0.8498 -> 53.03 lbm/ft3.
+    # COMPUTED: Rs = 0, Bo = 1 reduces to 62.4 * oil SG by definition.
     assert oil_density(0.0, 1.0, 35.0, 0.7) == pytest.approx(62.4 * 141.5 / 166.5)
 
 
-# --- BlackOilPVT model ---------------------------------------------------------------
+# --- BlackOilPVT model (all COMPUTED: consistency, trends, wiring; no published values) --
 
 @pytest.fixture
 def oil():

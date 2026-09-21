@@ -17,4 +17,6 @@ library are in `docs/`.
 Milestones: see `docs/wellsim-stage1-spec.md` section 8. M0: skeleton, schema, units,
 test harness. M1: PVT behind `wellsim.core.pvt.PVTModel` (black oil, dry gas), each
 correlation unit-tested against published worked examples (gate G1); out-of-range use
-raises a `RangeWarning`, collected with `collect_range_warnings()`.
+raises a `RangeWarning`, collected with `collect_range_warnings()`. Where every test
+value came from, and which need a hand check against the original papers, is in
+`docs/PROVENANCE.md`.

@@ -1,8 +1,13 @@
 """Gate G1 for the gas-phase correlations: each against published worked examples or
 chart values, target within 2% (spec section 7).
 
-Every expected value carries its source in a comment. "chart" means a value read
-from a published chart, so the tolerance includes the reading error of the source.
+Every expected value carries a provenance comment using the tags in docs/PROVENANCE.md:
+FETCHED  read from the named web page or PDF during the M1 session (secondary source
+         unless the original paper is named)
+MEMORY   recalled from a publication, not verified against it
+COMPUTED derived from the equation in the test or from this implementation
+"chart" means a value read from a published chart, so the tolerance includes the
+reading error of the source.
 """
 
 from __future__ import annotations
@@ -34,9 +39,9 @@ def rel(a: float, b: float) -> float:
 # --- Sutton -------------------------------------------------------------------
 
 def test_sutton_gamma_0p7():
-    # Source: GasCompressibility-py documentation for the Sutton (1985) model,
-    # https://aegis4048.github.io/GasCompressibility-py/sutton.html, example output for
-    # sg = 0.7: Tpc = 377.59 degR, Ppc = 663.287 psia.
+    # FETCHED: GasCompressibility-py documentation (aegis4048.github.io/GasCompressibility-py/
+    # sutton.html), example output of that package for sg = 0.7: Tpc = 377.59 degR,
+    # Ppc = 663.287 psia. Secondary source; not checked against Sutton (1985) itself.
     tpc, ppc = sutton_pseudocriticals(0.7)
     assert rel(tpc, 377.59) < 1e-3
     assert rel(ppc, 663.287) < 1e-3
@@ -45,20 +50,21 @@ def test_sutton_gamma_0p7():
 # --- Wichert-Aziz -------------------------------------------------------------
 
 def test_wichert_aziz_epsilon_docs():
-    # Source: GasCompressibility-py documentation (same page as above), example output for
-    # H2S = 0.05, CO2 = 0.10: epsilon = 19.348 degR.
+    # FETCHED: GasCompressibility-py documentation (same page as above), example output for
+    # H2S = 0.05, CO2 = 0.10: epsilon = 19.348 degR. Secondary source.
     _, _, eps = wichert_aziz(377.59, 663.287, co2=0.10, h2s=0.05)
     assert rel(eps, 19.348) < 1e-3
 
 
 def test_wichert_aziz_ahmed_sour_gas_example():
-    # Source: Ahmed, T., Reservoir Engineering Handbook, ch. 2, worked example "A sour gas
-    # (sp. gr. 0.7) contains 5% CO2 and 10% H2S; calculate the density at 3500 psia and
-    # 160 degF", as reproduced in KSU PGE 362 lecture 6 (Khamis, 2015). Printed values:
+    # FETCHED: KSU PGE 362 lecture 6 PDF (Khamis, 2015; faculty.ksu.edu.sa), text extracted
+    # during the M1 session. Worked example "A sour gas (sp. gr. 0.7) contains 5% CO2 and
+    # 10% H2S; calculate the density at 3500 psia and 160 degF". Printed values:
     # Tpc = 389.38 degR, Ppc = 669.1 psia (Standing's gravity equations, used here only as
     # the input to the correction), epsilon = 20.735 degR, Tpc' = 368.64 degR,
     # Ppc' = 630.44 psia, Ppr = 5.55, Tpr = 1.68, Z = 0.89 (Standing-Katz chart),
-    # rho = 11.98 lb/ft3.
+    # rho = 11.98 lb/ft3. The lecture reproduces an example from Ahmed, Reservoir
+    # Engineering Handbook ch. 2 (MEMORY: example number not confirmed against the book).
     tpc_c, ppc_c, eps = wichert_aziz(389.38, 669.1, co2=0.05, h2s=0.10)
     assert rel(eps, 20.735) < 1e-3
     assert rel(tpc_c, 368.64) < 1e-3
@@ -74,9 +80,10 @@ def test_wichert_aziz_no_acid_gas_is_identity():
 
 # --- Z factor: Dranchuk-Abou-Kassem and Hall-Yarborough ------------------------
 
-# Source: Standing and Katz (1942) chart, digitised values as distributed in the zFactor
-# R package (Reyes, A.R., https://github.com/f0nzie/zFactor, vignette "Dranchuk-AbouKassem",
-# getStandingKatzMatrix output). Columns are Ppr = 0.5, 1.5, 2.5, 3.5, 4.5, 5.5.
+# FETCHED: zFactor R package vignette "Dranchuk-AbouKassem" (Reyes, A.R.,
+# f0nzie.github.io/zFactor), getStandingKatzMatrix output: that package author's
+# digitisation of the Standing and Katz (1942) chart. Not checked against the chart
+# itself. Columns are Ppr = 0.5, 1.5, 2.5, 3.5, 4.5, 5.5.
 _SK_PPR = (0.5, 1.5, 2.5, 3.5, 4.5, 5.5)
 _SK_CHART = {
     1.2: (0.893, 0.657, 0.519, 0.565, 0.650, 0.741),
@@ -102,10 +109,12 @@ def test_hall_yarborough_vs_standing_katz_chart(tpr, ppr, z_chart):
 @pytest.mark.parametrize(
     "tpr,ppr,z_ref",
     [
-        # Source: zFactor package vignette, DAK values computed by its independent
-        # implementation: z.calc at (Tpr, Ppr) = (2.0, 1.5) -> 0.9551087 and (1.1, 1.5) -> 0.4463987,
-        # and the Tpr = 1.05 isotherm: 0.8300683 (0.5), 0.5866751 (1.0), 0.2837318 (1.5),
-        # 0.3284040 (2.0), 0.3868282 (2.5), 0.4466387 (3.0). Implementation cross-check, not a chart.
+        # FETCHED: zFactor package vignette (same page as above), z.calc values produced by
+        # that package's own DAK implementation: (Tpr, Ppr) = (2.0, 1.5) -> 0.9551087,
+        # (1.1, 1.5) -> 0.4463987, and the Tpr = 1.05 isotherm: 0.8300683 (0.5),
+        # 0.5866751 (1.0), 0.2837318 (1.5), 0.3284040 (2.0), 0.3868282 (2.5), 0.4466387 (3.0).
+        # Cross-check between two implementations of the same equation, not a chart or
+        # paper value. Agreement to 1e-7 is what pins the A1..A11 coefficients (MEMORY).
         (2.0, 1.5, 0.9551087),
         (1.1, 1.5, 0.4463987),
         (1.05, 0.5, 0.8300683),
@@ -121,20 +130,23 @@ def test_dak_matches_independent_implementation(tpr, ppr, z_ref):
 
 
 def test_dak_ahmed_example_2_2():
-    # Source: Ahmed, T., Reservoir Engineering Handbook, ch. 2, Example "gas reservoir at
-    # 3000 psia and 180 degF" (composition given, Kay's rule), as reproduced in TIU
-    # Reservoir Engineering I lecture "Natural Gases Part II" (N. Ali, 2022): Ppr = 4.50,
-    # Tpr = 1.67, Z = 0.85 from the Standing-Katz chart.
+    # FETCHED: TIU Reservoir Engineering I lecture "Natural Gases Part II" PDF (N. Ali,
+    # 2022; lecture-notes.tiu.edu.iq), text extracted during the M1 session. Example "gas
+    # reservoir at 3000 psia and 180 degF" (composition given, Kay's rule): Ppr = 4.50,
+    # Tpr = 1.67, Z = 0.85 from the Standing-Katz chart. The lecture reproduces an Ahmed
+    # ch. 2 example; the book was not consulted.
     assert rel(z_dak(4.50, 1.67), 0.85) < G1
 
 
 def test_z_low_pressure_limit_is_unity():
+    # COMPUTED: physical limit, Z -> 1 as p -> 0.
     assert abs(z_dak(0.2, 2.0) - 1.0) < 0.01
     assert abs(z_hall_yarborough(0.1, 2.0) - 1.0) < 0.01
     assert z_dak(0.0, 1.5) == 1.0
 
 
 def test_dak_and_hall_yarborough_agree_in_common_range():
+    # COMPUTED: two fits of the same chart should agree; 1.5% is my choice of tolerance.
     for tpr in (1.3, 1.6, 2.0, 2.5):
         for ppr in (1.0, 3.0, 6.0, 10.0, 15.0):
             assert rel(z_dak(ppr, tpr), z_hall_yarborough(ppr, tpr)) < 0.015
@@ -143,12 +155,12 @@ def test_dak_and_hall_yarborough_agree_in_common_range():
 # --- Lee-Gonzalez-Eakin -------------------------------------------------------
 
 def test_lge_gpsa_chart_point():
-    # Source: GPSA Engineering Data Book, Fig. 23-23 (hydrocarbon gas viscosity chart) as
-    # read by PetroSkills, "Variation of Natural Gas Viscosity with Temperature, Pressure,
-    # and Relative Density" (Dec 2022 tip of the month): relative density 0.7, 100 degC
-    # (212 degF), 5000 kPa (725 psia) -> 0.015 cP. Two-significant-figure chart reading,
-    # so this cannot resolve better than about +/-3%; it is a sanity check, not the G1
-    # gate. See test_lge_reference_form below for the tighter check.
+    # FETCHED: PetroSkills blog "Variation of Natural Gas Viscosity with Temperature,
+    # Pressure, and Relative Density" (Dec 2022 tip of the month), which reports a reading
+    # of GPSA Engineering Data Book Fig. 23-23: relative density 0.7, 100 degC (212 degF),
+    # 5000 kPa (725 psia) -> 0.015 cP. Two-significant-figure chart reading by a third
+    # party, so it cannot resolve better than about +/-3%. Sanity check only; LGE does not
+    # yet have a G1-grade published value (see docs/PROVENANCE.md).
     tpc, ppc = sutton_pseudocriticals(0.7)
     z = z_dak(725.0 / ppc, (212.0 + 459.67) / tpc)
     mu = lee_gonzalez_eakin(212.0, 0.7, gas_density(725.0, 212.0, 0.7, z), 725.0)
@@ -156,12 +168,14 @@ def test_lge_gpsa_chart_point():
 
 
 def test_lge_reference_form():
-    # Source: Lee, Gonzalez and Eakin (1966), JPT 18(8), eqs. 2-5 as printed in McCain,
-    # Properties of Petroleum Fluids 2nd ed. (1990) eqs. 6-16 to 6-19 and in PSU PNG 520
-    # module 19 (eqs. 19.25a-d): mu = 1e-4 K exp(X (rho/62.4)^Y), K = (9.4 + 0.02 M) T^1.5 /
-    # (209 + 19 M + T), X = 3.5 + 986/T + 0.01 M, Y = 2.4 - 0.2 X, T in degR, rho in lbm/ft3.
-    # Evaluated by hand for M = 20.0 (gas_sg = 0.69048), T = 200 degF (659.67 degR),
-    # rho = 5.0 lbm/ft3. Tests that the coded equation is the published one.
+    # COMPUTED: the expected value is the LGE equation evaluated in this test for M = 20.0
+    # (gas_sg = 0.69048), T = 200 degF (659.67 degR), rho = 5.0 lbm/ft3. It checks that
+    # the module codes the same equation, nothing more. The equation form
+    # mu = 1e-4 K exp(X (rho/62.4)^Y), K = (9.4 + 0.02 M) T^1.5 / (209 + 19 M + T),
+    # X = 3.5 + 986/T + 0.01 M, Y = 2.4 - 0.2 X (T degR, rho lbm/ft3) was FETCHED from
+    # PSU PNG 520 module 19 (eqs. 19.25a-d) and Engineering LibreTexts 19.3 during the
+    # M1 session; the original Lee, Gonzalez and Eakin (1966) paper was not consulted.
+    # The 0.015-0.030 cp band is my own order-of-magnitude expectation.
     m = 20.0
     t = 659.67
     k = (9.4 + 0.02 * m) * t**1.5 / (209.0 + 19.0 * m + t)
@@ -174,6 +188,7 @@ def test_lge_reference_form():
 
 
 def test_lge_increases_with_density_and_temperature():
+    # COMPUTED: qualitative trends only.
     mu_lo = lee_gonzalez_eakin(200.0, 0.7, 2.0, 1000.0)
     mu_hi = lee_gonzalez_eakin(200.0, 0.7, 12.0, 5000.0)
     assert mu_hi > mu_lo
@@ -181,6 +196,10 @@ def test_lge_increases_with_density_and_temperature():
 
 
 # --- range warnings (spec section 6: never silent) --------------------------------
+# The range limits coded in dry_gas.py: Sutton 0.57-1.68 and LGE 100-340 degF /
+# 100-8000 psia were FETCHED (search snippets citing Sutton 1985; IHS Harmony and pengtools
+# pages for LGE). Wichert-Aziz, DAK and Hall-Yarborough limits are MEMORY of the papers.
+# The out-of-range inputs below are chosen by me to sit clearly outside those limits.
 
 @pytest.mark.parametrize(
     "call,variable",
@@ -231,7 +250,7 @@ def test_collect_range_warnings_dedups_and_reemits_others():
     assert caught == []
 
 
-# --- DryGasPVT model -----------------------------------------------------------
+# --- DryGasPVT model (all COMPUTED: internal consistency and wiring) ---------------
 
 def test_dry_gas_state_is_self_consistent():
     pvt = DryGasPVT(0.65)
