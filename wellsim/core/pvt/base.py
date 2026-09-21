@@ -1,0 +1,158 @@
+"""PVT interface (spec 4.1). Everything above this layer talks to :class:`PVTModel`.
+
+Canonical units throughout (see ``wellsim.core.units``): pressure psia,
+temperature degF, density lbm/ft3, viscosity cp, Rs scf/stb, Bo and Bw rb/stb,
+Bg ft3/scf, surface tension dyne/cm, compressibility 1/psi.
+
+Range policy (spec section 6, "no silent extrapolation"): every correlation
+checks its inputs against the range of the data it was fitted to and emits a
+:class:`RangeWarning` when it extrapolates. It never raises and never clamps.
+The solver collects these with :func:`collect_range_warnings` and attaches
+them to the result.
+"""
+
+from __future__ import annotations
+
+import math
+import warnings
+from abc import ABC, abstractmethod
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import ClassVar, Iterator
+
+__all__ = [
+    "RangeWarning",
+    "check_range",
+    "collect_range_warnings",
+    "PVTState",
+    "PVTModel",
+    "R_PSIA_FT3",
+    "M_AIR",
+    "T_SC_R",
+    "P_SC",
+    "RHO_WATER_SC",
+    "rankine",
+]
+
+R_PSIA_FT3 = 10.7316  # psia ft3 / (lbmol degR)
+M_AIR = 28.9647  # lbm/lbmol
+T_SC_R = 519.67  # 60 degF
+P_SC = 14.696  # psia
+RHO_WATER_SC = 62.368  # lbm/ft3, pure water at standard conditions (McCain)
+
+
+def rankine(t_f: float) -> float:
+    return t_f + 459.67
+
+
+class RangeWarning(UserWarning):
+    """A correlation was evaluated outside the range of its source data."""
+
+    def __init__(self, correlation: str, variable: str, value: float, lo: float, hi: float, unit: str = ""):
+        self.correlation = correlation
+        self.variable = variable
+        self.value = float(value)
+        self.lo = lo
+        self.hi = hi
+        self.unit = unit
+        u = f" {unit}" if unit else ""
+        super().__init__(
+            f"{correlation}: {variable} = {value:.6g}{u} is outside the published range "
+            f"{lo:.6g} to {hi:.6g}{u}; result is an extrapolation"
+        )
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.correlation, self.variable)
+
+
+def check_range(correlation: str, variable: str, value: float, lo: float, hi: float, unit: str = "") -> bool:
+    """Warn (never raise) when ``value`` is outside ``[lo, hi]``. Returns True if in range."""
+    if math.isnan(value) or value < lo or value > hi:
+        warnings.warn(RangeWarning(correlation, variable, value, lo, hi, unit), stacklevel=3)
+        return False
+    return True
+
+
+@contextmanager
+def collect_range_warnings() -> Iterator[list[RangeWarning]]:
+    """Record every distinct RangeWarning raised inside the block into the yielded list.
+
+    Warnings of other categories are re-emitted after the block so nothing is lost.
+    Distinct means distinct (correlation, variable); the first occurrence is kept.
+    """
+    collected: list[RangeWarning] = []
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always", RangeWarning)
+        try:
+            yield collected
+        finally:
+            seen: set[tuple[str, str]] = set()
+            others = []
+            for w in record:
+                if isinstance(w.message, RangeWarning):
+                    if w.message.key not in seen:
+                        seen.add(w.message.key)
+                        collected.append(w.message)
+                else:
+                    others.append(w)
+    for w in others:
+        warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+
+
+@dataclass(slots=True)
+class PVTState:
+    """All fluid properties at one (p, T). Fields that do not apply to the fluid are None."""
+
+    p: float  # psia
+    t: float  # degF
+    # gas phase (always present; for black oil this is the free gas)
+    z: float
+    bg: float  # ft3/scf
+    rho_g: float  # lbm/ft3
+    mu_g: float  # cp
+    gas_sg: float
+    # oil phase
+    pb: float | None = None  # psia
+    rs: float | None = None  # scf/stb
+    bo: float | None = None  # rb/stb
+    rho_o: float | None = None  # lbm/ft3
+    mu_o: float | None = None  # cp
+    co: float | None = None  # 1/psi
+    sigma_og: float | None = None  # dyne/cm
+    # water phase
+    rsw: float | None = None  # scf/stb
+    bw: float | None = None  # rb/stb
+    rho_w: float | None = None  # lbm/ft3
+    mu_w: float | None = None  # cp
+    cw: float | None = None  # 1/psi
+    sigma_gw: float | None = None  # dyne/cm
+    # bookkeeping
+    saturated: bool | None = None  # p < pb (black oil only)
+    notes: list[str] = field(default_factory=list)
+
+
+class PVTModel(ABC):
+    """Fluid property model. Subclasses are immutable value objects: no state besides inputs.
+
+    The VLP march calls :meth:`state` once per segment; everything it needs is in the
+    returned :class:`PVTState`. Individual property methods exist for tests and IPR.
+    """
+
+    fluid_type: ClassVar[str]
+
+    @abstractmethod
+    def state(self, p: float, t: float) -> PVTState:
+        """All properties at pressure ``p`` (psia) and temperature ``t`` (degF)."""
+
+    @abstractmethod
+    def z(self, p: float, t: float) -> float: ...
+
+    @abstractmethod
+    def gas_density(self, p: float, t: float) -> float: ...
+
+    @abstractmethod
+    def gas_viscosity(self, p: float, t: float) -> float: ...
+
+    @abstractmethod
+    def bg(self, p: float, t: float) -> float: ...
