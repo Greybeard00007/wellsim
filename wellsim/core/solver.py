@@ -221,7 +221,10 @@ def solve(case: Case) -> Result:
                 return ex, m
             return m.p_end if m.ok else None
 
-        q_max = ipr.rate(p_amb)
+        # scan to the true IPR maximum (M2.5-3b closeout): rate(p) peaks a little above ambient
+        # because D carries mu(p_wf), and an operating point can sit between rate(p_amb)
+        # and that peak
+        q_max = ipr.aof()
         if q_max <= 0.0:
             nodal = NodalResult([], [], [], [], None, "no_flow", ["reservoir pressure is at or below ambient"])
         else:
@@ -299,6 +302,18 @@ def solve(case: Case) -> Result:
                 )
             else:
                 temp_info["sandface_t"] = res.temperature
+            if q >= 0.99 * ipr.q_aof:
+                notes.append(
+                    f"reservoir-limited, wellbore backpressure negligible: the operating rate {q:.0f} Mscf/d "
+                    f"is within 1% of the IPR maximum {ipr.q_aof:.0f} Mscf/d (reached at pwf {ipr.p_aof:.0f} psia)"
+                )
+            if adiabatic and tm.sandface_jt and res.temperature - temp_info["sandface_t"] > 20.0:
+                notes.append(
+                    f"sandface Joule-Thomson cooling of {res.temperature - temp_info['sandface_t']:.1f} degF exceeds "
+                    "20 degF: the steady-state isenthalpic assumption applies once the near-wellbore rock has "
+                    "reached thermal equilibrium (minutes to days at blowout rates); early-time exit temperatures "
+                    "are warmer than reported"
+                )
 
     range_strs = [str(w) for w in range_warnings]
     correlations = {

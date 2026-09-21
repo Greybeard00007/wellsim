@@ -179,12 +179,15 @@ def test_fanno_choking_length_and_temperature_profile(m_in):
 # --- d. profile mode and k_override reproduce 0dc1bad -------------------------------------
 
 def test_profile_mode_and_k_override_reproduce_0dc1bad():
-    # COMPUTED regression: rates at 0dc1bad (profile temperature path, ideal-gas k0; and
+    # COMPUTED regression: rates on the profile temperature path (ideal-gas k0; and
     # k_override 1.28), reproduced to 1e-9 by model 'profile' and by k_override alone.
+    # Values as of the M2.5-3b closeout, when the nodal scan was extended to the true IPR
+    # maximum; at 0dc1bad they were 586648.8658039935, 613182.922833526, 72351.44504419934
+    # (moved by -2.7e-10, -2.1e-6, +7.3e-6 relative from the changed scan grid).
     expected_profile = {
-        "dry_gas_vertical": 586648.8658039935,
-        "dry_gas_big_bore_liner": 613182.922833526,
-        "dry_gas_parted_tubing": 72351.44504419934,
+        "dry_gas_vertical": 586648.8656466319,
+        "dry_gas_big_bore_liner": 613181.6118758222,
+        "dry_gas_parted_tubing": 72351.97522397226,
     }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RangeWarning)
@@ -199,7 +202,7 @@ def test_profile_mode_and_k_override_reproduce_0dc1bad():
         d = case_to_dict(load_case(EXAMPLES_DIR / "dry_gas_vertical.yaml"))
         d["exit"]["k_override"] = 1.28  # adiabatic requested by default, override forces the old path
         r = solve(case_from_dict(d))
-        assert rel(r.gas_rate, 586799.0326747787) < 1e-9
+        assert rel(r.gas_rate, 586799.032499237) < 1e-9  # 586799.0326747787 at 0dc1bad
         assert any(w.startswith("k_override = 1.28 forces") for w in r.warnings)
         assert r.temperature["model"] == "profile"
 
@@ -259,6 +262,32 @@ def test_sandface_jt_off_enters_at_reservoir_temperature():
     assert r.temperature["sandface_t"] == r.inputs["reservoir"]["temperature"]
     assert abs(r.temperature["sandface_t_march"] - r.temperature["sandface_t"]) < 1.0
     assert "sandface_jt off" in " ".join(r.notes)
+
+
+def test_ipr_peak_above_ambient_still_finds_operating_point():
+    # COMPUTED (M2.5-3b closeout): dry_gas_vertical at h_pD 0.10 has an IPR whose rate
+    # peaks near 775 psia (the non-Darcy D carries mu at pwf); the adiabatic column needs
+    # less sandface pressure than that, so the crossing sits between rate(p_amb) and the
+    # true maximum. Scanning to the IPR maximum finds it, and the result says the well is
+    # reservoir-limited.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RangeWarning)
+        d = case_to_dict(load_case(EXAMPLES_DIR / "dry_gas_vertical.yaml"))
+        d["reservoir"]["exposed_interval"] = 0.10 * d["reservoir"]["net_pay"]
+        d["reservoir"]["kv_kh"] = 0.1
+        r = solve(case_from_dict(d))
+    assert r.flowing and r.nodal.status == "ok"
+    assert r.nodal.q_scan[-1] > r.nodal.q_scan[-2]
+    assert r.gas_rate > 0.99 * r.nodal.q_scan[-1]
+    assert any(n.startswith("reservoir-limited") for n in r.notes)
+    assert r.temperature["sandface_t"] < r.inputs["reservoir"]["temperature"] - 20.0
+    assert any(n.startswith("sandface Joule-Thomson cooling") and "exceeds 20 degF" in n for n in r.notes)
+
+
+def test_reservoir_limited_note_absent_at_full_penetration(adiabatic_results):
+    for r in adiabatic_results.values():
+        assert not any(n.startswith("reservoir-limited") for n in r.notes)
+        assert not any(n.startswith("sandface Joule-Thomson cooling") for n in r.notes)
 
 
 def test_profile_mode_keeps_exit_temperature_warnings(gas_case_dict):

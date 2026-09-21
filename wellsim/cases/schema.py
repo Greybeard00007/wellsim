@@ -276,7 +276,9 @@ class TemperatureModel(WellsimModel):
     sandface_jt: bool = Field(
         default=True,
         description="'adiabatic' only: gas enters the wellbore after an isenthalpic throttle from reservoir "
-        "pressure to pwf (Joule-Thomson cooling at the sandface); False enters at reservoir temperature",
+        "pressure to pwf (Joule-Thomson cooling at the sandface); False enters at reservoir temperature. "
+        "Steady-state assumption: the near-wellbore rock reaches thermal equilibrium with the flowing gas "
+        "in minutes to days at blowout rates, so early-time exit temperatures are warmer than reported",
     )
 
     @model_validator(mode="after")
