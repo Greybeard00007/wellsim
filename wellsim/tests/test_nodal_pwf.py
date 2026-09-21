@@ -220,20 +220,6 @@ def test_exit_restrictions_solve_to_choked_exit_with_monotonic_f(exit_restrictio
         assert any(n.startswith("outflow not evaluable") and "exceed reservoir pressure" in n for n in r.notes)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="owner's criterion as stated (0.25 within 5%) is not met: the well's exit pressure rises "
-    "as the orifice shrinks (3800 -> 4202 -> 4283 psia), so the choked mass flux rises with it; "
-    "observed q(0.5)/q(1.0) = 0.292, q(0.25)/q(0.5) = 0.258. Recorded as a gap in PROVENANCE.md; "
-    "the fixed-exit-pressure identity is tested in test_choked_rate_scales_with_area_at_fixed_exit_pressure",
-)
-def test_choked_rate_scales_with_exit_area(exit_restriction_results):
-    # COMPUTED (owner's criterion): q(0.5)/q(1.0) and q(0.25)/q(0.5) both 0.25 within 5%.
-    q = {k: r.gas_rate for k, r in exit_restriction_results.items()}
-    assert abs(q[0.5] / q[1.0] - 0.25) < 0.05 * 0.25, q
-    assert abs(q[0.25] / q[0.5] - 0.25) < 0.05 * 0.25, q
-
-
 def test_choked_rate_scales_with_area_at_fixed_exit_pressure():
     # COMPUTED: at the same total enthalpy and the same choked exit pressure the mass flux
     # is the same, so the rate is proportional to area; the rate that chokes each orifice

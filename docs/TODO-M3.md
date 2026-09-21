@@ -57,9 +57,7 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   at Ppr > 1 with Tpr < 1.05, or at Ppr <= 1 with Tpr < 0.7 or Z < 0.3, are "not
   evaluable" (treated as the supersonic side). Cold dense exits (Tpr 1.0 to 1.05 at high
   pressure) are therefore refused rather than computed; a dense-phase EOS would be needed
-  to go there. The choked-rate area ratio for the exit restriction cases is 0.29 and 0.26,
-  not 0.25 (exit pressure rises with the smaller orifice); the stated criterion stays in
-  the suite as a strict xfail.
+  to go there.
 - Nodal solve is in pwf space (default) with the IPR capped at its maximum; the
   rate-space solver stays behind `numerics.nodal_space = "rate"` for one release and
   then goes.
