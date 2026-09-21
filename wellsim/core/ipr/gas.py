@@ -27,7 +27,9 @@ overrides them):
     firoozabadi_katz:               beta = 2.6e10 / k^1.2          k md, beta 1/ft
         MEMORY, NEEDS HAND CHECK: the 1979 JPT paper gives a chart; this is a later
         curve fit whose author has not been identified. Placeholder only.
-Default is Jones because it needs only permeability.
+Default (M2.5-5, `correlations.non_darcy_beta = "auto"`): Jones when only permeability
+is given, Geertsma when porosity is also supplied; the solver resolves "auto" and notes
+which one was used.
 
 Partial penetration (M2.5-1). The open interval h_p enters in three places:
     1. D above carries h_p^2 (mass flux over the open interval, not the net pay). The

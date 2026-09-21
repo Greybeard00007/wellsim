@@ -64,7 +64,7 @@ def test_f_is_monotonic_decreasing_on_examples(name):
         ipr = GasIPR(pvt=pvt, p_res=res.pressure, t_res=res.temperature, k=res.permeability, h=res.net_pay,
                      r_e=res.drainage_radius, r_w=res.wellbore_radius, skin=res.skin, h_p=res.exposed_interval,
                      h_1=res.exposed_top_offset, kv_kh=res.kv_kh, beta=res.non_darcy_beta,
-                     beta_method=c.options.correlations.non_darcy_beta, porosity=res.porosity)
+                     beta_method="geertsma" if res.porosity is not None else "jones", porosity=res.porosity)
         m = M_AIR * pvt.gas_sg
         ht = enthalpy(pvt, res.pressure, res.temperature) / m - c.well.md_to_tvd(res.depth_md) / J_FT_LBF_PER_BTU
         p_amb = c.exit.ambient_pressure
