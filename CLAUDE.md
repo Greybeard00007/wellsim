@@ -97,7 +97,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
 `35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
-landed, with M2.5-3a and 3b on top; 524 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
+landed, with M2.5-3a and 3b on top; 526 tests pass (1 strict xfail) in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
 example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
 constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
 still a placeholder. Known model limits are all surfaced as result warnings;
@@ -136,7 +136,11 @@ nodal solve is in pwf space: f(pwf) = pwf_vlp(q_ipr(pwf)) - pwf, Brent between a
 reservoir pressure converged to 1e-6 psi, with the IPR capped flat at its maximum below
 p_aof (cap note on the result) and a march that cannot pass the rate counted as +inf
 (a jump straight to negative is reported wellbore-limited). `numerics.nodal_space =
-"rate"` keeps the old scan-in-rate solver for one release. Pinned rates moved by up to
+"rate"` keeps the old scan-in-rate solver for one release. The outflow is "not evaluable"
+(+inf in pwf space, reason on the result notes) when the choked exit pressure would exceed
+reservoir pressure, and the energy-balance inversions (exit, restrictions) never raise: a
+state outside the dry-gas region (Ppr > 1 with Tpr < 1.05; Ppr <= 1 with Tpr < 0.7 or
+Z < 0.3) counts as Mach > 1. An f jump from +inf to negative raises NodalError. Pinned rates moved by up to
 1.2e-5 when the default changed, because the rate-space Brent had stopped at a 0.5 psi
 residual. Sandface JT cooling above
 20 degF is flagged as a steady-state assumption (early-time exits are warmer).

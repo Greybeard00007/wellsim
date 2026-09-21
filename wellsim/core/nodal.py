@@ -22,7 +22,7 @@ from typing import Callable
 
 from wellsim.core.numerics import brent
 
-__all__ = ["Intersection", "NodalResult", "find_operating_point", "find_operating_point_pwf"]
+__all__ = ["Intersection", "NodalResult", "NodalError", "find_operating_point", "find_operating_point_pwf"]
 
 Curve = Callable[[float], "float | None"]
 
@@ -167,24 +167,32 @@ def find_operating_point(
 # increasing pwf is the stable (right-hand) intersection of the rate-space picture.
 
 
-def _root_pwf(f: Callable[[float], float], a: float, fa: float, b: float, fb: float) -> tuple[float, bool]:
-    """Root of f on [a, b] where f(a) > 0 (possibly +inf: the wellbore cannot pass the rate
-    there) and f(b) < 0. Bisects the +inf end until it is finite, then Brent. If the sign
-    change is a jump from +inf straight to negative (no finite positive value exists) the
-    operating point is the lowest pwf whose rate the wellbore can pass: returns
-    (that pwf, True) so the caller can flag it wellbore-limited."""
-    for _ in range(80):
+class NodalError(RuntimeError):
+    """The outflow curve is discontinuous where it must be continuous."""
+
+
+def _root_pwf(f: Callable[[float], float], a: float, fa: float, b: float, fb: float) -> float:
+    """Root of f on [a, b] where f(a) > 0 (possibly +inf: no outflow state exists below the
+    reservoir-pressure ceiling at that rate) and f(b) < 0. Bisects the +inf end until it
+    is finite, then Brent. By continuity f cannot jump from +inf straight to a negative
+    value (as the ceiling is approached the outflow pressure rises to it, so f passes
+    through positive finite values); if the bisection ever finds such a jump, raise."""
+    for _ in range(200):
         if math.isfinite(fa):
-            return brent(f, a, b, fa=fa, fb=fb, xtol=1e-6, rtol=1e-12, ftol=1e-6), False
-        if b - a <= 1e-6:
-            return b, True
+            return brent(f, a, b, fa=fa, fb=fb, xtol=1e-6, rtol=1e-12, ftol=1e-6)
+        if b - a <= 1e-9 * max(1.0, abs(b)):
+            raise NodalError(
+                f"outflow curve jumps from not-evaluable (+inf) at pwf {a:.6f} psia to f = {fb:.3f} psi at "
+                f"pwf {b:.6f} psia with no finite positive value between: the outflow is discontinuous, "
+                "which the physics forbids"
+            )
         mid = 0.5 * (a + b)
         fm = f(mid)
         if fm <= 0.0:
             b, fb = mid, fm
         else:
             a, fa = mid, fm
-    raise RuntimeError("nodal: could not find a finite bracket end")
+    raise NodalError("nodal: could not find a finite bracket end after 200 bisections")
 
 
 def find_operating_point_pwf(
@@ -243,25 +251,17 @@ def find_operating_point_pwf(
         if fa * fb > 0.0 or (not math.isfinite(fa) and not math.isfinite(fb)):
             continue
         stable = fa > 0.0 > fb  # f falls through zero with increasing pwf
-        try:
-            if stable:
-                root, limited = _root_pwf(f, pa, fa, pb, fb)
-            else:
-                # rising crossing (unstable): f(pa) < 0 < f(pb); both finite (a +inf end here
-                # would mean the wellbore fails at a lower rate than it passes, not physical)
-                if not math.isfinite(fb):
-                    warnings.append(f"skipped an unstable crossing against an unattainable state near {pb:.1f} psia")
-                    continue
-                root = brent(f, pa, pb, fa=fa, fb=fb, xtol=1e-6, rtol=1e-12, ftol=1e-6)
-                limited = False
-        except (RuntimeError, ValueError) as e:
-            warnings.append(str(e))
-            continue
-        if limited:
-            warnings.append(
-                f"wellbore-limited: the outflow cannot pass the inflow rate below pwf {root:.1f} psia; "
-                "operating point taken at that limit"
-            )
+        if stable:
+            root = _root_pwf(f, pa, fa, pb, fb)  # NodalError propagates: no guessing
+        else:
+            # rising crossing (unstable): f(pa) < 0 < f(pb); a +inf end here would mean the
+            # outflow becomes unattainable as the rate *falls*, which the physics forbids
+            if not math.isfinite(fb):
+                raise NodalError(
+                    f"outflow curve rises from f = {fa:.3f} psi at pwf {pa:.3f} psia to not-evaluable (+inf) "
+                    f"at pwf {pb:.3f} psia: unattainable at a lower rate than an attainable one"
+                )
+            root = brent(f, pa, pb, fa=fa, fb=fb, xtol=1e-6, rtol=1e-12, ftol=1e-6)
         intersections.append(Intersection(q_ipr(root), root, stable))
 
     if not intersections:

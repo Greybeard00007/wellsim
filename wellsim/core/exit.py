@@ -41,6 +41,8 @@ __all__ = [
     "temperature_from_total_enthalpy",
     "sonic_pressure_adiabatic",
     "exit_state_adiabatic",
+    "NOT_EVALUABLE_CEILING",
+    "is_gas_state",
 ]
 
 G_C = 32.174  # lbm ft / (lbf s2)
@@ -91,11 +93,13 @@ class ExitState:
     mach: float
     choked: bool
     area: float  # ft2
+    not_evaluable: str | None = None  # set when no exit state exists (e.g. exit pressure would exceed reservoir pressure)
 
     def as_dict(self) -> dict:
         return {
             "p": self.p, "t": self.t, "p_ambient": self.p_ambient, "rho": self.rho, "v": self.v,
             "sonic_velocity": self.c, "mach": self.mach, "choked": self.choked, "area_ft2": self.area,
+            "not_evaluable": self.not_evaluable,
         }
 
 
@@ -184,22 +188,34 @@ def temperature_from_total_enthalpy(pvt, p: float, w: float, area: float, h_tota
             dt = math.copysign(200.0, dt)
         t += dt
         if not (t > _T_FLOOR_DEGF):
-            raise ValueError(f"no physical temperature at p = {p:.2f} psia for this total enthalpy and mass rate")
+            break  # Newton left the physical range: decide by the bracket below, not by the path
         if abs(dt) < 1e-9:
             return t
-    # fallback: bracket and Brent (g is monotonic increasing in T)
-    lo, hi = max(t_guess - 500.0, _T_FLOOR_DEGF), t_guess + 500.0
-    return brent(lambda tt: g_and_dg(tt)[0], lo, hi, xtol=1e-9, rtol=1e-12)
+    # Bracketed fallback. g is monotonic increasing in T, so a solution exists iff
+    # g(T_floor) < 0 < g(T_high); the Newton start is irrelevant here.
+    lo, hi = _T_FLOOR_DEGF, max(t_guess, 0.0) + 3000.0
+    g_lo = g_and_dg(lo)[0]
+    g_hi = g_and_dg(hi)[0]
+    if g_lo >= 0.0 or g_hi <= 0.0:
+        raise ValueError(f"no physical temperature at p = {p:.2f} psia for this total enthalpy and mass rate")
+    return brent(lambda tt: g_and_dg(tt)[0], lo, hi, fa=g_lo, fb=g_hi, xtol=1e-9, rtol=1e-12)
 
 
-_T_FLOOR_DEGF = -300.0  # 160 degR: below any dry-gas Tpr the DAK equation can represent
+_T_FLOOR_DEGF = -300.0  # 160 degR: absolute floor for the temperature solve
+_TPR_GAS_FLOOR = 0.7  # DAK's published lower Tpr limit: below it the state is not a gas the model represents
 
 
 def _mach_adiabatic(pvt, p, w, area, h_total, t_guess):
     """Mach number on the adiabatic sound speed at pressure ``p`` with T from the total
-    enthalpy. When no physical state exists at this pressure (the fixed total enthalpy
-    cannot supply the kinetic energy of the expansion, i.e. the flow would have to be
-    supersonic there) the Mach number is reported as +inf so the choke search moves up."""
+    enthalpy.
+
+    The energy balance h(p, T)/M + v(T)^2/2 = H_t always has a solution in T (both terms
+    fall with T), so "no physical state" means the solution lies outside the gas region
+    the model represents: the kinetic energy of the expansion to this pressure can only be
+    paid for by cooling the fluid to Tpr < 1 at Ppr > 1 (dense, liquid-like; outside DAK's
+    published range and where its density equation has several roots) or below Tpr 0.7
+    anywhere. Such a state is on the supersonic side of the choke, so the Mach number is
+    reported as +inf and the choke search moves the pressure up. Never raises."""
     from wellsim.core.pvt.real_gas_thermo import thermo_from_state
 
     try:
@@ -207,6 +223,8 @@ def _mach_adiabatic(pvt, p, w, area, h_total, t_guess):
         if not (t > _T_FLOOR_DEGF):
             return math.inf, math.nan, math.nan, math.nan, t_guess
         st = pvt.state(p, t)
+        if not is_gas_state(st):
+            return math.inf, math.nan, math.nan, math.nan, t_guess
         th = thermo_from_state(pvt, st)
     except (RuntimeError, ValueError, OverflowError, ZeroDivisionError):
         return math.inf, math.nan, math.nan, math.nan, t_guess
@@ -214,10 +232,39 @@ def _mach_adiabatic(pvt, p, w, area, h_total, t_guess):
     return v / th.c_s, st.rho_g, v, th.c_s, t
 
 
-def sonic_pressure_adiabatic(pvt, w: float, area: float, p_lo: float, h_total: float, t_guess: float) -> tuple[float, float]:
+_Z_GAS_FLOOR = 0.3  # DAK vapour roots at Tpr 0.7 to 1, Ppr < 1 have Z ~ 0.6 to 0.9; liquid-like roots sit below 0.2
+_TPR_DENSE_FLOOR = 1.05  # at Ppr > 1 the DAK fit degrades below this (the same limit the range warning uses)
+
+
+def is_gas_state(st) -> bool:
+    """True when the PVT state is one the dry-gas model represents.
+
+    At Ppr > 1: Tpr >= 1.05 (below it DAK is outside its stated range; between 1.0 and
+    1.05 at high Ppr the near-critical dense fluid makes the choked mass flux
+    non-monotonic in rate, and below 1.0 the density equation has several roots).
+    At Ppr <= 1: Tpr >= 0.7 with a gas-like Z (>= 0.3; liquid-like roots sit below 0.2).
+    Everything else is the dense / liquid-like region the model does not describe."""
+    if st.tpr is None or st.ppr is None:
+        return True
+    if st.ppr > 1.0:
+        return st.tpr >= _TPR_DENSE_FLOOR
+    if st.tpr < _TPR_GAS_FLOOR:
+        return False
+    return st.z >= _Z_GAS_FLOOR
+
+
+NOT_EVALUABLE_CEILING = "exit pressure would exceed reservoir pressure"
+
+
+def sonic_pressure_adiabatic(
+    pvt, w: float, area: float, p_lo: float, h_total: float, t_guess: float, p_max: float = math.inf
+) -> tuple[float, float] | None:
     """(p*, T*) at which mass rate ``w`` through ``area`` is exactly Mach 1 on the adiabatic
     sound speed, with T tied to p by the total enthalpy ``h_total``. ``p_lo`` must give
-    Mach >= 1 (the bracket grows upward from it)."""
+    Mach >= 1 (the bracket grows upward from it, by doubling, capped at ``p_max``).
+    Returns None when Mach is still above 1 at ``p_max``: no sonic state exists below the
+    ceiling (the outflow is not evaluable at this rate). Never raises for an unattainable
+    state: a pressure with no physical temperature counts as Mach > 1."""
     ma0, _, _, _, t0 = _mach_adiabatic(pvt, p_lo, w, area, h_total, t_guess)
     if ma0 < 1.0:
         raise ValueError(f"sonic_pressure_adiabatic: Mach {ma0:.4f} < 1 at p_lo {p_lo:.2f} psia; nothing to solve")
@@ -230,7 +277,17 @@ def sonic_pressure_adiabatic(pvt, w: float, area: float, p_lo: float, h_total: f
         t_last[0] = t
         return ma - 1.0
 
-    a, fa, b, fb = bracket_upward(g, p_lo, ma0 - 1.0)
+    # grow the bracket upward by doubling, capped at the ceiling
+    a, fa = p_lo, ma0 - 1.0
+    b = min(2.0 * p_lo, p_max)
+    while True:
+        fb = g(b)
+        if fb <= 0.0:
+            break
+        if b >= p_max:
+            return None
+        a, fa = b, fb
+        b = min(2.0 * b, p_max)
     # the low end may be an unattainable state (Mach +inf): bisect until it is finite
     for _ in range(80):
         if math.isfinite(fa):
@@ -242,13 +299,18 @@ def sonic_pressure_adiabatic(pvt, w: float, area: float, p_lo: float, h_total: f
         else:
             a, fa = mid, fm
     p_star = brent(g, a, b, fa=fa, fb=fb, xtol=1e-6, rtol=1e-10)
-    return p_star, temperature_from_total_enthalpy(pvt, p_star, w, area, h_total, t_last[0])
+    _, _, _, _, t_star = _mach_adiabatic(pvt, p_star, w, area, h_total, t_last[0])
+    return p_star, t_star
 
 
-def exit_state_adiabatic(pvt, q_mscfd: float, p_ambient: float, area: float, h_total: float, t_guess: float) -> ExitState:
+def exit_state_adiabatic(
+    pvt, q_mscfd: float, p_ambient: float, area: float, h_total: float, t_guess: float, p_max: float = math.inf
+) -> ExitState:
     """Exit pressure, temperature and Mach number for rate ``q_mscfd`` discharging into
     ``p_ambient`` with total enthalpy ``h_total`` (Btu/lbm, at z = 0). Unchoked at ambient
-    pressure when Mach <= 1 there; otherwise the pressure rises to the adiabatic Mach 1."""
+    pressure when Mach <= 1 there; otherwise the pressure rises to the adiabatic Mach 1.
+    When no sonic state exists below ``p_max`` (reservoir pressure) the returned state
+    carries ``not_evaluable`` with the reason and nan pressures."""
     w = gas_mass_rate(q_mscfd, pvt.gas_sg)
     if w <= 0.0:
         st = pvt.state(p_ambient, t_guess)
@@ -257,6 +319,10 @@ def exit_state_adiabatic(pvt, q_mscfd: float, p_ambient: float, area: float, h_t
     ma, rho, v, c, t = _mach_adiabatic(pvt, p_ambient, w, area, h_total, t_guess)
     if ma <= 1.0:
         return ExitState(p_ambient, t, p_ambient, rho, v, c, ma, False, area)
-    p_star, t_star = sonic_pressure_adiabatic(pvt, w, area, p_ambient, h_total, t)
+    sonic = sonic_pressure_adiabatic(pvt, w, area, p_ambient, h_total, t, p_max)
+    if sonic is None:
+        return ExitState(math.nan, math.nan, p_ambient, math.nan, math.nan, math.nan, math.inf, True, area,
+                         not_evaluable=NOT_EVALUABLE_CEILING)
+    p_star, t_star = sonic
     ma, rho, v, c, t = _mach_adiabatic(pvt, p_star, w, area, h_total, t_star)
     return ExitState(p_star, t, p_ambient, rho, v, c, ma, True, area)

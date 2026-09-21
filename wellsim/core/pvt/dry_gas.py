@@ -416,7 +416,11 @@ class DryGasPVT(PVTModel):
         tpr = t_r / self.tpc
         ppr = p / self.ppc
         if self.z_method == "dak":
-            z, rho_r, dz_dr, dz_dt = z_dak_full(ppr, tpr, self._rho_r_last if warm else None)
+            # the warm start is only safe where the DAK density root is unique (Tpr >= 1);
+            # below that at Ppr > 1 the equation has several roots and a start-dependent
+            # answer would make the march path-dependent
+            hint = self._rho_r_last if (warm and tpr >= 1.0) else None
+            z, rho_r, dz_dr, dz_dt = z_dak_full(ppr, tpr, hint)
             if warm:
                 self._rho_r_last = rho_r
             dp_drho = R_PSIA_FT3 * t_r / (M_AIR * self.gas_sg) * (z + rho_r * dz_dr)
