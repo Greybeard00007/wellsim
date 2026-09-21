@@ -285,6 +285,21 @@ def solve(case: Case) -> Result:
                         f"{t_exit:.1f} degF; the real-gas isentropic exponent is not modelled)"
                     )
                 )
+            for ac in profile.area_changes:
+                if ac.kind == "expansion":
+                    notes.append(
+                        f"sudden expansion (flow direction) at md {ac.md:.1f} ft, {ac.conduit_to} into "
+                        f"{ac.conduit_from}: Borda-Carnot momentum balance, p {ac.p_after:.1f} -> {ac.p_before:.1f} psia, "
+                        f"T {ac.t_after:.1f} -> {ac.t_before:.1f} degF, Mach {ac.mach_after:.3f} in the narrow conduit"
+                        + (" (choked: sonic state, no subsonic root)" if ac.choked else "")
+                    )
+                else:
+                    notes.append(
+                        f"sudden contraction (flow direction) at md {ac.md:.1f} ft, {ac.conduit_to} into "
+                        f"{ac.conduit_from}: Crane loss {ac.loss_psi:.2f} psi then isentropic deceleration, "
+                        f"p {ac.p_after:.1f} -> {ac.p_before:.1f} psia, T {ac.t_after:.1f} -> {ac.t_before:.1f} degF, "
+                        f"Mach {ac.mach_after:.3f} in the wide conduit"
+                    )
             for c in profile.chokes:
                 warnings.append(
                     f"flow is choked at the restriction at md {c.md:.1f} ft entering {c.conduit}: "

@@ -179,6 +179,30 @@ def _shomate_h_from_200(name: str, t_k: float) -> float:
     return total + _shomate_integral(ranges[-1][1], t_lo, t_k)
 
 
+def _shomate_s_from_200(name: str, t_k: float) -> float:
+    """Integral of the Shomate cp / T from 200 K to t_k, J/(mol K), range by range."""
+    total = 0.0
+    t_lo = 200.0
+    ranges = SHOMATE[name]
+    for (lo, hi), coef in ranges:
+        if t_k <= hi:
+            return total + _shomate_s_integral(coef, t_lo, t_k)
+        total += _shomate_s_integral(coef, t_lo, hi)
+        t_lo = hi
+    return total + _shomate_s_integral(ranges[-1][1], t_lo, t_k)
+
+
+def _shomate_s_integral(coef, t1_k: float, t2_k: float) -> float:
+    # integral of cp / T dT with t = T/1000: A ln t + B t + C t^2/2 + D t^3/3 - E/(2 t^2)
+    a, b, c, d, e = coef
+
+    def f(t_k: float) -> float:
+        t = t_k / 1000.0
+        return a * math.log(t) + b * t + c * t * t / 2.0 + d * t**3 / 3.0 - e / (2.0 * t * t)
+
+    return f(t2_k) - f(t1_k)
+
+
 def _shomate_integral(coef, t1_k: float, t2_k: float) -> float:
     a, b, c, d, e = coef
 
@@ -230,6 +254,17 @@ class GasComposition:
     def h_j(self, t1_k: float, t2_k: float) -> float:
         """Integral of cp_j from t1 to t2, J/mol."""
         return self.h_ideal_j(t2_k) - self.h_ideal_j(t1_k)
+
+    def s_ideal_j(self, t_k: float) -> float:
+        """Integral of cp_j / T from 200 K to ``t_k``, J/(mol K): the ideal-gas entropy's
+        temperature part. Quartic c4 T^4 + ... + c0 gives c4 T^4/4 + c3 T^3/3 + c2 T^2/2 +
+        c1 T + c0 ln T; the Shomate parts are integrated range by range."""
+        c4, c3, c2, c1, c0 = self.table_poly
+        f = lambda t: c4 * t**4 / 4.0 + c3 * t**3 / 3.0 + c2 * t * t / 2.0 + c1 * t + c0 * math.log(t)  # noqa: E731
+        acc = f(t_k) - f(200.0)
+        for y, name in self.shomate_parts:
+            acc += y * _shomate_s_from_200(name, t_k)
+        return acc
 
     def as_dict(self) -> dict:
         return {

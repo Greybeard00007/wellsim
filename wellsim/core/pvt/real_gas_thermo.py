@@ -40,7 +40,7 @@ import math
 from dataclasses import dataclass
 
 from wellsim.core.numerics import brent
-from wellsim.core.pvt.base import R_PSIA_FT3, rankine
+from wellsim.core.pvt.base import P_SC, R_PSIA_FT3, rankine
 from wellsim.core.pvt.dry_gas import _DAK_A
 from wellsim.core.pvt.heat_capacity import R_BTU_LBMOL_R
 
@@ -58,6 +58,11 @@ __all__ = [
     "ThermoState",
     "thermo_from_state",
     "J_FT_LBF_PER_BTU",
+    "dak_entropy_integral",
+    "s_departure",
+    "s_departure_from_state",
+    "entropy",
+    "entropy_from_state",
 ]
 
 J_FT_LBF_PER_BTU = 778.169  # mechanical equivalent of heat (MEMORY standard value)
@@ -89,6 +94,45 @@ def dak_departure_integral(rho_r: float, tpr: float) -> tuple[float, float]:
     i = r * c1p + 0.5 * r2 * c2p - 0.2 * r5 * c3p - 3.0 * a10 * g / (2.0 * a11 * t**4)
     di = r * c1pp + 0.5 * r2 * c2pp - 0.2 * r5 * c3pp + 12.0 * a10 * g / (2.0 * a11 * t**5)
     return i, di
+
+
+def dak_entropy_integral(rho_r: float, tpr: float) -> float:
+    """J = Integral_0^r (Z - 1) dr / r, closed form for DAK:
+    C1 r + C2 r^2/2 - C3 r^5/5 + (A10 / (2 A11 Tr^3)) [2 - (2 + A11 r^2) exp(-A11 r^2)]."""
+    from wellsim.core.pvt.dry_gas import _dak_coeffs
+
+    a10, a11 = _DAK_A[9], _DAK_A[10]
+    c1, c2, c3, _ = _dak_coeffs(tpr)
+    r = rho_r
+    u = a11 * r * r
+    g = 2.0 - (2.0 + u) * math.exp(-u)
+    return c1 * r + 0.5 * c2 * r * r - 0.2 * c3 * r**5 + a10 * g / (2.0 * a11 * tpr**3)
+
+
+def s_departure_from_state(st) -> float:
+    """s - s_ideal at the same (T, p), Btu/(lbmol degR):
+    s_dep / R = ln Z - Integral_0^r [(Z - 1) + Tr (dZ/dTr)|_r] dr / r = ln Z - J - Tr I."""
+    i, _ = dak_departure_integral(st.rho_r, st.tpr)
+    j = dak_entropy_integral(st.rho_r, st.tpr)
+    return R * (math.log(st.z) - j - st.tpr * i)
+
+
+def s_departure(pvt, p: float, t: float) -> float:
+    return s_departure_from_state(_dak_state(pvt, p, t))
+
+
+def entropy_from_state(pvt, st, t_ref: float = T_REF, p_ref: float = P_SC) -> float:
+    """s(T, p) = s0(T) - R ln(p / p_ref) + s_dep, Btu/(lbmol degR), zero for the ideal gas
+    at (t_ref, p_ref)."""
+    if hasattr(pvt, "s0_from_ref"):
+        s0 = pvt.s0_from_ref(st.t)
+    else:
+        raise NotImplementedError("entropy needs a PVT model with s0_from_ref")
+    return s0 - R * math.log(st.p / p_ref) + s_departure_from_state(st)
+
+
+def entropy(pvt, p: float, t: float, t_ref: float = T_REF, p_ref: float = P_SC) -> float:
+    return entropy_from_state(pvt, _dak_state(pvt, p, t), t_ref, p_ref)
 
 
 def _dak_state(pvt, p: float, t: float):

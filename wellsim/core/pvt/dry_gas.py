@@ -366,7 +366,16 @@ class DryGasPVT(PVTModel):
         # raises if the gravity and inerts are inconsistent, warns above 0.90 HC gravity
         self.composition = heat_capacity.pseudo_composition(self.gas_sg, self.n2, self.co2, self.h2s)
         self._h_ref_j = self.composition.h_ideal_j(heat_capacity.kelvin(heat_capacity.T_REF_DEGF))
+        self._s_ref_j = self.composition.s_ideal_j(heat_capacity.kelvin(heat_capacity.T_REF_DEGF))
         self._rho_r_last: float | None = None  # warm start for state(warm=True)
+
+    def s0_from_ref(self, t: float) -> float:
+        """Temperature part of the ideal-gas entropy above the reference state (ideal gas
+        at T_REF_DEGF), Btu/(lbmol degR): integral of cp0/T dT; the pressure part
+        -R ln(p/p_ref) is added by real_gas_thermo.entropy."""
+        t_k = heat_capacity.kelvin(t)
+        heat_capacity.check_t(t_k)
+        return (self.composition.s_ideal_j(t_k) - self._s_ref_j) * heat_capacity.BTU_LBMOL_R_PER_J_MOL_K
 
     def h0_from_ref(self, t: float) -> float:
         """Ideal-gas enthalpy above the reference state (ideal gas at T_REF_DEGF), Btu/lbmol;

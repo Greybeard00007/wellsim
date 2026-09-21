@@ -74,5 +74,13 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
 - Real-gas isentropic exponent: retired for the adiabatic path in M2.5-3b (the choke
   criterion is the adiabatic sound speed from real-gas cp/cv); "profile" mode still pairs
   the ideal-gas k0 with the isothermal (dp/drho)_T.
-- Restriction contraction loss at an `exit_id` or a choked internal narrowing (spec 9.4).
+- Done (M2.5-4): sudden area changes in the adiabatic march. A narrower conduit below
+  (flow-direction expansion) is solved with the Borda-Carnot momentum balance, subsonic
+  root, choked at the adiabatic sonic state when no root exists (this replaced the k0
+  sonic reset); a wider conduit below (flow-direction contraction) undoes the Crane
+  TP-410 loss K_c = 0.5 (1 - beta^2) on the small-pipe velocity head and decelerates
+  isentropically (`core/vlp/area_change.py`, entropy in `real_gas_thermo.py`). Gradual
+  tapers are not modelled: every change is treated as sudden. The `exit_id` restriction
+  still has no contraction loss (Mach 1 checked at the restriction area only). Profile
+  mode stays pressure-continuous.
 - Hand checks listed at the end of `docs/PROVENANCE.md`.
