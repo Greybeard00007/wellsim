@@ -69,6 +69,8 @@ to make it pass.
 - The solver raises rather than clamps: Mach > 1 outside the choke logic raises
   SupersonicError; correlations warn but never clamp inputs.
 - Report numbers faithfully; state what was and was not verified.
+- Every table printed for the owner fits in 80 columns. Split a wide table into two
+  narrower ones, or print one case per block; never let a row wrap.
 - Commit messages end with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`.
 
 ## Environment traps (Windows 11, project .venv, Python 3.13)
@@ -92,8 +94,8 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 ## Current state
 
 M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
-`35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio) have landed; 407 tests pass
-in about 25 s. Gate G1 for the gas VLP is met against a published Cullender-Smith
+`35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
+landed; 409 tests pass in 7 to 25 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
 example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
 constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
 still a placeholder. Known model limits are all surfaced as result warnings;

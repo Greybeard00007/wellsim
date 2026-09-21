@@ -45,9 +45,12 @@ def degf(t_k: float) -> float:
 
 # --- fetched data and fits --------------------------------------------------------------
 
-def test_hydrocarbon_fits_reproduce_nist_tables():
+def test_table_fits_reproduce_nist_tables():
     # COMPUTED fit over FETCHED rows (NIST WebBook: CH4 and C2H6 Gurvich, Veyts et al. 1989;
-    # C3H8 Chao 1973). Max error against every table row in 200 to 600 K below 0.3%.
+    # C3H8 Chao 1973; CO2 Span-Wagner fluid data at 0.01 MPa plus JANAF; H2S Lemmon-Span
+    # fluid data at 0.01 MPa plus JANAF). Max error against every table row in 200 to
+    # 600 K below 0.3%.
+    assert set(CP_TABLES) == {"CH4", "C2H6", "C3H8", "CO2", "H2S"}
     for name, table in CP_TABLES.items():
         rows = [(t, c) for t, c in table if T_VALID_K[0] <= t <= T_VALID_K[1]]
         assert len(rows) >= 5
@@ -55,14 +58,36 @@ def test_hydrocarbon_fits_reproduce_nist_tables():
         assert err < 0.003, (name, err)
 
 
+def test_inert_fluid_data_range_check_below_298k():
+    # FETCHED (NIST WebBook fluid.cgi isobars at 0.01 MPa, vapor): CO2 (Span and Wagner 1996)
+    # 33.282 @216.59, 34.488 @241.59, 35.696 @266.59, 36.870 @291.59 K; H2S (Lemmon and Span
+    # 2006) 33.591 @200, 33.617 @225, 33.734 @250, 33.923 @275, 34.172 @300 K, J/(mol K).
+    # The NIST Shomate sets (298 K upward) extrapolated to these points miss by -2.24%
+    # (CO2, 216.59 K) and +1.60% (H2S, 200 K), so the table fits are used; they must
+    # reproduce the fluid data within 0.3%.
+    fluid = [("CO2", 216.59, 33.282), ("CO2", 241.59, 34.488), ("CO2", 266.59, 35.696), ("CO2", 291.59, 36.870),
+             ("H2S", 200.0, 33.591), ("H2S", 225.0, 33.617), ("H2S", 250.0, 33.734), ("H2S", 275.0, 33.923),
+             ("H2S", 300.0, 34.172)]
+    for name, t, cp in fluid:
+        assert rel(component_cp_j(t, name), cp) < 0.003, (name, t, component_cp_j(t, name))
+
+    def shomate(t_k, c):
+        a, b, cc, d, e = c
+        x = t_k / 1000.0
+        return a + b * x + cc * x * x + d * x**3 + e / (x * x)
+
+    co2 = (24.99735, 55.18696, -33.69137, 7.948387, -0.136638)
+    h2s = (26.88412, 18.67809, 3.434203, -3.378702, 0.135882)
+    assert shomate(216.59, co2) / 33.282 - 1.0 < -0.02
+    assert shomate(200.0, h2s) / 33.591 - 1.0 > 0.015
+
+
 def test_shomate_matches_nist_table_values():
-    # FETCHED (NIST-JANAF table values, Chase 1998, printed on the WebBook table pages):
-    # N2 29.11 @200, 29.12 @300, 29.25 @400, 29.58 @500, 30.10 @600 J/(mol K);
-    # CO2 37.22 @300, 41.34 @400, 44.61 @500, 47.32 @600; H2S 34.20 @298.
+    # FETCHED (NIST-JANAF table values, Chase 1998, printed on the WebBook table page):
+    # N2 29.11 @200, 29.12 @300, 29.25 @400, 29.58 @500, 30.10 @600 J/(mol K).
     # The Shomate fit and its own table agree to the printed precision (0.05%).
-    checks = [("N2", 200, 29.11), ("N2", 300, 29.12), ("N2", 400, 29.25), ("N2", 500, 29.58), ("N2", 600, 30.10),
-              ("CO2", 300, 37.22), ("CO2", 400, 41.34), ("CO2", 500, 44.61), ("CO2", 600, 47.32),
-              ("H2S", 298, 34.20)]
+    assert set(SHOMATE) == {"N2"}
+    checks = [("N2", 200, 29.11), ("N2", 300, 29.12), ("N2", 400, 29.25), ("N2", 500, 29.58), ("N2", 600, 30.10)]
     for name, t, cp in checks:
         assert rel(component_cp_j(t, name), cp) < 0.0005, (name, t)
 
@@ -133,6 +158,20 @@ def test_gravity_below_methane_or_above_propane_raises():
         pseudo_composition(0.65, co2=0.5)  # inerts heavier than the mixture: M_HC < methane
     with pytest.raises(ValueError):
         pseudo_composition(1.6)  # above propane
+
+
+def test_below_methane_error_states_minimum_feasible_gravity():
+    # COMPUTED: 0.65 with 5% CO2 and 10% H2S; the minimum feasible gravity is
+    # (16.0425 x 0.85 + 0.05 x 44.0095 + 0.10 x 34.081) / 28.9647 = 0.6644, and that gravity
+    # with the same inerts must construct (all-methane hydrocarbons).
+    sg_min = (MOLAR_MASS["CH4"] * 0.85 + 0.05 * MOLAR_MASS["CO2"] + 0.10 * MOLAR_MASS["H2S"]) / 28.9647
+    with pytest.raises(ValueError) as e:
+        pseudo_composition(0.65, co2=0.05, h2s=0.10)
+    msg = str(e.value)
+    assert "below methane" in msg and "minimum feasible mixture gravity" in msg
+    assert f"{sg_min:.4f}" in msg and "co2 0.0500" in msg and "h2s 0.1000" in msg
+    g = pseudo_composition(sg_min * (1.0 + 1e-6), co2=0.05, h2s=0.10)
+    assert g.fractions["CH4"] > 0.8499 and g.fractions["C2H6"] < 1e-4
 
 
 # --- mixture API ----------------------------------------------------------------------
