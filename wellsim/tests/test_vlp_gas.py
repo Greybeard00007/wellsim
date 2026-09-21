@@ -161,13 +161,15 @@ def test_cullender_smith_constant_derivation():
 # and Table 3 "Bottom-hole flowing pressure": measured ("Actual") and the report's
 # Cullender-Smith spreadsheet value. Columns: depth ft, gas gravity, tubing length ft,
 # rate MMscf/d, wellhead pressure psia, wellhead T degF, bottomhole T degF, tubing ID in.
-# Roughness is not given for these wells; the report's spreadsheet input shows a relative
-# roughness of 0.0009 for the worked example (0.0023 in / 2.441 in), and that relative
-# roughness is assumed here. The tubing length is used as the vertical flow length.
-# With that assumption this implementation sits 0.4% to 2.4% above the report's values
-# (all nine high, so a systematic input difference, most likely roughness: with a relative
-# roughness of 0.0006 all nine agree within 0.5%). The tolerance is therefore 2.5% rather
-# than the 2% G1 target; the fully specified worked example above is the G1 check.
+# Roughness is not given for these wells. The Cullender and Smith (1956) standard
+# assumption of an absolute roughness of 0.0006 in (MEMORY) is used. The tubing length is
+# used as the vertical flow length. The report's actual roughness and Z-factor method for
+# these runs are unknown; with 0.0006 in this implementation sits 0.7% to 1.6% below the
+# report on all nine wells, the gap growing with pressure, which points to a different
+# Z-factor method in the report's spreadsheet. (With the worked example's relative
+# roughness of 0.0009 it sat 0.4% to 2.4% above.)
+# D40 is excluded from the measured-value summary: see test_utp_well_d40_is_a_data_outlier.
+ROUGHNESS_IN = 0.0006
 WELLS = [
     # name, depth, gamma, L, q_MM, ptf, ttf, twf, d, pwf_cs, pwf_measured
     ("A13", 5790, 0.60, 5700, 5.153, 2222, 89, 180, 1.9956, 2665, 2659.10),
@@ -186,26 +188,47 @@ WELLS = [
 def test_utp_field_wells_against_report_cullender_smith(well):
     name, depth, gamma, length, q_mm, ptf, ttf, twf, d, pwf_cs, pwf_meas = well
     pvt = DryGasPVT(gamma)
-    seg = tubing(length, d, 0.0009 * d)
+    seg = tubing(length, d, ROUGHNESS_IN)
     temp = LinearTemperature(t_res=twf, t_exit=ttf, md_res=length)
     r = march(pvt, [seg], temp, gas_mass_rate(1000.0 * q_mm, gamma), ptf, 0.0, length)
     assert r.ok
-    assert rel(r.p_end, pwf_cs) < 0.025, f"{name}: {r.p_end:.0f} vs report {pwf_cs}"
+    assert rel(r.p_end, pwf_cs) < G1, f"{name}: {r.p_end:.0f} vs report {pwf_cs}"
+
+
+def _well_pwf(well):
+    name, depth, gamma, length, q_mm, ptf, ttf, twf, d, pwf_cs, pwf_meas = well
+    pvt = DryGasPVT(gamma)
+    seg = tubing(length, d, ROUGHNESS_IN)
+    temp = LinearTemperature(t_res=twf, t_exit=ttf, md_res=length)
+    r = march(pvt, [seg], temp, gas_mass_rate(1000.0 * q_mm, gamma), ptf, 0.0, length)
+    assert r.ok
+    return r.p_end
 
 
 def test_utp_field_wells_against_measured_summary():
     # FETCHED measured values; the report's own C-S errors run 0.02% to 2.5%. This checks
-    # the implementation lands in the same band on the set as a whole (mean absolute
-    # error), not each well at 2%.
-    errs = []
-    for name, depth, gamma, length, q_mm, ptf, ttf, twf, d, pwf_cs, pwf_meas in WELLS:
-        pvt = DryGasPVT(gamma)
-        seg = tubing(length, d, 0.0009 * d)
-        temp = LinearTemperature(t_res=twf, t_exit=ttf, md_res=length)
-        r = march(pvt, [seg], temp, gas_mass_rate(1000.0 * q_mm, gamma), ptf, 0.0, length)
-        errs.append(rel(r.p_end, pwf_meas))
-    assert sum(errs) / len(errs) < 0.02
-    assert max(errs) < 0.03
+    # the implementation on the eight consistent wells as a set (D40 excluded, see below).
+    errs = [rel(_well_pwf(w), w[10]) for w in WELLS if w[0] != "D40"]
+    assert len(errs) == 8
+    assert sum(errs) / len(errs) < 0.010
+    assert max(errs) < 0.015
+
+
+def test_utp_well_d40_is_a_data_outlier():
+    # D40's measured pressure (3023.65 psia) is inconsistent with its stated inputs: two
+    # independent calculations, the report's own Cullender-Smith spreadsheet (2947) and
+    # this implementation, both undershoot it by more than 2%, while on the other eight
+    # wells the report matches or exceeds the measured value. A liquid-loaded column or a
+    # data error in the source table is the likely cause. The well stays in the report
+    # comparison above and is excluded from the measured-value summary.
+    well = next(w for w in WELLS if w[0] == "D40")
+    pwf_cs, pwf_meas = well[9], well[10]
+    ours = _well_pwf(well)
+    assert (pwf_meas - pwf_cs) / pwf_meas > 0.02
+    assert (pwf_meas - ours) / pwf_meas > 0.02
+    for w in WELLS:
+        if w[0] != "D40":
+            assert w[9] >= w[10] * 0.999, f"{w[0]}: report C-S below measured"
 
 
 # --- integrator behaviour ------------------------------------------------------------
