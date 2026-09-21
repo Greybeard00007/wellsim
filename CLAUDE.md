@@ -21,7 +21,7 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   exit.py              real-gas sonic velocity, Mach-1 exit check, sonic_pressure()
   vlp/march.py         marching integrator, regular through Mach 1, internal-choke reset
   vlp/correlations/    single_phase_gas.py (multiphase lands in M3)
-  nodal.py             scan + Brent, dual rate/pressure convergence, stability flags
+  nodal.py             pwf-space root of pwf_vlp(q_ipr(pwf)) - pwf (default); rate-space scan + Brent kept one release
   numerics.py          own brent()/bracket (no scipy in the solver path)
   solver.py            solve(case) -> Result, pure; collects every warning
 wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml
@@ -97,7 +97,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
 `35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
-landed, with M2.5-3a and 3b on top; 508 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
+landed, with M2.5-3a and 3b on top; 524 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
 example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
 constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
 still a placeholder. Known model limits are all surfaced as result warnings;
@@ -132,8 +132,13 @@ Mach and min Tpr. Total-enthalpy drift < 0.01 K per march with `vlp_temperature_
 path only); `check_range` issues each (correlation, variable) once per collector block.
 dry_gas_vertical: rate +2.5% vs profile mode, exit 52 degF; 0.22 s per solve on a quiet
 machine and 0.9 s under load (budget 1 s; timings on this box vary 4x with load). The
-nodal scan runs to the true IPR maximum (`ipr.aof()`), so a well whose IPR peaks above
-ambient pressure still solves (reported as reservoir-limited). Sandface JT cooling above
+nodal solve is in pwf space: f(pwf) = pwf_vlp(q_ipr(pwf)) - pwf, Brent between ambient and
+reservoir pressure converged to 1e-6 psi, with the IPR capped flat at its maximum below
+p_aof (cap note on the result) and a march that cannot pass the rate counted as +inf
+(a jump straight to negative is reported wellbore-limited). `numerics.nodal_space =
+"rate"` keeps the old scan-in-rate solver for one release. Pinned rates moved by up to
+1.2e-5 when the default changed, because the rate-space Brent had stopped at a 0.5 psi
+residual. Sandface JT cooling above
 20 degF is flagged as a steady-state assumption (early-time exits are warmer).
 
 Next, in the agreed order (details in `docs/TODO-M3.md`):

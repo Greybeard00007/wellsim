@@ -30,8 +30,9 @@ flow-path geometry (`core/geometry.py`), linear temperature profile (`core/tempe
 single-phase gas gradient with the acceleration term
 (`core/vlp/correlations/single_phase_gas.py`), a marching integrator that is regular through
 the sonic point and resets to the sonic pressure at any choked internal narrowing
-(`core/vlp/march.py`), the real-gas Mach 1 exit check (`core/exit.py`) and the nodal
-scan-plus-Brent solver with dual rate-and-pressure convergence (`core/nodal.py`). Results warn
+(`core/vlp/march.py`), the real-gas Mach 1 exit check (`core/exit.py`) and the nodal solver
+(`core/nodal.py`), which finds the root of pwf_vlp(q_ipr(pwf)) - pwf between ambient and
+reservoir pressure with the IPR capped at its maximum. Results warn
 about choked exits and restrictions, defaulted exit temperature, an assumed kv/kh for a
 partially penetrating interval (Papatzacos pseudo-skin, `core/ipr/partial_penetration.py`),
 and every correlation used outside its published range. Real-gas enthalpy, cp, Joule-Thomson

@@ -53,6 +53,9 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
 
 ## Also open
 
+- Nodal solve is in pwf space (default) with the IPR capped at its maximum; the
+  rate-space solver stays behind `numerics.nodal_space = "rate"` for one release and
+  then goes.
 - Performance pass before Monte Carlo: the parted-tubing case exceeds the 1 s budget
   under machine load (1.14 s adiabatic, 0.72 s profile, with the vertical example at
   0.9 s); unloaded the same solves take 0.28, 0.18 and 0.22 s. Timing on this box

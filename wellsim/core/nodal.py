@@ -22,7 +22,7 @@ from typing import Callable
 
 from wellsim.core.numerics import brent
 
-__all__ = ["Intersection", "NodalResult", "find_operating_point"]
+__all__ = ["Intersection", "NodalResult", "find_operating_point", "find_operating_point_pwf"]
 
 Curve = Callable[[float], "float | None"]
 
@@ -46,6 +46,8 @@ class NodalResult:
     operating: Intersection | None
     status: str  # "ok", "no_flow", "no_intersection", "unstable_only"
     warnings: list[str] = field(default_factory=list)
+    space: str = "rate"  # "rate": scan/Brent in q; "pwf": scan/Brent in pwf (q_scan holds q_ipr(pwf))
+    residual_psi: float | None = None  # |pwf_vlp - pwf_ipr| at the operating point
 
     def as_dict(self) -> dict:
         return {
@@ -53,6 +55,7 @@ class NodalResult:
             "intersections": [i.as_dict() for i in self.intersections],
             "operating": self.operating.as_dict() if self.operating else None,
             "status": self.status, "warnings": list(self.warnings),
+            "space": self.space, "residual_psi": self.residual_psi,
         }
 
 
@@ -150,3 +153,144 @@ def find_operating_point(
         status = "unstable_only"
         warnings.append("only unstable intersections found; reported operating point is not a steady state")
     return NodalResult(q_scan, ipr_vals, vlp_vals, intersections, op, status, warnings)
+
+
+# --- pwf space (default since the M2.5-3b closeout) ---------------------------------------
+#
+#     f(pwf) = pwf_vlp(q_ipr(pwf)) - pwf          on [p_amb, p_res]
+#
+# q_ipr(pwf) is a plain function (the IPR is capped at its maximum below p_aof), so f is
+# single-valued whatever the IPR's shape and no IPR inversion is needed. f(p_amb) >= 0
+# always (the outflow needs at least ambient pressure at the sandface; +inf when the
+# march cannot pass the rate), and f(p_res) = p_static - p_res < 0 whenever the well can
+# flow, so the ordinary case is one root. Stability: f falling through zero with
+# increasing pwf is the stable (right-hand) intersection of the rate-space picture.
+
+
+def _root_pwf(f: Callable[[float], float], a: float, fa: float, b: float, fb: float) -> tuple[float, bool]:
+    """Root of f on [a, b] where f(a) > 0 (possibly +inf: the wellbore cannot pass the rate
+    there) and f(b) < 0. Bisects the +inf end until it is finite, then Brent. If the sign
+    change is a jump from +inf straight to negative (no finite positive value exists) the
+    operating point is the lowest pwf whose rate the wellbore can pass: returns
+    (that pwf, True) so the caller can flag it wellbore-limited."""
+    for _ in range(80):
+        if math.isfinite(fa):
+            return brent(f, a, b, fa=fa, fb=fb, xtol=1e-6, rtol=1e-12, ftol=1e-6), False
+        if b - a <= 1e-6:
+            return b, True
+        mid = 0.5 * (a + b)
+        fm = f(mid)
+        if fm <= 0.0:
+            b, fb = mid, fm
+        else:
+            a, fa = mid, fm
+    raise RuntimeError("nodal: could not find a finite bracket end")
+
+
+def find_operating_point_pwf(
+    q_ipr: Callable[[float], float],
+    pwf_vlp: Callable[[float], float],
+    p_amb: float,
+    p_res: float,
+    *,
+    n_scan: int = 16,
+    pressure_tol: float = 0.5,
+    rate_tol: float = 1e-3,
+) -> NodalResult:
+    """Root of f(pwf) = pwf_vlp(q_ipr(pwf)) - pwf by scan plus Brent in pwf.
+
+    ``pwf_vlp`` must return +inf where the wellbore cannot pass the rate. Brent converges
+    to 1e-6 psi in pwf and 1e-6 psi in residual, far inside ``pressure_tol``; the result's
+    ``residual_psi`` reports the final |f| and a warning is issued if the rate bracket at the
+    root is wider than ``rate_tol`` (it never is for a smooth IPR).
+    """
+    if not (0.0 < p_amb < p_res):
+        raise ValueError("need 0 < p_amb < p_res")
+    n_scan = max(4, int(n_scan))
+    p_scan = [p_amb + (p_res - p_amb) * i / (n_scan - 1) for i in range(n_scan)]
+    p_scan[-1] = p_res
+    q_vals: list[float] = []
+    vlp_vals: list[float | None] = []
+    f_vals: list[float] = []
+    warnings: list[str] = []
+    cache: dict[float, float] = {}
+
+    def f(pwf: float) -> float:
+        if pwf in cache:
+            return cache[pwf]
+        v = pwf_vlp(q_ipr(pwf))
+        val = math.inf if v is None else v - pwf
+        cache[pwf] = val
+        return val
+
+    for pwf in p_scan:
+        q = q_ipr(pwf)
+        v = pwf_vlp(q)
+        q_vals.append(q)
+        vlp_vals.append(None if (v is None or not math.isfinite(v)) else v)
+        cache[pwf] = math.inf if (v is None or not math.isfinite(v)) else v - pwf
+        f_vals.append(cache[pwf])
+
+    n_inf = sum(1 for v in f_vals if not math.isfinite(v))
+    if n_inf:
+        warnings.append(f"{n_inf} of {n_scan} scanned sandface pressures need a rate the wellbore cannot pass")
+
+    intersections: list[Intersection] = []
+    for (pa, fa), (pb, fb) in zip(zip(p_scan, f_vals), zip(p_scan[1:], f_vals[1:])):
+        if fa == 0.0:
+            intersections.append(Intersection(q_ipr(pa), pa, fb < 0.0))
+            continue
+        if fa * fb > 0.0 or (not math.isfinite(fa) and not math.isfinite(fb)):
+            continue
+        stable = fa > 0.0 > fb  # f falls through zero with increasing pwf
+        try:
+            if stable:
+                root, limited = _root_pwf(f, pa, fa, pb, fb)
+            else:
+                # rising crossing (unstable): f(pa) < 0 < f(pb); both finite (a +inf end here
+                # would mean the wellbore fails at a lower rate than it passes, not physical)
+                if not math.isfinite(fb):
+                    warnings.append(f"skipped an unstable crossing against an unattainable state near {pb:.1f} psia")
+                    continue
+                root = brent(f, pa, pb, fa=fa, fb=fb, xtol=1e-6, rtol=1e-12, ftol=1e-6)
+                limited = False
+        except (RuntimeError, ValueError) as e:
+            warnings.append(str(e))
+            continue
+        if limited:
+            warnings.append(
+                f"wellbore-limited: the outflow cannot pass the inflow rate below pwf {root:.1f} psia; "
+                "operating point taken at that limit"
+            )
+        intersections.append(Intersection(q_ipr(root), root, stable))
+
+    if not intersections:
+        if f_vals[-1] >= 0.0:
+            status = "no_flow"
+            warnings.append("static outflow column exceeds reservoir pressure: the well does not flow")
+        else:
+            status = "no_intersection"
+            warnings.append("no intersection found on the sandface pressure range")
+        return NodalResult(q_vals, p_scan, vlp_vals, [], None, status, warnings, space="pwf")
+
+    stable_ones = [i for i in intersections if i.stable]
+    if len(intersections) > 1:
+        warnings.append(
+            f"{len(intersections)} intersections found; {len(stable_ones)} stable, "
+            f"{len(intersections) - len(stable_ones)} unstable"
+        )
+    if stable_ones:
+        op = max(stable_ones, key=lambda i: i.q)
+        status = "ok"
+    else:
+        op = max(intersections, key=lambda i: i.q)
+        status = "unstable_only"
+        warnings.append("only unstable intersections found; reported operating point is not a steady state")
+    residual = abs(f(op.pwf))
+    if residual > pressure_tol:
+        warnings.append(f"nodal residual {residual:.3f} psi exceeds pressure_tol {pressure_tol}")
+    dq = abs(q_ipr(op.pwf - 1e-3) - q_ipr(op.pwf + 1e-3))
+    if op.q > 0.0 and dq / op.q > rate_tol:
+        warnings.append(f"rate changes by {dq / op.q:.2e} relative across 2e-3 psi at the operating point")
+    return NodalResult(q_vals, p_scan, vlp_vals, intersections, op, status, warnings, space="pwf",
+                       residual_psi=residual)
