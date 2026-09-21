@@ -9,7 +9,7 @@ Papatzacos (1987, SPE-13956-PA) pseudo-skin in `core/ipr/partial_penetration.py`
 `exposed_interval` (h_p), `exposed_top_offset` (h_1) and `kv_kh`; mechanical skin scaled
 by h/h_p; D keeps h_p^2. The "skin is not applied" warning is retired; the result carries
 a note with s_pp, h_pD and kv/kh, a warning when kv_kh is defaulted to 0.1, and a warning
-when h_pD < 0.05. Formula is MEMORY (see PROVENANCE.md). Still out of scope: deviated
+when h_pD < 0.05. Formula VERIFIED against Lu et al. 2010 (see PROVENANCE.md). Still out of scope: deviated
 (slanted) penetration through the pay; the pseudo-skin assumes a vertical well and a
 horizontal open interval measured along the zone thickness.
 

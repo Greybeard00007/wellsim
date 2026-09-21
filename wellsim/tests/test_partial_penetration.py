@@ -1,8 +1,10 @@
 """Partial-penetration pseudo-skin (TODO-M3 item 1, M2.5-1).
 
-Papatzacos (1987, SPE-13956-PA) as coded is MEMORY. The checks here are limits and
-trends (COMPUTED), one independent hand value supplied by the owner (COMPUTED), and a
-test-only Brons-Marting cross-check (MEMORY) that must agree within 10%.
+Papatzacos (1987, SPE-13956-PA) as coded is VERIFIED against Lu et al., Mathematical
+Problems in Engineering, vol. 2010, Article 907206, eqs. 2.4 to 2.8 (owner check). The
+checks here are limits and trends (COMPUTED), one independent hand value supplied by the
+owner (COMPUTED), and a test-only Brons-Marting cross-check (VERIFIED, same source) that
+must agree within 10%.
 """
 
 from __future__ import annotations
@@ -21,7 +23,7 @@ def rel(a, b):
 
 
 def brons_marting_skin(h: float, h_p: float, r_w: float, kv_kh: float) -> float:
-    # MEMORY (test-only cross-check): Brons and Marting (1961) pseudo-skin with the
+    # VERIFIED (Lu et al. 2010, eqs. 2.4 to 2.8; test-only cross-check): Brons and Marting (1961) pseudo-skin with the
     # polynomial fit G(b) = 2.948 - 7.363 b + 11.45 b^2 - 4.675 b^3 for an interval
     # at the top of the zone; h_D = (h / r_w) sqrt(kh / kv).
     b = h_p / h
@@ -92,7 +94,7 @@ def test_papatzacos_hand_value():
 # --- f. Brons-Marting cross-check ------------------------------------------------
 
 def test_brons_marting_agrees_within_10_percent():
-    # MEMORY (Brons-Marting form and G(b) polynomial, test-only). Same case as the hand
+    # VERIFIED (Brons-Marting form and G(b) polynomial, Lu et al. 2010; test-only). Same case as the hand
     # value; the two correlations must agree within 10%.
     h, h_p, r_w, kv_kh = 100.0, 20.0, 0.35, 1.0
     s_pap = papatzacos_skin(h, h_p, 0.0, r_w, kv_kh)

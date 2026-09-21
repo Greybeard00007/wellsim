@@ -34,7 +34,8 @@ Partial penetration (M2.5-1). The open interval h_p enters in three places:
        h_p^2 form is MEMORY (Ahmed ch. 8); the constant is VERIFIED. Reduces to the
        full-pay form exactly when h_p = h.
     2. The Papatzacos (1987, SPE-13956-PA) pseudo-skin s_pp, computed in
-       partial_penetration.py from h_p, the top offset h_1 and kv/kh (formula MEMORY).
+       partial_penetration.py from h_p, the top offset h_1 and kv/kh (formula VERIFIED
+       against Lu et al. 2010, Article 907206, eqs. 2.4 to 2.8).
     3. The mechanical skin is scaled by h/h_p (MEMORY: damage acts over the open
        interval only):  s_total = s_pp + (h / h_p) s_d.
 When h_p < h and kv/kh is not given, 0.1 is used and ``kv_kh_defaulted`` is set so the

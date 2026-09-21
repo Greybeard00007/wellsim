@@ -2,7 +2,9 @@
 
 Papatzacos (1987), "Approximate Partial-Penetration Pseudoskin for Infinite-
 Conductivity Wells", SPE Reservoir Engineering 2(2), SPE-13956-PA. Formula as coded
-(MEMORY: recalled form, paper not consulted in-session; see docs/PROVENANCE.md):
+(VERIFIED by the owner against Lu et al., Mathematical Problems in Engineering, vol. 2010,
+Article 907206, eqs. 2.4 to 2.8, which write ln(pi h_D / 2) with h_D = (h/r_w) sqrt(kh/kv),
+identical to ln(pi/(2 r_D)) below; see docs/PROVENANCE.md):
 
     h_pD = h_p / h                  penetration ratio
     h_1D = h_1 / h                  top of the open interval below the top of the zone
