@@ -33,7 +33,8 @@ docs/                  spec, validation library, PROVENANCE.md, TODO-M3.md
 ## Running things
 
 ```
-.venv\Scripts\python -m pytest            # pyproject already adds -q; do not add another -q (it hides the summary)
+.venv\Scripts\python -m pytest            # pyproject already adds -q and -m "not perf"; do not add another -q (it hides the summary)
+.venv\Scripts\python -m pytest -m perf    # the wall-time budget test (1 s per solve); only meaningful on a quiet machine
 .venv\Scripts\python -c "from wellsim.cases.loader import load_case; from wellsim.core.solver import solve; r = solve(load_case('wellsim/cases/examples/dry_gas_vertical.yaml')); print(r.gas_rate, r.pwf, r.exit.p, r.exit.choked, r.choke_md, r.warnings)"
 ```
 
