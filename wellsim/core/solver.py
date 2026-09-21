@@ -19,11 +19,13 @@ from typing import Any
 import wellsim
 from wellsim.cases.loader import case_to_dict
 from wellsim.cases.schema import Case
-from wellsim.core.exit import ExitState, exit_state, gas_mass_rate
+from wellsim.core.exit import ExitState, exit_state, exit_state_adiabatic, gas_mass_rate
 from wellsim.core.geometry import FlowSegment, exit_area, flow_path_segments
 from wellsim.core.ipr.gas import GasIPR
 from wellsim.core.nodal import NodalResult, find_operating_point
 from wellsim.core.pvt import collect_range_warnings, make_pvt
+from wellsim.core.pvt.base import M_AIR
+from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU, enthalpy, isenthalpic_outlet_temperature
 from wellsim.core.temperature import make_temperature
 from wellsim.core.vlp.correlations import single_phase_gas
 from wellsim.core.vlp.march import MarchResult, march
@@ -50,6 +52,7 @@ class Result:
     choke_md: list[float]  # depths of choked internal restrictions (empty if none); exit choke is in `exit`
     nodal: NodalResult
     ipr: dict[str, Any]
+    temperature: dict[str, Any] = field(default_factory=dict)  # model, sandface/exit T, exit Mach, min Tpr
     warnings: list[str] = field(default_factory=list)
     range_warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # informational, not assumptions
@@ -74,6 +77,7 @@ class Result:
             "choke_md": list(self.choke_md),
             "nodal": self.nodal.as_dict(),
             "ipr": self.ipr,
+            "temperature": dict(self.temperature),
             "warnings": list(self.warnings),
             "range_warnings": list(self.range_warnings),
             "notes": list(self.notes),
@@ -88,17 +92,24 @@ def _static_warnings(case: Case) -> list[str]:
         w.append("annular flow uses the hydraulic diameter (ID - OD); known weak point (spec 4.3)")
     tm = case.temperature
     t_res = r.temperature
-    t_exit = tm.exit_temperature if tm.exit_temperature is not None else t_res - tm.default_exit_loss
-    if tm.exit_temperature is None:
+    profile_mode = tm.model == "profile" or case.exit.k_override is not None
+    if profile_mode:
+        t_exit = tm.exit_temperature if tm.exit_temperature is not None else t_res - tm.default_exit_loss
+        if tm.exit_temperature is None:
+            w.append(
+                f"exit temperature defaulted to reservoir temperature minus {tm.default_exit_loss:g} degF "
+                f"({t_exit:.1f} degF): the warm end of the plausible range; expansion (Joule-Thomson and "
+                "kinetic) cooling is not modelled, so the rate may be understated by roughly 2 to 6%"
+            )
+        if t_exit > t_res:
+            w.append(
+                f"exit temperature {t_exit:.1f} degF exceeds reservoir temperature {t_res:.1f} degF: "
+                "the flowing profile is inverted; check the inputs"
+            )
+    else:
         w.append(
-            f"exit temperature defaulted to reservoir temperature minus {tm.default_exit_loss:g} degF "
-            f"({t_exit:.1f} degF): the warm end of the plausible range; expansion (Joule-Thomson and "
-            "kinetic) cooling is not modelled, so the rate may be understated by roughly 2 to 6%"
-        )
-    if t_exit > t_res:
-        w.append(
-            f"exit temperature {t_exit:.1f} degF exceeds reservoir temperature {t_res:.1f} degF: "
-            "the flowing profile is inverted; check the inputs"
+            "adiabatic temperature model: wellbore heat transfer to the formation is not modelled "
+            "(Hasan-Kabir later), so cooling is overstated at low rates"
         )
     if r.time_since_start is not None:
         w.append("transient IPR (time_since_start) not implemented; pseudo-steady state used")
@@ -122,10 +133,21 @@ def solve(case: Case) -> Result:
 
     with collect_range_warnings() as range_warnings:
         pvt = make_pvt(case.fluid, opts.correlations)
-        temperature = make_temperature(case)
+        tm = case.temperature
+        adiabatic = tm.model == "adiabatic" and k_ratio is None
+        if tm.model == "adiabatic" and k_ratio is not None:
+            warnings.append(
+                f"k_override = {k_ratio} forces the pre-3b 'profile' temperature path (constant heat capacity "
+                "ratio, prescribed linear temperature); the adiabatic energy equation is not used"
+            )
+        temperature = None if adiabatic else make_temperature(case)
         segments: list[FlowSegment] = flow_path_segments(case.well, case.flow_path, res.depth_md)
         a_exit = exit_area(segments, case.exit.exit_id)
-        t_exit = temperature.at(0.0)
+        # adiabatic: the exit temperature is an outcome; res.temperature is only the Newton start
+        t_exit = res.temperature if adiabatic else temperature.at(0.0)
+        m_gas = M_AIR * pvt.gas_sg
+        tvd_res = case.well.md_to_tvd(res.depth_md)
+        h_res = enthalpy(pvt, res.pressure, res.temperature) / m_gas if adiabatic else None  # Btu/lbm
 
         ipr = GasIPR(
             pvt=pvt, p_res=res.pressure, t_res=res.temperature, k=res.permeability, h=res.net_pay,
@@ -136,7 +158,13 @@ def solve(case: Case) -> Result:
         notes: list[str] = []
         comp = pvt.composition
         hc = ", ".join(f"{n} {y:.3f}" for n, y in comp.fractions.items() if y > 0.0)
-        if k_ratio is None:
+        if adiabatic:
+            notes.append(
+                "heat capacity ratio: real-gas cp/cv from the DAK departures along the adiabatic march "
+                f"(ideal-gas k0 not used); gravity pseudo-composition {hc} (M = {comp.molar_mass:.3f}, "
+                f"HC gravity {comp.hc_gravity:.3f})"
+            )
+        elif k_ratio is None:
             notes.append(
                 f"heat capacity ratio: ideal-gas cp0/cv0 = {pvt.k_ratio(t_exit):.4f} at the exit "
                 f"({t_exit:.1f} degF) and {pvt.k_ratio(res.temperature):.4f} at reservoir temperature, from the "
@@ -162,13 +190,33 @@ def solve(case: Case) -> Result:
                     "being used at the thin end of its range, check the inputs"
                 )
 
+        def h_total_for(q: float) -> float:
+            """Total enthalpy per lbm at the surface datum (z = 0): inlet enthalpy less the
+            potential energy gained from the inflow node (TVD) to the exit."""
+            if tm.sandface_jt:
+                h_in = h_res  # isenthalpic throttle from (p_res, T_res): h conserved
+            else:
+                p_in = ipr.pwf(q)
+                if p_in is None:
+                    p_in = p_amb
+                h_in = enthalpy(pvt, p_in, res.temperature) / m_gas  # enters at T_res and pwf
+            return h_in - tvd_res / J_FT_LBF_PER_BTU
+
         def pwf_vlp(q: float, keep: bool = False):
-            ex = exit_state(pvt, q, p_amb, t_exit, a_exit, k_ratio)
             w = gas_mass_rate(q, pvt.gas_sg)
-            m = march(
-                pvt, segments, temperature, w, ex.p, 0.0, res.depth_md,
-                max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol, k_ratio=k_ratio,
-            )
+            if adiabatic:
+                ex = exit_state_adiabatic(pvt, q, p_amb, a_exit, h_total_for(q), res.temperature - 40.0)
+                m = march(
+                    pvt, segments, None, w, ex.p, 0.0, res.depth_md,
+                    max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol,
+                    adiabatic=True, t_start=ex.t, t_tol=num.vlp_temperature_tol,
+                )
+            else:
+                ex = exit_state(pvt, q, p_amb, t_exit, a_exit, k_ratio)
+                m = march(
+                    pvt, segments, temperature, w, ex.p, 0.0, res.depth_md,
+                    max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol, k_ratio=k_ratio,
+                )
             if keep:
                 return ex, m
             return m.p_end if m.ok else None
@@ -201,7 +249,10 @@ def solve(case: Case) -> Result:
                 warnings.append(
                     f"exit is choked: exit pressure {exit_st.p:.1f} psia above ambient {p_amb:.1f} psia "
                     + (
-                        f"(sonic velocity uses the fixed k_override = {k_ratio})"
+                        f"(adiabatic sound speed {exit_st.c:.0f} ft/s from real-gas cp/cv at the exit "
+                        f"temperature {exit_st.t:.1f} degF)"
+                        if adiabatic
+                        else f"(sonic velocity uses the fixed k_override = {k_ratio})"
                         if k_ratio is not None
                         else f"(sonic velocity uses ideal-gas cp0/cv0 = {pvt.k_ratio(t_exit):.4f} at "
                         f"{t_exit:.1f} degF; the real-gas isentropic exponent is not modelled)"
@@ -219,16 +270,50 @@ def solve(case: Case) -> Result:
             # report the exit state at a token rate so the result still describes the well
             exit_st = exit_state(pvt, 0.0, p_amb, t_exit, a_exit, k_ratio)
 
+        temp_info: dict[str, Any] = {
+            "model": "adiabatic" if adiabatic else "profile",
+            "sandface_jt": tm.sandface_jt if adiabatic else None,
+            "exit_t": exit_st.t,
+            "exit_mach": exit_st.mach,
+            "min_tpr": profile.min_tpr if profile is not None else None,
+        }
+        if nodal.operating is not None:
+            if adiabatic:
+                t_sf = (
+                    isenthalpic_outlet_temperature(pvt, res.temperature, res.pressure, pwf)
+                    if tm.sandface_jt else res.temperature
+                )
+                temp_info.update({
+                    "sandface_t": t_sf,
+                    "sandface_t_march": profile.t_end,
+                    "h_total_btu_lbm": h_total_for(q),
+                })
+                notes.append(
+                    f"adiabatic temperature: sandface {t_sf:.1f} degF "
+                    + (f"after an isenthalpic throttle from {res.temperature:.1f} degF at {res.pressure:.0f} psia "
+                       f"to pwf {pwf:.0f} psia (Joule-Thomson cooling {res.temperature - t_sf:.1f} degF)"
+                       if tm.sandface_jt else "(sandface_jt off: enters at reservoir temperature)")
+                    + f"; march reaches the sandface at {profile.t_end:.2f} degF (difference is the kinetic "
+                    f"term); exit static temperature {exit_st.t:.1f} degF, exit Mach {exit_st.mach:.3f}; "
+                    f"minimum Tpr along the path {profile.min_tpr:.3f}"
+                )
+            else:
+                temp_info["sandface_t"] = res.temperature
+
     range_strs = [str(w) for w in range_warnings]
     correlations = {
         "vlp": single_phase_gas.NAME,
         "ipr": "gas_pseudo_pressure_pss",
-        "temperature": temperature.model,
+        "temperature": "adiabatic_total_enthalpy" if adiabatic else temperature.model,
         "pvt": repr(pvt),
         "gas_z": opts.correlations.gas_z,
         "non_darcy_beta": ipr.beta_source,
-        "exit": "real_gas_isentropic_mach_1",
-        "heat_capacity_ratio": "k_override" if k_ratio is not None else "ideal_gas_cp0_pseudo_composition",
+        "exit": "real_gas_adiabatic_mach_1" if adiabatic else "real_gas_isentropic_mach_1",
+        "heat_capacity_ratio": (
+            "real_gas_cp_cv_dak" if adiabatic
+            else "k_override" if k_ratio is not None
+            else "ideal_gas_cp0_pseudo_composition"
+        ),
         "cp0_composition": pvt.composition.as_dict(),
     }
     return Result(
@@ -249,6 +334,7 @@ def solve(case: Case) -> Result:
         choke_md=[c.md for c in profile.chokes] if profile else [],
         nodal=nodal,
         ipr=ipr.describe(),
+        temperature=temp_info,
         warnings=warnings,
         range_warnings=range_strs,
         notes=notes,

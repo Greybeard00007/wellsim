@@ -264,8 +264,10 @@ def test_k_override_reproduces_pre_change_rate():
 
 def test_default_uses_ideal_gas_k0_and_reports_it():
     # COMPUTED: without the override the result documents k0 at the exit and the composition.
-    case = load_case(EXAMPLES_DIR / "dry_gas_vertical.yaml")
-    r = solve(case)
+    # 'profile' mode (M2.5-3b): the adiabatic default uses real-gas cp/cv instead of k0.
+    d = case_to_dict(load_case(EXAMPLES_DIR / "dry_gas_vertical.yaml"))
+    d["temperature"] = {"model": "profile"}
+    r = solve(case_from_dict(d))
     assert r.correlations["heat_capacity_ratio"] == "ideal_gas_cp0_pseudo_composition"
     comp = r.correlations["cp0_composition"]
     assert abs(sum(comp["mole_fractions"].values()) - 1.0) < 1e-12

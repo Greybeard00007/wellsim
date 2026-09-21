@@ -66,9 +66,22 @@ class RangeWarning(UserWarning):
         return (self.correlation, self.variable)
 
 
+_ACTIVE_SEEN: set[tuple[str, str]] | None = None  # set while a collect_range_warnings block runs
+
+
 def check_range(correlation: str, variable: str, value: float, lo: float, hi: float, unit: str = "") -> bool:
-    """Warn (never raise) when ``value`` is outside ``[lo, hi]``. Returns True if in range."""
+    """Warn (never raise) when ``value`` is outside ``[lo, hi]``. Returns True if in range.
+
+    Inside a ``collect_range_warnings`` block only the first occurrence of each
+    (correlation, variable) is issued: the collector keeps one per key anyway, and the
+    adiabatic march can hit the same range thousands of times per solve (M2.5-3b)."""
     if math.isnan(value) or value < lo or value > hi:
+        seen = _ACTIVE_SEEN
+        if seen is not None:
+            key = (correlation, variable)
+            if key in seen:
+                return False
+            seen.add(key)
         warnings.warn(RangeWarning(correlation, variable, value, lo, hi, unit), stacklevel=3)
         return False
     return True
@@ -81,12 +94,16 @@ def collect_range_warnings() -> Iterator[list[RangeWarning]]:
     Warnings of other categories are re-emitted after the block so nothing is lost.
     Distinct means distinct (correlation, variable); the first occurrence is kept.
     """
+    global _ACTIVE_SEEN
     collected: list[RangeWarning] = []
+    outer = _ACTIVE_SEEN
+    _ACTIVE_SEEN = set()
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always", RangeWarning)
         try:
             yield collected
         finally:
+            _ACTIVE_SEEN = outer
             seen: set[tuple[str, str]] = set()
             others = []
             for w in record:

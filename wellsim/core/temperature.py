@@ -39,9 +39,9 @@ class LinearTemperature:
 
 
 def make_temperature(case: "Case") -> LinearTemperature:
+    # The prescribed linear profile is what 'profile' (alias 'linear') uses; the solver also
+    # builds it when k_override forces the pre-3b path on an 'adiabatic' case.
     tm = case.temperature
-    if tm.model != "linear":
-        raise ValueError(f"temperature model {tm.model!r} not implemented")
     t_res = case.reservoir.temperature
     t_exit = tm.exit_temperature if tm.exit_temperature is not None else t_res - tm.default_exit_loss
     return LinearTemperature(t_res=t_res, t_exit=t_exit, md_res=case.reservoir.depth_md)

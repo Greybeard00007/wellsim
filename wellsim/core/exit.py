@@ -38,6 +38,9 @@ __all__ = [
     "sonic_pressure",
     "ExitState",
     "exit_state",
+    "temperature_from_total_enthalpy",
+    "sonic_pressure_adiabatic",
+    "exit_state_adiabatic",
 ]
 
 G_C = 32.174  # lbm ft / (lbf s2)
@@ -146,3 +149,114 @@ def exit_state(
     p_star = sonic_pressure(pvt, w, t_exit, area, p_ambient, k)
     ma, rho, v, c = _mach(pvt, p_star, t_exit, w, area, k)
     return ExitState(p_star, t_exit, p_ambient, rho, v, c, ma, True, area)
+
+
+# --- adiabatic (energy-equation) exit, M2.5-3b -------------------------------------------
+#
+# With the energy equation the exit temperature is not an input: the total enthalpy per
+# unit mass H_t = h/M + v^2/(2 g_c J) + g z/(g_c J) is conserved along the adiabatic
+# wellbore, so at the exit (z = 0) T follows from p and the mass rate. The choke
+# condition is v = c_s, the adiabatic sound speed from the real-gas departures.
+
+
+def temperature_from_total_enthalpy(pvt, p: float, w: float, area: float, h_total: float, t_guess: float) -> float:
+    """T (degF) at pressure ``p`` such that h(p, T)/M + v^2/(2 g_c J) = ``h_total`` (Btu/lbm,
+    potential term already removed). Newton on T; the function is monotonic in T
+    (cp/M - v^2 rho_T/(rho g_c J) > 0), with a Brent fallback."""
+    from wellsim.core.numerics import brent
+    from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, thermo_from_state
+
+    m = M_AIR * pvt.gas_sg
+
+    def g_and_dg(t: float):
+        st = pvt.state(p, t)
+        th = thermo_from_state(pvt, st)
+        v = w / (st.rho_g * area)
+        g = th.h / m + v * v / (2.0 * G_C * J) - h_total
+        dg = th.cp / m - v * v * th.rho_t / (st.rho_g * G_C * J)
+        return g, dg
+
+    t = t_guess
+    for _ in range(30):
+        g, dg = g_and_dg(t)
+        dt = -g / dg
+        if abs(dt) > 200.0:
+            dt = math.copysign(200.0, dt)
+        t += dt
+        if not (t > _T_FLOOR_DEGF):
+            raise ValueError(f"no physical temperature at p = {p:.2f} psia for this total enthalpy and mass rate")
+        if abs(dt) < 1e-9:
+            return t
+    # fallback: bracket and Brent (g is monotonic increasing in T)
+    lo, hi = max(t_guess - 500.0, _T_FLOOR_DEGF), t_guess + 500.0
+    return brent(lambda tt: g_and_dg(tt)[0], lo, hi, xtol=1e-9, rtol=1e-12)
+
+
+_T_FLOOR_DEGF = -300.0  # 160 degR: below any dry-gas Tpr the DAK equation can represent
+
+
+def _mach_adiabatic(pvt, p, w, area, h_total, t_guess):
+    """Mach number on the adiabatic sound speed at pressure ``p`` with T from the total
+    enthalpy. When no physical state exists at this pressure (the fixed total enthalpy
+    cannot supply the kinetic energy of the expansion, i.e. the flow would have to be
+    supersonic there) the Mach number is reported as +inf so the choke search moves up."""
+    from wellsim.core.pvt.real_gas_thermo import thermo_from_state
+
+    try:
+        t = temperature_from_total_enthalpy(pvt, p, w, area, h_total, t_guess)
+        if not (t > _T_FLOOR_DEGF):
+            return math.inf, math.nan, math.nan, math.nan, t_guess
+        st = pvt.state(p, t)
+        th = thermo_from_state(pvt, st)
+    except (RuntimeError, ValueError, OverflowError, ZeroDivisionError):
+        return math.inf, math.nan, math.nan, math.nan, t_guess
+    v = w / (st.rho_g * area)
+    return v / th.c_s, st.rho_g, v, th.c_s, t
+
+
+def sonic_pressure_adiabatic(pvt, w: float, area: float, p_lo: float, h_total: float, t_guess: float) -> tuple[float, float]:
+    """(p*, T*) at which mass rate ``w`` through ``area`` is exactly Mach 1 on the adiabatic
+    sound speed, with T tied to p by the total enthalpy ``h_total``. ``p_lo`` must give
+    Mach >= 1 (the bracket grows upward from it)."""
+    ma0, _, _, _, t0 = _mach_adiabatic(pvt, p_lo, w, area, h_total, t_guess)
+    if ma0 < 1.0:
+        raise ValueError(f"sonic_pressure_adiabatic: Mach {ma0:.4f} < 1 at p_lo {p_lo:.2f} psia; nothing to solve")
+    if ma0 == 1.0:
+        return p_lo, t0
+    t_last = [t0]
+
+    def g(p: float) -> float:
+        ma, _, _, _, t = _mach_adiabatic(pvt, p, w, area, h_total, t_last[0])
+        t_last[0] = t
+        return ma - 1.0
+
+    a, fa, b, fb = bracket_upward(g, p_lo, ma0 - 1.0)
+    # the low end may be an unattainable state (Mach +inf): bisect until it is finite
+    for _ in range(80):
+        if math.isfinite(fa):
+            break
+        mid = 0.5 * (a + b)
+        fm = g(mid)
+        if fm <= 0.0:
+            b, fb = mid, fm
+        else:
+            a, fa = mid, fm
+    p_star = brent(g, a, b, fa=fa, fb=fb, xtol=1e-6, rtol=1e-10)
+    return p_star, temperature_from_total_enthalpy(pvt, p_star, w, area, h_total, t_last[0])
+
+
+def exit_state_adiabatic(pvt, q_mscfd: float, p_ambient: float, area: float, h_total: float, t_guess: float) -> ExitState:
+    """Exit pressure, temperature and Mach number for rate ``q_mscfd`` discharging into
+    ``p_ambient`` with total enthalpy ``h_total`` (Btu/lbm, at z = 0). Unchoked at ambient
+    pressure when Mach <= 1 there; otherwise the pressure rises to the adiabatic Mach 1."""
+    w = gas_mass_rate(q_mscfd, pvt.gas_sg)
+    if w <= 0.0:
+        st = pvt.state(p_ambient, t_guess)
+        return ExitState(p_ambient, t_guess, p_ambient, st.rho_g, 0.0, sonic_velocity(pvt, p_ambient, t_guess, state=st),
+                         0.0, False, area)
+    ma, rho, v, c, t = _mach_adiabatic(pvt, p_ambient, w, area, h_total, t_guess)
+    if ma <= 1.0:
+        return ExitState(p_ambient, t, p_ambient, rho, v, c, ma, False, area)
+    p_star, t_star = sonic_pressure_adiabatic(pvt, w, area, p_ambient, h_total, t)
+    ma, rho, v, c, t = _mach_adiabatic(pvt, p_star, w, area, h_total, t_star)
+    return ExitState(p_star, t, p_ambient, rho, v, c, ma, True, area)

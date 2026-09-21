@@ -13,14 +13,25 @@ when h_pD < 0.05. Formula VERIFIED against Lu et al. 2010 (see PROVENANCE.md). S
 (slanted) penetration through the pay; the pseudo-skin assumes a vertical well and a
 horizontal open interval measured along the zone thickness.
 
-## 2. Temperature: adiabatic total-enthalpy balance along the march
+## 2. Temperature: adiabatic total-enthalpy balance along the march (done, M2.5-3a/3b)
 
-Step 3a (M2.5-3a) is done: analytic DAK partials, a single Z solve per gradient with
+3a: analytic DAK partials, a single Z solve per gradient with
 (dp/drho)_T = (RT/M)(Z + r dZ/dr) on the PVT state, and `core/pvt/real_gas_thermo.py`
 with h_dep, h(T,p), cp_real, cv_real, mu_JT, adiabatic sound speed and an isenthalpic
-throttle. DAK warns below Tpr 1.05. Validation against NIST methane is run but not
-pinned (PROVENANCE.md); the energy equation itself is not in the march yet and k0 still
-feeds the sonic velocity there.
+throttle; DAK warns below Tpr 1.05; NIST methane gates pinned.
+3b: `temperature.model = "adiabatic"` (default) marches [p, T] with the coupled momentum
+and energy equations (`gas_gradient_adiabatic`), chokes where v = c_s (determinant
+zero), conserves h + v^2/2 across area changes, and enters the wellbore after an
+isenthalpic throttle from (p_res, T_res) to pwf (`sandface_jt`). "profile" keeps the
+prescribed linear temperature bit-for-bit; `k_override` forces it. The result reports
+sandface T, exit static T, exit Mach and the minimum Tpr. Real-gas cp/cv replaces k0 in
+the adiabatic path; k0 survives only in "profile" mode.
+
+Still open here:
+- Wellbore heat transfer (Hasan-Kabir) is not modelled; adiabatic overstates cooling at
+  low rates.
+- DAK departures run a few percent small (NIST methane gates), so marched temperatures run
+  warm by a few K per throttle-equivalent.
 
 The linear profile (spec 4.4) fixes the exit temperature by hand, defaults it to reservoir
 temperature minus 10 degF, and ignores expansion cooling. At blowout rates the gas
@@ -47,8 +58,8 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   gravity pseudo-composition (`core/pvt/heat_capacity.py`, NIST WebBook data), at local
   temperature; `Exit.k_override` reproduces the old constant 1.28. `delta_h0` (analytic
   integral of cp0) is ready for the enthalpy balance above.
-- Real-gas isentropic exponent at internal chokes (high pressure) is not modelled; k0 is
-  ideal-gas and the sonic velocity pairs it with the real-gas isothermal (dp/drho)_T.
-  The departure-function correction belongs with the real-gas enthalpy in item 2.
+- Real-gas isentropic exponent: retired for the adiabatic path in M2.5-3b (the choke
+  criterion is the adiabatic sound speed from real-gas cp/cv); "profile" mode still pairs
+  the ideal-gas k0 with the isothermal (dp/drho)_T.
 - Restriction contraction loss at an `exit_id` or a choked internal narrowing (spec 9.4).
 - Hand checks listed at the end of `docs/PROVENANCE.md`.

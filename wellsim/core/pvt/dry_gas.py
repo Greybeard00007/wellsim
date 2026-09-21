@@ -124,23 +124,36 @@ def _bisect(f: Callable[[float], float], lo: float, hi: float, tol: float = 1e-1
 _DAK_A =(0.3265, -1.0700, -0.5339, 0.01569, -0.05165, 0.5475, -0.7361, 0.1844, 0.1056, 0.6134, 0.7210)
 
 
-def _dak_z_of_rho(rho: float, tpr: float) -> tuple[float, float]:
-    """Z(rho_r) and dZ/drho_r for the DAK equation."""
+def _dak_coeffs(tpr: float) -> tuple[float, float, float, float]:
+    """Temperature coefficients (C1, C2, C3, A10/Tr^3) of the DAK equation, computed once
+    per solve (they do not depend on the reduced density)."""
     a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11 = _DAK_A
     t = tpr
     c1 = a1 + a2 / t + a3 / t**3 + a4 / t**4 + a5 / t**5
     c2 = a6 + a7 / t + a8 / t**2
     c3 = a9 * (a7 / t + a8 / t**2)
+    return c1, c2, c3, a10 / t**3
+
+
+def _dak_z_of_rho_c(rho: float, c: tuple[float, float, float, float]) -> tuple[float, float]:
+    """Z(rho_r) and dZ/drho_r for the DAK equation with precomputed coefficients."""
+    c1, c2, c3, a10_t3 = c
+    a11 = _DAK_A[10]
     r2 = rho * rho
     e = math.exp(-a11 * r2)
-    z = 1.0 + c1 * rho + c2 * r2 - c3 * rho**5 + a10 * (1.0 + a11 * r2) * (r2 / t**3) * e
+    z = 1.0 + c1 * rho + c2 * r2 - c3 * rho**5 + a10_t3 * (1.0 + a11 * r2) * r2 * e
     dz = (
         c1
         + 2.0 * c2 * rho
         - 5.0 * c3 * rho**4
-        + (2.0 * a10 * rho / t**3) * e * (1.0 + a11 * r2 - a11**2 * r2 * r2)
+        + (2.0 * a10_t3 * rho) * e * (1.0 + a11 * r2 - a11**2 * r2 * r2)
     )
     return z, dz
+
+
+def _dak_z_of_rho(rho: float, tpr: float) -> tuple[float, float]:
+    """Z(rho_r) and dZ/drho_r for the DAK equation."""
+    return _dak_z_of_rho_c(rho, _dak_coeffs(tpr))
 
 
 def dak_partials(rho: float, tpr: float) -> tuple[float, float, float]:
@@ -155,17 +168,21 @@ def dak_partials(rho: float, tpr: float) -> tuple[float, float, float]:
         (dZ/dTr)_r = r dC1/dTr + r^2 dC2/dTr - r^5 dC3/dTr - 3 C4 / Tr
     COMPUTED: both partials are tested against central finite differences (1e-6 relative).
     """
+    z, dz_dr = _dak_z_of_rho(rho, tpr)
+    return z, dz_dr, _dak_dz_dtpr(rho, tpr)
+
+
+def _dak_dz_dtpr(rho: float, tpr: float) -> float:
+    """(dZ/dTpr)_rho_r alone (see dak_partials)."""
     a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11 = _DAK_A
     t = tpr
-    z, dz_dr = _dak_z_of_rho(rho, t)
     r2 = rho * rho
     e = math.exp(-a11 * r2)
     c4 = a10 * (1.0 + a11 * r2) * (r2 / t**3) * e
     dc1 = -a2 / t**2 - 3.0 * a3 / t**4 - 4.0 * a4 / t**5 - 5.0 * a5 / t**6
     dc2 = -a7 / t**2 - 2.0 * a8 / t**3
     dc3 = a9 * dc2
-    dz_dt = rho * dc1 + r2 * dc2 - rho**5 * dc3 - 3.0 * c4 / t
-    return z, dz_dr, dz_dt
+    return rho * dc1 + r2 * dc2 - rho**5 * dc3 - 3.0 * c4 / t
 
 
 def _check_dak_range(tpr: float, ppr: float) -> None:
@@ -179,19 +196,28 @@ def _check_dak_range(tpr: float, ppr: float) -> None:
         check_range("Dranchuk-Abou-Kassem", "Ppr", ppr, 0.2, 30.0)
 
 
-def dak_reduced_density(ppr: float, tpr: float) -> float:
+def dak_reduced_density(ppr: float, tpr: float, rho0: float | None = None) -> float:
     """Reduced density rho_r solving rho_r Z(rho_r, Tpr) = 0.27 Ppr / Tpr. Newton with a
-    bisection fallback; the single Z solve everything else derives from."""
+    bisection fallback; the single Z solve everything else derives from. ``rho0`` is an
+    optional warm start (the previous solution); the converged root is the same."""
+    return _dak_solve(ppr, tpr, rho0)[0]
+
+
+def _dak_solve(ppr: float, tpr: float, rho0: float | None = None) -> tuple[float, float, float]:
+    """(rho_r, Z, dZ/drho_r) with Z and its derivative evaluated at the converged rho_r, so
+    callers need no second evaluation. Same iteration sequence and stopping rule as the M2
+    solver (start at Z = 1 unless warm-started), so the pre-3b path is unchanged."""
     _check_dak_range(tpr, ppr)
     k = 0.27 * ppr / tpr  # rho_r * Z = k
+    c = _dak_coeffs(tpr)
 
     def f(rho: float) -> float:
-        z, _ = _dak_z_of_rho(rho, tpr)
+        z, _ = _dak_z_of_rho_c(rho, c)
         return rho * z - k
 
-    rho = k  # Z = 1 start
+    rho = k if (rho0 is None or not rho0 > 0.0) else rho0  # Z = 1 start unless warm-started
+    z, dz = _dak_z_of_rho_c(rho, c)
     for _ in range(50):
-        z, dz = _dak_z_of_rho(rho, tpr)
         g = rho * z - k
         dg = z + rho * dz
         if dg == 0.0:
@@ -199,24 +225,25 @@ def dak_reduced_density(ppr: float, tpr: float) -> float:
         rho_new = rho - g / dg
         if rho_new <= 0.0:
             rho_new = 0.5 * rho
-        if abs(rho_new - rho) < 1e-12:
-            rho = rho_new
-            break
+        converged = abs(rho_new - rho) < 1e-12
         rho = rho_new
+        z, dz = _dak_z_of_rho_c(rho, c)
+        if converged:
+            break
     else:
         rho = math.nan
-    if not (rho > 0.0 and abs(f(rho)) < 1e-9):
+    if not (rho > 0.0 and abs(rho * z - k) < 1e-9):
         rho = _bisect(f, 1e-9, 3.5)
-    return rho
+        z, dz = _dak_z_of_rho_c(rho, c)
+    return rho, z, dz
 
 
-def z_dak_full(ppr: float, tpr: float) -> tuple[float, float, float, float]:
+def z_dak_full(ppr: float, tpr: float, rho0: float | None = None) -> tuple[float, float, float, float]:
     """(Z, rho_r, dZ/drho_r, dZ/dTpr) from one DAK solve. Ppr <= 0 gives the ideal gas."""
     if ppr <= 0.0:
         return 1.0, 0.0, dak_partials(0.0, tpr)[1], 0.0
-    rho = dak_reduced_density(ppr, tpr)
-    z, dz_dr, dz_dt = dak_partials(rho, tpr)
-    return z, rho, dz_dr, dz_dt
+    rho, z, dz_dr = _dak_solve(ppr, tpr, rho0)
+    return z, rho, dz_dr, _dak_dz_dtpr(rho, tpr)
 
 
 def z_dak(ppr: float, tpr: float) -> float:
@@ -338,6 +365,15 @@ class DryGasPVT(PVTModel):
         # gravity-based pseudo-composition for the ideal-gas heat capacity (heat_capacity.py);
         # raises if the gravity and inerts are inconsistent, warns above 0.90 HC gravity
         self.composition = heat_capacity.pseudo_composition(self.gas_sg, self.n2, self.co2, self.h2s)
+        self._h_ref_j = self.composition.h_ideal_j(heat_capacity.kelvin(heat_capacity.T_REF_DEGF))
+        self._rho_r_last: float | None = None  # warm start for state(warm=True)
+
+    def h0_from_ref(self, t: float) -> float:
+        """Ideal-gas enthalpy above the reference state (ideal gas at T_REF_DEGF), Btu/lbmol;
+        the cached reference makes this one Horner evaluation per call."""
+        t_k = heat_capacity.kelvin(t)
+        heat_capacity.check_t(t_k)
+        return (self.composition.h_ideal_j(t_k) - self._h_ref_j) / heat_capacity.J_PER_MOL_PER_BTU_PER_LBMOL
 
     # --- ideal-gas heat capacity ------------------------------------------------------
 
@@ -369,16 +405,20 @@ class DryGasPVT(PVTModel):
     def gas_viscosity(self, p: float, t: float) -> float:
         return lee_gonzalez_eakin(t, self.gas_sg, self.gas_density(p, t), p)
 
-    def state(self, p: float, t: float) -> PVTState:
+    def state(self, p: float, t: float, warm: bool = False) -> PVTState:
         """All gas properties from one Z solve (M2.5-3a): Z, reduced density, both DAK
         partials and (dp/drho)_T = (R T / M)(Z + rho_r dZ/drho_r). With a non-DAK Z method
         the partials are not available and (dp/drho)_T falls back to a forward difference
-        on density (two extra Z solves)."""
+        on density (two extra Z solves). ``warm`` starts the DAK Newton from the previous
+        call's reduced density (same root, fewer iterations); the adiabatic march uses it,
+        the pre-3b profile path does not, so that path stays bit-for-bit."""
         t_r = rankine(t)
         tpr = t_r / self.tpc
         ppr = p / self.ppc
         if self.z_method == "dak":
-            z, rho_r, dz_dr, dz_dt = z_dak_full(ppr, tpr)
+            z, rho_r, dz_dr, dz_dt = z_dak_full(ppr, tpr, self._rho_r_last if warm else None)
+            if warm:
+                self._rho_r_last = rho_r
             dp_drho = R_PSIA_FT3 * t_r / (M_AIR * self.gas_sg) * (z + rho_r * dz_dr)
         else:
             z = self._z(ppr, tpr)

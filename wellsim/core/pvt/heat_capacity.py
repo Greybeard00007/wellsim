@@ -166,6 +166,19 @@ def component_h_j(t1_k: float, t2_k: float, name: str) -> float:
     return _shomate_integral(ranges[0][1], t1_k, t2_k)
 
 
+def _shomate_h_from_200(name: str, t_k: float) -> float:
+    """Integral of the Shomate cp from 200 K to t_k, J/mol, range by range."""
+    total = 0.0
+    t_lo = 200.0
+    ranges = SHOMATE[name]
+    for (lo, hi), coef in ranges:
+        if t_k <= hi:
+            return total + _shomate_integral(coef, t_lo, t_k)
+        total += _shomate_integral(coef, t_lo, hi)
+        t_lo = hi
+    return total + _shomate_integral(ranges[-1][1], t_lo, t_k)
+
+
 def _shomate_integral(coef, t1_k: float, t2_k: float) -> float:
     a, b, c, d, e = coef
 
@@ -193,6 +206,7 @@ class GasComposition:
     hc_split: tuple[str, str]
     table_poly: tuple[float, ...] = field(default=(), repr=False, compare=False)
     shomate_parts: tuple[tuple[float, str], ...] = field(default=(), repr=False, compare=False)
+    table_poly_int: tuple[float, ...] = field(default=(), repr=False, compare=False)  # antiderivative in T
 
     def cp_j(self, t_k: float) -> float:
         """Mixture ideal-gas cp, J/(mol K), T in K; no range check."""
@@ -202,6 +216,20 @@ class GasComposition:
         for y, name in self.shomate_parts:
             acc += y * component_cp_j(t_k, name)
         return acc
+
+    def h_ideal_j(self, t_k: float) -> float:
+        """Integral of cp_j from 200 K to ``t_k``, J/mol; plain-Python Horner on the mixture
+        antiderivative plus the Shomate parts (piecewise, continuous at the range joins)."""
+        acc = 0.0
+        for c in self.table_poly_int:
+            acc = acc * t_k + c
+        for y, name in self.shomate_parts:
+            acc += y * _shomate_h_from_200(name, t_k)
+        return acc
+
+    def h_j(self, t1_k: float, t2_k: float) -> float:
+        """Integral of cp_j from t1 to t2, J/mol."""
+        return self.h_ideal_j(t2_k) - self.h_ideal_j(t1_k)
 
     def as_dict(self) -> dict:
         return {
@@ -251,18 +279,28 @@ def pseudo_composition(gas_sg: float, n2: float = 0.0, co2: float = 0.0, h2s: fl
     fractions = {**hc, "N2": n2, "CO2": co2, "H2S": h2s}
     fractions = {k: max(v, 0.0) for k, v in fractions.items()}
     table_poly = tuple(float(v) for v in sum(fractions[n] * _POLY[n] for n in CP_TABLES))
+    table_poly_int = tuple(float(v) for v in np.polyint(np.array(table_poly)))
     shomate_parts = tuple((fractions[n], n) for n in SHOMATE if fractions[n] > 0.0)
-    return GasComposition(fractions, m_mix, hc_gravity, split, table_poly, shomate_parts)
+    return GasComposition(fractions, m_mix, hc_gravity, split, table_poly, shomate_parts, table_poly_int)
 
 
 # --- mixture API, oilfield units ------------------------------------------------------
 
-def _kelvin(t_degf: float) -> float:
+T_REF_DEGF = 60.0  # reference state for h(T, p): ideal gas at 60 degF, h = 0 (real_gas_thermo.T_REF)
+
+
+def kelvin(t_degf: float) -> float:
     return (t_degf + 459.67) / 1.8
 
 
-def _check_t(t_k: float) -> None:
+_kelvin = kelvin
+
+
+def check_t(t_k: float) -> None:
     check_range("ideal-gas cp0", "T", t_k, T_VALID_K[0], T_VALID_K[1], "K")
+
+
+_check_t = check_t
 
 
 def cp0_molar(t_degf: float, gas: GasComposition) -> float:
@@ -290,5 +328,4 @@ def delta_h0(t1_degf: float, t2_degf: float, gas: GasComposition) -> float:
     _check_t(max(t1, t2))
     # cp in J/(mol K) integrated over T in K gives J/mol. 1 Btu/(lbmol degR) = 4.1868 J/(mol K)
     # and 1 K = 1.8 degR, so 1 Btu/lbmol = 4.1868 / 1.8 = 2.326 J/mol.
-    h_j = sum(y * component_h_j(t1, t2, name) for name, y in gas.fractions.items() if y > 0.0)
-    return h_j / J_PER_MOL_PER_BTU_PER_LBMOL
+    return gas.h_j(t1, t2) / J_PER_MOL_PER_BTU_PER_LBMOL

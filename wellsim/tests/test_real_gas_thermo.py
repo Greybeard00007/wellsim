@@ -15,7 +15,7 @@ import warnings
 import numpy as np
 import pytest
 
-from wellsim.cases.loader import load_case
+from wellsim.cases.loader import case_from_dict, case_to_dict, load_case
 from wellsim.core.exit import G_C, drho_dp_isothermal, sonic_velocity
 from wellsim.core.pvt import DryGasPVT
 from wellsim.core.pvt import dry_gas as dg
@@ -98,13 +98,13 @@ def test_ideal_gas_limit_of_dp_drho():
 def test_gradient_evaluation_uses_one_z_solve(monkeypatch):
     # COMPUTED: gas_gradient triggers exactly one reduced-density solve.
     calls = []
-    orig = dg.dak_reduced_density
+    orig = dg._dak_solve
 
-    def counted(ppr, tpr):
+    def counted(ppr, tpr, rho0=None):
         calls.append(1)
-        return orig(ppr, tpr)
+        return orig(ppr, tpr, rho0)
 
-    monkeypatch.setattr(dg, "dak_reduced_density", counted)
+    monkeypatch.setattr(dg, "_dak_solve", counted)
     pvt = DryGasPVT(0.65)
     seg = FlowSegment(top_md=0.0, bottom_md=100.0, d_hyd=4.0, area=math.pi * (2.0 / 12.0) ** 2,
                       roughness=0.0018, sin_theta=1.0, conduit="t")
@@ -129,8 +129,12 @@ def test_example_rates_unchanged_by_analytic_derivative():
         "dry_gas_big_bore_liner": 613185.9727507554,
         "dry_gas_parted_tubing": 72351.55918858296,
     }
+    # Since M2.5-3b the default temperature model is adiabatic; this regression is on the
+    # pre-3b 'profile' path, which is what those values were computed with.
     for name, q in expected.items():
-        r = solve(load_case(EXAMPLES_DIR / f"{name}.yaml"))
+        d = case_to_dict(load_case(EXAMPLES_DIR / f"{name}.yaml"))
+        d["temperature"] = {"model": "profile"}
+        r = solve(case_from_dict(d))
         assert rel(r.gas_rate, q) < 1e-5, (name, r.gas_rate)
 
 
