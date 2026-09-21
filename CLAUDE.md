@@ -71,6 +71,8 @@ to make it pass.
 - Report numbers faithfully; state what was and was not verified.
 - Every table printed for the owner fits in 80 columns. Split a wide table into two
   narrower ones, or print one case per block; never let a row wrap.
+- Every end-of-step summary is also written to `out/last_summary.md` (`out/` is
+  gitignored), so the last report survives the terminal.
 - Commit messages end with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`.
 
 ## Environment traps (Windows 11, project .venv, Python 3.13)
@@ -95,7 +97,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
 `35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
-landed, with M2.5-3a and 3b on top; 506 tests pass in 25 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
+landed, with M2.5-3a and 3b on top; 508 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
 example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
 constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
 still a placeholder. Known model limits are all surfaced as result warnings;
@@ -128,7 +130,11 @@ at 1e-12); `k_override` forces it. `Result.temperature` carries sandface T, exit
 Mach and min Tpr. Total-enthalpy drift < 0.01 K per march with `vlp_temperature_tol`
 0.005 degF. `DryGasPVT.state(p, t, warm=True)` warm-starts the DAK Newton (adiabatic
 path only); `check_range` issues each (correlation, variable) once per collector block.
-dry_gas_vertical: 0.91 s per solve (budget 1 s), rate +2.5% vs profile mode, exit 52 degF.
+dry_gas_vertical: rate +2.5% vs profile mode, exit 52 degF; 0.22 s per solve on a quiet
+machine and 0.9 s under load (budget 1 s; timings on this box vary 4x with load). The
+nodal scan runs to the true IPR maximum (`ipr.aof()`), so a well whose IPR peaks above
+ambient pressure still solves (reported as reservoir-limited). Sandface JT cooling above
+20 degF is flagged as a steady-state assumption (early-time exits are warmer).
 
 Next, in the agreed order (details in `docs/TODO-M3.md`):
 

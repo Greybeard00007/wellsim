@@ -53,6 +53,11 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
 
 ## Also open
 
+- Performance pass before Monte Carlo: the parted-tubing case exceeds the 1 s budget
+  under machine load (1.14 s adiabatic, 0.72 s profile, with the vertical example at
+  0.9 s); unloaded the same solves take 0.28, 0.18 and 0.22 s. Timing on this box
+  varies 4x with load, so budget checks need a quiet machine or a relative measure.
+
 - Default non-Darcy beta correlation (spec open question 2); Jones is the placeholder.
 - Done (M2.5-2): cp/cv for the sonic velocity is the ideal-gas cp0(T)/cv0(T) of a
   gravity pseudo-composition (`core/pvt/heat_capacity.py`, NIST WebBook data), at local
