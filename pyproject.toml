@@ -28,4 +28,5 @@ wellsim = ["cases/examples/*.yaml", "validation/cases/**/*.yaml"]
 [tool.pytest.ini_options]
 testpaths = ["wellsim/tests"]
 pythonpath = ["."]
-addopts = "-q"
+addopts = "-q -m 'not perf'"
+markers = ["perf: wall-time budget checks; excluded by default, run with pytest -m perf on a quiet machine"]

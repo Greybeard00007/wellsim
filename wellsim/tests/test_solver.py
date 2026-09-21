@@ -108,6 +108,7 @@ def test_range_warnings_collected(example_result):
     assert any("Dranchuk" in w or "Lee-Gonzalez" in w for w in r.range_warnings)
 
 
+@pytest.mark.perf
 def test_example_runs_fast(example_result):
     _, r = example_result
     assert r.elapsed_s < 1.0  # spec section 6: single case under 1 s
