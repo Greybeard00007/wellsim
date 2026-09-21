@@ -34,7 +34,10 @@ the sonic point and resets to the sonic pressure at any choked internal narrowin
 scan-plus-Brent solver with dual rate-and-pressure convergence (`core/nodal.py`). Results warn
 about choked exits and restrictions, defaulted exit temperature, an assumed kv/kh for a
 partially penetrating interval (Papatzacos pseudo-skin, `core/ipr/partial_penetration.py`),
-and every correlation used outside its published range. The VLP is checked against a published
+and every correlation used outside its published range. Real-gas enthalpy, cp, Joule-Thomson
+coefficient and sound speed come from analytic DAK departures (`core/pvt/real_gas_thermo.py`),
+gated against NIST methane data; DAK departures run a few percent small, so predicted
+temperatures run warm, about 2 to 4 K per throttle in the methane checks. The VLP is checked against a published
 Cullender-Smith worked example and a nine-well field table; provenance of every expected
 value is in `docs/PROVENANCE.md`. Examples: `dry_gas_vertical` (choked exit),
 `dry_gas_big_bore_liner` (casing over open hole), `dry_gas_parted_tubing` (choke at an
