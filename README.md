@@ -53,7 +53,9 @@ as Mach above 1 in the choke searches, never interpolated; the outflow is then r
 not evaluable rather than computed from a liquid-like density root. Area changes are treated
 as sudden: a flow-direction expansion follows the Borda-Carnot momentum balance (choked at the
 adiabatic sonic state when no subsonic root exists) and a contraction follows a Crane loss plus
-an isentropic deceleration; gradual tapers are not modelled. The VLP is checked against a published
+an isentropic deceleration; gradual tapers are not modelled. An exit restriction (`exit.exit_id`)
+takes a discharge coefficient `exit.cd` (default 1.0) on its area and is entered as a sudden
+contraction from the top conduit, with the Crane loss only when cd is 1.0. The VLP is checked against a published
 Cullender-Smith worked example and a nine-well field table; provenance of every expected
 value is in `docs/PROVENANCE.md`. Examples: `dry_gas_vertical` (choked exit),
 `dry_gas_big_bore_liner` (casing over open hole), `dry_gas_parted_tubing` (choke at an

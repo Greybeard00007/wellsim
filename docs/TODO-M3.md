@@ -81,6 +81,7 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   TP-410 loss K_c = 0.5 (1 - beta^2) on the small-pipe velocity head and decelerates
   isentropically (`core/vlp/area_change.py`, entropy in `real_gas_thermo.py`). Gradual
   tapers are not modelled: every change is treated as sudden. The `exit_id` restriction
-  still has no contraction loss (Mach 1 checked at the restriction area only). Profile
-  mode stays pressure-continuous.
+  is entered the same way (Crane K_c when `exit.cd` = 1.0, isentropic only when cd < 1,
+  Mach 1 checked at cd x the restriction area); the old treatment had used the throat
+  static pressure as the conduit pressure. Profile mode stays pressure-continuous.
 - Hand checks listed at the end of `docs/PROVENANCE.md`.

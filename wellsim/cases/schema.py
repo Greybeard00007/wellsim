@@ -254,6 +254,15 @@ class Exit(WellsimModel):
     exit_id: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
         default=None, description="Exit restriction ID; None means the flow-path ID at surface"
     )
+    cd: Annotated[float, Field(ge=0.3, le=1.0)] = Field(
+        default=1.0,
+        description="Exit discharge coefficient: the effective exit area is cd x the exit_id area in the "
+        "choked and subsonic exit solves. With cd = 1.0 and a restricted exit the adiabatic march applies "
+        "the Crane sudden-contraction loss K_c = 0.5 (1 - beta^2) on entry to the restriction, the same "
+        "treatment as an internal area change; with cd < 1 that loss is skipped because the discharge "
+        "coefficient already carries the entry loss. Sharp orifice typically 0.6 to 0.65, rounded 0.95 to "
+        "0.98 (Crane TP-410, MEMORY)",
+    )
     k_override: Optional[Annotated[float, Field(gt=1.0, lt=2.0)]] = Field(
         default=None,
         description="Fixed heat capacity ratio for the sonic velocity; None uses the ideal-gas cp0(T)/cv0(T) "

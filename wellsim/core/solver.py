@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import wellsim
@@ -28,6 +28,7 @@ from wellsim.core.pvt import collect_range_warnings, make_pvt
 from wellsim.core.pvt.base import M_AIR
 from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU, enthalpy, isenthalpic_outlet_temperature
 from wellsim.core.temperature import make_temperature
+from wellsim.core.vlp.area_change import AreaChangeNotEvaluable, contraction_with_loss, crane_contraction_coefficient
 from wellsim.core.vlp.correlations import single_phase_gas
 from wellsim.core.vlp.march import MarchResult, march
 
@@ -54,6 +55,7 @@ class Result:
     nodal: NodalResult
     ipr: dict[str, Any]
     temperature: dict[str, Any] = field(default_factory=dict)  # model, sandface/exit T, exit Mach, min Tpr
+    exit_entry: dict[str, Any] | None = None  # adiabatic restricted exit: contraction step throat -> conduit
     warnings: list[str] = field(default_factory=list)
     range_warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # informational, not assumptions
@@ -79,6 +81,7 @@ class Result:
             "nodal": self.nodal.as_dict(),
             "ipr": self.ipr,
             "temperature": dict(self.temperature),
+            "exit_entry": None if self.exit_entry is None else dict(self.exit_entry),
             "warnings": list(self.warnings),
             "range_warnings": list(self.range_warnings),
             "notes": list(self.notes),
@@ -115,7 +118,19 @@ def _static_warnings(case: Case) -> list[str]:
     if r.time_since_start is not None:
         w.append("transient IPR (time_since_start) not implemented; pseudo-steady state used")
     if case.exit.exit_id is not None:
-        w.append("exit_id restriction: Mach 1 is checked at the restriction area; no contraction loss is applied")
+        if profile_mode:
+            w.append("exit_id restriction: Mach 1 is checked at the restriction area; no contraction loss "
+                     "is applied on the profile path")
+        else:
+            w.append(
+                "exit_id restriction: Mach 1 is checked at cd x the restriction area and the entry is a "
+                "sudden contraction (Crane K_c when cd = 1.0, isentropic only when cd < 1) from the top conduit"
+            )
+        if "cd" not in case.exit.model_fields_set:
+            w.append(
+                "restricted exit with cd = 1.0; sharp orifice typically 0.6 to 0.65, rounded 0.95 to 0.98 "
+                "(Crane TP-410, MEMORY)"
+            )
     if case.options.correlations.vlp not in (None, [single_phase_gas.NAME]):
         w.append(f"only {single_phase_gas.NAME!r} is available in M2; requested {case.options.correlations.vlp}")
     return w
@@ -143,7 +158,11 @@ def solve(case: Case) -> Result:
             )
         temperature = None if adiabatic else make_temperature(case)
         segments: list[FlowSegment] = flow_path_segments(case.well, case.flow_path, res.depth_md)
-        a_exit = exit_area(segments, case.exit.exit_id)
+        a_exit_geom = exit_area(segments, case.exit.exit_id)
+        cd = case.exit.cd
+        a_exit = cd * a_exit_geom  # effective exit area
+        restricted_exit = case.exit.exit_id is not None and a_exit < segments[0].area
+        d_exit_in = case.exit.exit_id if case.exit.exit_id is not None else segments[0].d_hyd
         # adiabatic: the exit temperature is an outcome; res.temperature is only the Newton start
         t_exit = res.temperature if adiabatic else temperature.at(0.0)
         m_gas = M_AIR * pvt.gas_sg
@@ -204,6 +223,7 @@ def solve(case: Case) -> Result:
             return h_in - tvd_res / J_FT_LBF_PER_BTU
 
         not_evaluable: dict[str, float] = {}  # reason -> lowest rate it was seen at
+        entry_log: dict[str, Any] = {}  # exit-restriction entry step at the operating point (adiabatic)
 
         def _record(reason: str, q: float) -> None:
             not_evaluable[reason] = min(q, not_evaluable.get(reason, math.inf))
@@ -211,18 +231,36 @@ def solve(case: Case) -> Result:
         def pwf_vlp(q: float, keep: bool = False):
             w = gas_mass_rate(q, pvt.gas_sg)
             if adiabatic:
-                ex = exit_state_adiabatic(pvt, q, p_amb, a_exit, h_total_for(q), res.temperature - 40.0,
-                                          p_max=res.pressure)
+                ht = h_total_for(q)
+                ex = exit_state_adiabatic(pvt, q, p_amb, a_exit, ht, res.temperature - 40.0, p_max=res.pressure)
+                ex = replace(ex, cd=cd, area_geometric=a_exit_geom)
                 if ex.not_evaluable is not None:
                     _record(ex.not_evaluable, q)
                     return (ex, None) if keep else None
+                p0, t0 = ex.p, ex.t
+                if restricted_exit:
+                    # entry to the restriction is a flow-direction contraction from the top
+                    # conduit: Crane loss when cd = 1 (cd < 1 already carries it), then the
+                    # isentropic deceleration back to the conduit state below the exit
+                    kc = crane_contraction_coefficient(d_exit_in, segments[0].d_hyd) if cd == 1.0 else 0.0
+                    try:
+                        p0, t0, mach0, loss, resid = contraction_with_loss(
+                            pvt, w, a_exit, segments[0].area, ex.p, ex.t, ht, res.pressure, kc)
+                    except AreaChangeNotEvaluable as e:
+                        _record(f"exit restriction entry: {e}", q)
+                        return (ex, None) if keep else None
+                    if keep:
+                        entry_log.update({
+                            "k_c": kc, "loss_psi": loss, "p_throat": ex.p, "t_throat": ex.t,
+                            "p_conduit": p0, "t_conduit": t0, "mach_conduit": mach0, "residual": resid,
+                        })
                 m = march(
-                    pvt, segments, None, w, ex.p, 0.0, res.depth_md,
+                    pvt, segments, None, w, p0, 0.0, res.depth_md,
                     max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol,
-                    adiabatic=True, t_start=ex.t, t_tol=num.vlp_temperature_tol, p_max=res.pressure,
+                    adiabatic=True, t_start=t0, t_tol=num.vlp_temperature_tol, p_max=res.pressure,
                 )
             else:
-                ex = exit_state(pvt, q, p_amb, t_exit, a_exit, k_ratio)
+                ex = replace(exit_state(pvt, q, p_amb, t_exit, a_exit, k_ratio), cd=cd, area_geometric=a_exit_geom)
                 m = march(
                     pvt, segments, temperature, w, ex.p, 0.0, res.depth_md,
                     max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol, k_ratio=k_ratio,
@@ -285,6 +323,15 @@ def solve(case: Case) -> Result:
                         f"{t_exit:.1f} degF; the real-gas isentropic exponent is not modelled)"
                     )
                 )
+            if entry_log:
+                notes.append(
+                    f"exit restriction entry (cd = {cd:g}, effective area {a_exit:.5f} ft2 of {a_exit_geom:.5f}): "
+                    f"K_c = {entry_log['k_c']:.3f}, loss {entry_log['loss_psi']:.2f} psi, throat "
+                    f"{entry_log['p_throat']:.1f} psia / {entry_log['t_throat']:.1f} degF to conduit "
+                    f"{entry_log['p_conduit']:.1f} psia / {entry_log['t_conduit']:.1f} degF (Mach {entry_log['mach_conduit']:.3f})"
+                )
+            elif cd != 1.0:
+                notes.append(f"exit discharge coefficient cd = {cd:g}: effective exit area {a_exit:.5f} ft2 of {a_exit_geom:.5f}")
             for ac in profile.area_changes:
                 if ac.kind == "expansion":
                     notes.append(
@@ -395,6 +442,7 @@ def solve(case: Case) -> Result:
         nodal=nodal,
         ipr=ipr.describe(),
         temperature=temp_info,
+        exit_entry=entry_log or None,
         warnings=warnings,
         range_warnings=range_strs,
         notes=notes,
