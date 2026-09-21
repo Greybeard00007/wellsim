@@ -95,7 +95,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
 `35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
-landed; 409 tests pass in 7 to 25 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
+landed, with M2.5-3a on top; 491 tests pass in 7 to 25 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
 example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
 constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
 still a placeholder. Known model limits are all surfaced as result warnings;
@@ -109,6 +109,15 @@ than methane, so a gravity inconsistent with its acid-gas fractions is an error)
 pure-component cp FETCHED from NIST WebBook; `DryGasPVT.k_ratio(t)` feeds the sonic
 velocity everywhere; `Exit.k_override: 1.28` reproduces pre-M2.5-2 results exactly.
 The rate of `dry_gas_vertical` moved -0.03% and its choked exit pressure +1.7%.
+M2.5-3a (real-gas thermodynamics groundwork for the enthalpy balance): `PVTState` carries
+Tpr, Ppr, reduced density, both analytic DAK partials and (dp/drho)_T from one Z solve;
+`sonic_velocity(..., state=st)` and `gas_gradient` reuse it (one Z solve per gradient
+evaluation; the old forward difference is gone, rates moved by at most 5e-6 relative).
+`core/pvt/real_gas_thermo.py` has h_dep, h(T,p), cp_real, cv_real, mu_JT, adiabatic sound
+speed and an isenthalpic throttle, all checked against quadrature and finite differences.
+`DryGasPVT(..., tpc=, ppc=)` overrides the pseudo-criticals. DAK warns below Tpr 1.05.
+NIST methane validation of the departures was run (PROVENANCE.md) but no tolerance is
+pinned: that decision is the owner's. k0 still feeds the sonic velocity in the march.
 
 Next, in the agreed order (details in `docs/TODO-M3.md`):
 
@@ -116,7 +125,9 @@ Next, in the agreed order (details in `docs/TODO-M3.md`):
 2. Done (M2.5-2): ideal-gas cp(T) of a gravity pseudo-composition replaces the constant
    cp/cv 1.28 in the sonic velocity; `Exit.k_override` keeps the old value available.
 3. Adiabatic total-enthalpy balance along the march as the first temperature model
-   (real-gas enthalpy, kinetic and potential terms); Hasan-Kabir later.
+   (real-gas enthalpy, kinetic and potential terms); Hasan-Kabir later. Step 3a (the
+   real-gas thermodynamics) is done; the energy equation in the march is next, after
+   the owner pins the NIST validation tolerances.
 4. Contraction loss at an exit restriction or choked internal narrowing.
 5. Decide the default non-Darcy beta correlation (spec open question 2).
 6. Then M3 proper: multiphase correlations, gates G1 and G2.

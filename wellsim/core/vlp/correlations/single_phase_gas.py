@@ -75,7 +75,7 @@ def gas_gradient(
     d = seg.d_ft
     re = reynolds_number(rho, v, d, mu)
     f = darcy_friction_factor(re, seg.rel_rough)
-    c = sonic_velocity(pvt, p, t, k, rho)
+    c = sonic_velocity(pvt, p, t, k, state=st)  # reuses the Z solve in st
     grav = rho * seg.sin_theta / 144.0
     fric = f * rho * v * v / (2.0 * G_C * d) / 144.0
     return GasGradient(p=p, t=t, rho=rho, v=v, mu=mu, re=re, f=f, c=c, mach=v / c, grav=grav, fric=fric)

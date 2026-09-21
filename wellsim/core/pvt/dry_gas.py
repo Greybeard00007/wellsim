@@ -44,6 +44,9 @@ __all__ = [
     "wichert_aziz",
     "pseudocriticals",
     "z_dak",
+    "z_dak_full",
+    "dak_partials",
+    "dak_reduced_density",
     "z_hall_yarborough",
     "Z_METHODS",
     "gas_density",
@@ -140,19 +143,45 @@ def _dak_z_of_rho(rho: float, tpr: float) -> tuple[float, float]:
     return z, dz
 
 
+def dak_partials(rho: float, tpr: float) -> tuple[float, float, float]:
+    """Z, (dZ/drho_r)_Tpr and (dZ/dTpr)_rho_r of the DAK equation at reduced density
+    ``rho`` and pseudo-reduced temperature ``tpr`` (M2.5-3a).
+
+    With Z = 1 + C1 r + C2 r^2 - C3 r^5 + C4 and C4 = A10 (1 + A11 r^2) (r^2/Tr^3) exp(-A11 r^2):
+        dC1/dTr = -A2/Tr^2 - 3 A3/Tr^4 - 4 A4/Tr^5 - 5 A5/Tr^6
+        dC2/dTr = -A7/Tr^2 - 2 A8/Tr^3
+        dC3/dTr = A9 (-A7/Tr^2 - 2 A8/Tr^3)
+        dC4/dTr = -3 C4 / Tr
+        (dZ/dTr)_r = r dC1/dTr + r^2 dC2/dTr - r^5 dC3/dTr - 3 C4 / Tr
+    COMPUTED: both partials are tested against central finite differences (1e-6 relative).
+    """
+    a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11 = _DAK_A
+    t = tpr
+    z, dz_dr = _dak_z_of_rho(rho, t)
+    r2 = rho * rho
+    e = math.exp(-a11 * r2)
+    c4 = a10 * (1.0 + a11 * r2) * (r2 / t**3) * e
+    dc1 = -a2 / t**2 - 3.0 * a3 / t**4 - 4.0 * a4 / t**5 - 5.0 * a5 / t**6
+    dc2 = -a7 / t**2 - 2.0 * a8 / t**3
+    dc3 = a9 * dc2
+    dz_dt = rho * dc1 + r2 * dc2 - rho**5 * dc3 - 3.0 * c4 / t
+    return z, dz_dr, dz_dt
+
+
 def _check_dak_range(tpr: float, ppr: float) -> None:
+    # Tpr below 1.05 is the region where the DAK fit degrades toward the two-phase
+    # boundary (M2.5-3a): warn there whatever the pressure. Above it, the published
+    # ranges: Tpr to 3.0, Ppr 0.2 to 30 (Ppr below 1 only for Tpr <= 1).
+    check_range("Dranchuk-Abou-Kassem", "Tpr", tpr, 1.05, 3.0)
     if tpr <= 1.0:
-        check_range("Dranchuk-Abou-Kassem", "Tpr", tpr, 0.7, 1.0)
         check_range("Dranchuk-Abou-Kassem", "Ppr (Tpr <= 1)", ppr, 0.0, 1.0)
     else:
-        check_range("Dranchuk-Abou-Kassem", "Tpr", tpr, 1.0, 3.0)
         check_range("Dranchuk-Abou-Kassem", "Ppr", ppr, 0.2, 30.0)
 
 
-def z_dak(ppr: float, tpr: float) -> float:
-    """Dranchuk-Abou-Kassem (1975) Z factor. Newton on reduced density, bisection fallback."""
-    if ppr <= 0.0:
-        return 1.0
+def dak_reduced_density(ppr: float, tpr: float) -> float:
+    """Reduced density rho_r solving rho_r Z(rho_r, Tpr) = 0.27 Ppr / Tpr. Newton with a
+    bisection fallback; the single Z solve everything else derives from."""
     _check_dak_range(tpr, ppr)
     k = 0.27 * ppr / tpr  # rho_r * Z = k
 
@@ -178,7 +207,21 @@ def z_dak(ppr: float, tpr: float) -> float:
         rho = math.nan
     if not (rho > 0.0 and abs(f(rho)) < 1e-9):
         rho = _bisect(f, 1e-9, 3.5)
-    return k / rho
+    return rho
+
+
+def z_dak_full(ppr: float, tpr: float) -> tuple[float, float, float, float]:
+    """(Z, rho_r, dZ/drho_r, dZ/dTpr) from one DAK solve. Ppr <= 0 gives the ideal gas."""
+    if ppr <= 0.0:
+        return 1.0, 0.0, dak_partials(0.0, tpr)[1], 0.0
+    rho = dak_reduced_density(ppr, tpr)
+    z, dz_dr, dz_dt = dak_partials(rho, tpr)
+    return z, rho, dz_dr, dz_dt
+
+
+def z_dak(ppr: float, tpr: float) -> float:
+    """Dranchuk-Abou-Kassem (1975) Z factor. Newton on reduced density, bisection fallback."""
+    return z_dak_full(ppr, tpr)[0]
 
 
 def z_hall_yarborough(ppr: float, tpr: float) -> float:
@@ -273,14 +316,25 @@ class DryGasPVT(PVTModel):
         h2s: float = 0.0,
         *,
         z_method: str = "dak",
+        tpc: float | None = None,
+        ppc: float | None = None,
     ):
+        """``tpc`` (degR) and ``ppc`` (psia) override the Sutton + Wichert-Aziz
+        pseudo-criticals (e.g. a pure component's true critical point for validation)."""
         if z_method not in Z_METHODS:
             raise ValueError(f"unknown gas_z correlation {z_method!r}; choose from {list(Z_METHODS)}")
         self.gas_sg = float(gas_sg)
         self.n2, self.co2, self.h2s = float(n2), float(co2), float(h2s)
         self.z_method = z_method
         self._z = Z_METHODS[z_method]
-        self.tpc, self.ppc = pseudocriticals(self.gas_sg, self.n2, self.co2, self.h2s)
+        if (tpc is None) != (ppc is None):
+            raise ValueError("tpc and ppc overrides must be given together")
+        if tpc is not None:
+            self.tpc, self.ppc = float(tpc), float(ppc)
+            self.pseudocritical_source = "override"
+        else:
+            self.tpc, self.ppc = pseudocriticals(self.gas_sg, self.n2, self.co2, self.h2s)
+            self.pseudocritical_source = "sutton_wichert_aziz"
         # gravity-based pseudo-composition for the ideal-gas heat capacity (heat_capacity.py);
         # raises if the gravity and inerts are inconsistent, warns above 0.90 HC gravity
         self.composition = heat_capacity.pseudo_composition(self.gas_sg, self.n2, self.co2, self.h2s)
@@ -316,7 +370,24 @@ class DryGasPVT(PVTModel):
         return lee_gonzalez_eakin(t, self.gas_sg, self.gas_density(p, t), p)
 
     def state(self, p: float, t: float) -> PVTState:
-        z = self.z(p, t)
+        """All gas properties from one Z solve (M2.5-3a): Z, reduced density, both DAK
+        partials and (dp/drho)_T = (R T / M)(Z + rho_r dZ/drho_r). With a non-DAK Z method
+        the partials are not available and (dp/drho)_T falls back to a forward difference
+        on density (two extra Z solves)."""
+        t_r = rankine(t)
+        tpr = t_r / self.tpc
+        ppr = p / self.ppc
+        if self.z_method == "dak":
+            z, rho_r, dz_dr, dz_dt = z_dak_full(ppr, tpr)
+            dp_drho = R_PSIA_FT3 * t_r / (M_AIR * self.gas_sg) * (z + rho_r * dz_dr)
+        else:
+            z = self._z(ppr, tpr)
+            rho_r = 0.27 * ppr / (z * tpr) if ppr > 0.0 else 0.0
+            dz_dr = dz_dt = None
+            dp = max(0.5, 0.005 * p)
+            rho0 = gas_density(p, t, self.gas_sg, z)
+            rho1 = gas_density(p + dp, t, self.gas_sg, self._z((p + dp) / self.ppc, tpr))
+            dp_drho = dp / (rho1 - rho0)
         rho = gas_density(p, t, self.gas_sg, z)
         return PVTState(
             p=p,
@@ -326,6 +397,12 @@ class DryGasPVT(PVTModel):
             rho_g=rho,
             mu_g=lee_gonzalez_eakin(t, self.gas_sg, rho, p),
             gas_sg=self.gas_sg,
+            tpr=tpr,
+            ppr=ppr,
+            rho_r=rho_r,
+            dz_drho_r=dz_dr,
+            dz_dtpr=dz_dt,
+            dp_drho_t=dp_drho,
         )
 
     def __repr__(self) -> str:

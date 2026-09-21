@@ -127,6 +127,13 @@ class PVTState:
     mu_w: float | None = None  # cp
     cw: float | None = None  # 1/psi
     sigma_gw: float | None = None  # dyne/cm
+    # real-gas derivatives from the same Z solve (M2.5-3a; gas models only)
+    tpr: float | None = None  # pseudo-reduced temperature
+    ppr: float | None = None  # pseudo-reduced pressure
+    rho_r: float | None = None  # reduced density of the Z equation
+    dz_drho_r: float | None = None  # (dZ/drho_r)_Tpr
+    dz_dtpr: float | None = None  # (dZ/dTpr)_rho_r
+    dp_drho_t: float | None = None  # (dp/drho)_T, psia per lbm/ft3 = (R T / M) (Z + rho_r dZ/drho_r)
     # bookkeeping
     saturated: bool | None = None  # p < pb (black oil only)
     notes: list[str] = field(default_factory=list)

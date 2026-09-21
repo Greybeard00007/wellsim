@@ -15,6 +15,13 @@ horizontal open interval measured along the zone thickness.
 
 ## 2. Temperature: adiabatic total-enthalpy balance along the march
 
+Step 3a (M2.5-3a) is done: analytic DAK partials, a single Z solve per gradient with
+(dp/drho)_T = (RT/M)(Z + r dZ/dr) on the PVT state, and `core/pvt/real_gas_thermo.py`
+with h_dep, h(T,p), cp_real, cv_real, mu_JT, adiabatic sound speed and an isenthalpic
+throttle. DAK warns below Tpr 1.05. Validation against NIST methane is run but not
+pinned (PROVENANCE.md); the energy equation itself is not in the march yet and k0 still
+feeds the sonic velocity there.
+
 The linear profile (spec 4.4) fixes the exit temperature by hand, defaults it to reservoir
 temperature minus 10 degF, and ignores expansion cooling. At blowout rates the gas
 expands through thousands of psi in seconds, so the first real temperature model should be

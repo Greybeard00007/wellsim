@@ -28,7 +28,7 @@ from wellsim.core.numerics import bracket_upward, brent
 from wellsim.core.pvt.base import M_AIR, P_SC, R_PSIA_FT3, T_SC_R
 
 if TYPE_CHECKING:
-    from wellsim.core.pvt.base import PVTModel
+    from wellsim.core.pvt.base import PVTModel, PVTState
 
 __all__ = [
     "G_C",
@@ -50,22 +50,31 @@ def gas_mass_rate(q_mscfd: float, gas_sg: float) -> float:
 
 
 def drho_dp_isothermal(pvt: "PVTModel", p: float, t: float, rho: float | None = None) -> float:
-    """(drho/dp)_T in lbm/ft3 per psi by forward difference on the PVT gas density."""
-    if rho is None:
-        rho = pvt.gas_density(p, t)
-    dp = max(0.5, 0.005 * p)
-    return (pvt.gas_density(p + dp, t) - rho) / dp
+    """(drho/dp)_T in lbm/ft3 per psi, the inverse of the analytic (dp/drho)_T carried on
+    the PVT state (M2.5-3a: (R T / M)(Z + rho_r dZ/drho_r) for DAK). ``rho`` is accepted for
+    backward compatibility and unused."""
+    return 1.0 / pvt.state(p, t).dp_drho_t
 
 
-def sonic_velocity(pvt: "PVTModel", p: float, t: float, k: float | None = None, rho: float | None = None) -> float:
-    """Isentropic real-gas sonic velocity, ft/s. ``k`` None means the PVT model's ideal-gas
-    cp0/cv0 at ``t``; a number is used as given (override)."""
+def sonic_velocity(
+    pvt: "PVTModel",
+    p: float,
+    t: float,
+    k: float | None = None,
+    rho: float | None = None,
+    state: "PVTState | None" = None,
+) -> float:
+    """Isentropic real-gas sonic velocity, ft/s: c^2 = k g_c (dp/drho)_T. ``k`` None means
+    the PVT model's ideal-gas cp0/cv0 at ``t``; a number is used as given (override).
+    Pass ``state`` (from ``pvt.state(p, t)``) to reuse an existing Z solve; ``rho`` is
+    accepted for backward compatibility and unused."""
     if k is None:
         k = pvt.k_ratio(t)
-    d = drho_dp_isothermal(pvt, p, t, rho)
-    if d <= 0.0:
-        raise ValueError(f"non-positive drho/dp at p = {p} psia, T = {t} degF")
-    return math.sqrt(k * G_C * 144.0 / d)
+    st = state if state is not None else pvt.state(p, t)
+    d = st.dp_drho_t
+    if d is None or d <= 0.0:
+        raise ValueError(f"non-positive (dp/drho)_T at p = {p} psia, T = {t} degF")
+    return math.sqrt(k * G_C * 144.0 * d)
 
 
 @dataclass(frozen=True)
@@ -88,9 +97,10 @@ class ExitState:
 
 
 def _mach(pvt, p, t, w, area, k):
-    rho = pvt.gas_density(p, t)
+    st = pvt.state(p, t)  # one Z solve for density and sonic velocity
+    rho = st.rho_g
     v = w / (rho * area)
-    c = sonic_velocity(pvt, p, t, k, rho)
+    c = sonic_velocity(pvt, p, t, k, state=st)
     return v / c, rho, v, c
 
 
