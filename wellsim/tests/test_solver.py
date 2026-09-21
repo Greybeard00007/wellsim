@@ -145,22 +145,66 @@ def test_static_warnings(gas_case_dict):
     assert any("exit_id" in w for w in r.warnings)
 
 
-def test_partial_penetration_warning_fires_with_ratio(gas_case_dict):
+def test_partial_penetration_note_and_kv_kh_warning(gas_case_dict):
+    # COMPUTED: a partial interval without kv_kh reports the skin as a note and warns
+    # about the 0.1 assumption; the retired "overstated" warning is gone.
     gas_case_dict["reservoir"]["exposed_interval"] = 20.0  # net_pay is 50
     r = solve(case_from_dict(gas_case_dict))
-    hits = [w for w in r.warnings if w.startswith("partial penetration")]
-    assert len(hits) == 1
-    assert "exposed_interval / net_pay = 0.40" in hits[0]
-    assert "overstated" in hits[0]
+    notes = [n for n in r.notes if n.startswith("partial penetration")]
+    assert len(notes) == 1
+    assert "h_pD = 0.400" in notes[0] and "kv/kh = 0.1" in notes[0]
+    assert f"s_pp = {r.ipr['skin_partial_penetration']:.2f}" in notes[0]
+    assert r.ipr["kv_kh_defaulted"] is True
+    kv = [w for w in r.warnings if w.startswith("kv_kh not given")]
+    assert len(kv) == 1
+    assert not any("overstated" in w for w in r.warnings)
+    assert not any("h_pD" in w and "below 0.05" in w for w in r.warnings)
+    assert r.as_dict()["notes"] == r.notes
 
 
-def test_partial_penetration_warning_silent_at_full_pay(gas_case_dict):
+def test_partial_penetration_explicit_kv_kh_and_offset(gas_case_dict):
+    # COMPUTED: kv_kh given -> no assumption warning; the note reports the offset; a
+    # bottom-placed interval gives the same skin as the top-placed one (symmetry).
+    gas_case_dict["reservoir"]["exposed_interval"] = 20.0
+    gas_case_dict["reservoir"]["kv_kh"] = 0.25
+    top = solve(case_from_dict(gas_case_dict))
+    gas_case_dict["reservoir"]["exposed_top_offset"] = 30.0
+    bottom = solve(case_from_dict(gas_case_dict))
+    for r in (top, bottom):
+        assert not any(w.startswith("kv_kh not given") for w in r.warnings)
+        assert r.ipr["kv_kh"] == 0.25 and r.ipr["kv_kh_defaulted"] is False
+    assert "top offset 30.0 ft" in bottom.notes[0]
+    assert abs(top.ipr["skin_partial_penetration"] - bottom.ipr["skin_partial_penetration"]) < 1e-10
+    assert abs(top.gas_rate - bottom.gas_rate) / top.gas_rate < 1e-9
+
+
+def test_partial_penetration_thin_interval_warns(gas_case_dict):
+    # COMPUTED: h_pD = 2 / 50 = 0.04 < 0.05 fires the thin-interval warning.
+    gas_case_dict["reservoir"]["exposed_interval"] = 2.0
+    gas_case_dict["reservoir"]["kv_kh"] = 0.1
+    r = solve(case_from_dict(gas_case_dict))
+    hits = [w for w in r.warnings if "below 0.05" in w]
+    assert len(hits) == 1 and "h_pD = 0.040" in hits[0]
+
+
+def test_partial_penetration_silent_at_full_pay(gas_case_dict):
     for value in (None, 50.0):
         d = copy.deepcopy(gas_case_dict)
         if value is not None:
             d["reservoir"]["exposed_interval"] = value
         r = solve(case_from_dict(d))
         assert not any(w.startswith("partial penetration") for w in r.warnings)
+        assert not any(w.startswith("kv_kh not given") for w in r.warnings)
+        assert r.notes == []
+        assert r.ipr["skin_partial_penetration"] == 0.0
+        assert r.ipr["skin_total"] == r.ipr["skin"]
+
+
+def test_open_interval_must_fit_in_net_pay(gas_case_dict):
+    gas_case_dict["reservoir"]["exposed_interval"] = 20.0
+    gas_case_dict["reservoir"]["exposed_top_offset"] = 31.0  # 31 + 20 > 50
+    with pytest.raises(ValueError):
+        case_from_dict(gas_case_dict)
 
 
 def test_default_exit_temperature_warning(gas_case_dict):
