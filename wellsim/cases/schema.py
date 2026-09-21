@@ -262,12 +262,28 @@ class Exit(WellsimModel):
 
 
 class TemperatureModel(WellsimModel):
-    model: Literal["linear"] = "linear"
+    model: Literal["adiabatic", "profile", "linear"] = Field(
+        default="adiabatic",
+        description="'adiabatic': energy equation marched with the pressure (M2.5-3b, default for blowouts); "
+        "'profile': prescribed linear flowing profile between reservoir and exit temperature "
+        "(pre-3b behaviour; 'linear' is accepted as an alias)",
+    )
     exit_temperature: Optional[Temperature] = Field(
         default=None,
-        description="Flowing temperature at exit; None means reservoir temperature minus default_exit_loss",
+        description="'profile' only: flowing temperature at exit; None means reservoir temperature minus default_exit_loss",
     )
-    default_exit_loss: Annotated[float, Field(ge=0, description="degF")] = 10.0
+    default_exit_loss: Annotated[float, Field(ge=0, description="degF, 'profile' only")] = 10.0
+    sandface_jt: bool = Field(
+        default=True,
+        description="'adiabatic' only: gas enters the wellbore after an isenthalpic throttle from reservoir "
+        "pressure to pwf (Joule-Thomson cooling at the sandface); False enters at reservoir temperature",
+    )
+
+    @model_validator(mode="after")
+    def _alias(self) -> "TemperatureModel":
+        if self.model == "linear":
+            object.__setattr__(self, "model", "profile")
+        return self
 
 
 # --- kill -----------------------------------------------------------------------
@@ -347,6 +363,9 @@ class Correlations(WellsimModel):
 class Numerics(WellsimModel):
     vlp_max_segment: Annotated[Length, Field(gt=0)] = 100.0
     vlp_pressure_tol: Annotated[DPressure, Field(gt=0)] = 0.1
+    vlp_temperature_tol: Annotated[float, Field(
+        gt=0, description="degF per step, adiabatic march; 0.005 keeps the total-enthalpy drift below 0.01 K"
+    )] = 0.005
     rate_tol: Annotated[float, Field(gt=0, description="relative")] = 1e-3
     pressure_tol: Annotated[DPressure, Field(
         gt=0, description="Nodal convergence also requires |pwf_ipr - pwf_vlp| within this at the operating point"

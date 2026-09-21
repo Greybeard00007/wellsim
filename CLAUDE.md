@@ -95,7 +95,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
 `35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
-landed, with M2.5-3a on top; 491 tests pass in 7 to 25 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
+landed, with M2.5-3a and 3b on top; 506 tests pass in 25 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
 example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
 constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
 still a placeholder. Known model limits are all surfaced as result warnings;
@@ -116,18 +116,27 @@ evaluation; the old forward difference is gone, rates moved by at most 5e-6 rela
 `core/pvt/real_gas_thermo.py` has h_dep, h(T,p), cp_real, cv_real, mu_JT, adiabatic sound
 speed and an isenthalpic throttle, all checked against quadrature and finite differences.
 `DryGasPVT(..., tpc=, ppc=)` overrides the pseudo-criticals. DAK warns below Tpr 1.05.
-NIST methane validation of the departures was run (PROVENANCE.md) but no tolerance is
-pinned: that decision is the owner's. k0 still feeds the sonic velocity in the march.
+NIST methane gates are pinned (true critical point = DAK accuracy gate, Sutton =
+regression gate; departures run a few percent small, temperatures warm).
+M2.5-3b: the default `temperature.model` is `adiabatic`: the march carries [x, p, T]
+with the coupled momentum and energy equations (`gas_gradient_adiabatic`, Cramer's rule
+per rhs call), chokes where the determinant vanishes (v = adiabatic c_s), conserves
+h + v^2/2 across area changes, and starts from an exit temperature fixed by the total
+enthalpy H_t = h(p_res, T_res)/M - TVD/J (isenthalpic sandface throttle, `sandface_jt`).
+`model: profile` (alias `linear`) is the pre-3b path bit-for-bit (nine-well test pins it
+at 1e-12); `k_override` forces it. `Result.temperature` carries sandface T, exit T, exit
+Mach and min Tpr. Total-enthalpy drift < 0.01 K per march with `vlp_temperature_tol`
+0.005 degF. `DryGasPVT.state(p, t, warm=True)` warm-starts the DAK Newton (adiabatic
+path only); `check_range` issues each (correlation, variable) once per collector block.
+dry_gas_vertical: 0.91 s per solve (budget 1 s), rate +2.5% vs profile mode, exit 52 degF.
 
 Next, in the agreed order (details in `docs/TODO-M3.md`):
 
 1. Done (M2.5-1): partial-penetration skin in the gas IPR; "rate overstated" warning retired.
 2. Done (M2.5-2): ideal-gas cp(T) of a gravity pseudo-composition replaces the constant
    cp/cv 1.28 in the sonic velocity; `Exit.k_override` keeps the old value available.
-3. Adiabatic total-enthalpy balance along the march as the first temperature model
-   (real-gas enthalpy, kinetic and potential terms); Hasan-Kabir later. Step 3a (the
-   real-gas thermodynamics) is done; the energy equation in the march is next, after
-   the owner pins the NIST validation tolerances.
+3. Done (M2.5-3a/3b): adiabatic total-enthalpy balance along the march (real-gas
+   enthalpy, kinetic and potential terms). Hasan-Kabir heat transfer is still open.
 4. Contraction loss at an exit restriction or choked internal narrowing.
 5. Decide the default non-Darcy beta correlation (spec open question 2).
 6. Then M3 proper: multiphase correlations, gates G1 and G2.

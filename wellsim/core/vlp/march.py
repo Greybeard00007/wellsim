@@ -34,12 +34,13 @@ estimate. Any other Mach >= 1 on a downward march is a logic error and raises
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from wellsim.core.exit import sonic_pressure
+from wellsim.core.exit import sonic_pressure, sonic_pressure_adiabatic, temperature_from_total_enthalpy
 from wellsim.core.vlp.correlations import single_phase_gas
 
 if TYPE_CHECKING:
@@ -104,6 +105,17 @@ class MarchResult:
     choked_md: float | None = None  # upward march: where Mach 1 was reached
     chokes: list[InternalChoke] = field(default_factory=list)  # downward march: choked restrictions
     rejected: int = 0
+    # M2.5-3b
+    adiabatic: bool = False
+    t_end: float | None = None  # temperature at md_end (adiabatic: marched; profile: prescribed)
+    tpr: np.ndarray | None = None  # pseudo-reduced temperature along the profile
+    h_total: np.ndarray | None = None  # adiabatic: h/M + v^2/(2 g_c J) + g z/(g_c J), Btu/lbm (z = -TVD along md)
+
+    @property
+    def min_tpr(self) -> float | None:
+        if self.tpr is None or len(self.tpr) == 0:
+            return None
+        return float(np.min(self.tpr))
 
     def as_dict(self) -> dict:
         return {
@@ -113,6 +125,9 @@ class MarchResult:
             "conduit": list(self.conduit), "p_end": self.p_end, "md_end": self.md_end, "ok": self.ok,
             "message": self.message, "steps": self.steps, "evaluations": self.evaluations,
             "choked_md": self.choked_md, "chokes": [c.as_dict() for c in self.chokes],
+            "adiabatic": self.adiabatic, "t_end": self.t_end,
+            "tpr": None if self.tpr is None else self.tpr.tolist(),
+            "h_total": None if self.h_total is None else self.h_total.tolist(),
         }
 
 
@@ -127,8 +142,10 @@ class _Trace:
     re: list = field(default_factory=list)
     f: list = field(default_factory=list)
     conduit: list = field(default_factory=list)
+    tpr: list = field(default_factory=list)
+    h_total: list = field(default_factory=list)
 
-    def add(self, x: float, g, conduit: str) -> None:
+    def add(self, x: float, g, conduit: str, z_term: float = 0.0) -> None:
         self.md.append(x)
         self.p.append(g.p)
         self.t.append(g.t)
@@ -138,6 +155,9 @@ class _Trace:
         self.re.append(g.re)
         self.f.append(g.f)
         self.conduit.append(conduit)
+        self.tpr.append(g.tpr)
+        h = getattr(g, "h_total", None)
+        self.h_total.append(math.nan if h is None else h + z_term)
 
 
 def march(
@@ -156,6 +176,9 @@ def march(
     k_ratio: float | None = None,
     p_floor: float = 1.0,
     correlation: str = single_phase_gas.NAME,
+    adiabatic: bool = False,
+    t_start: float | None = None,
+    t_tol: float = 0.005,
 ) -> MarchResult:
     """Integrate the pressure from ``md_start`` to ``md_end`` for mass rate ``w`` (lbm/s).
 
@@ -164,11 +187,20 @@ def march(
     if the flow chokes inside on an upward march or the pressure falls below
     ``p_floor``; ``message`` says why. Choked restrictions on a downward march are not a
     failure: they are listed in ``chokes``.
+
+    ``adiabatic`` (M2.5-3b) marches the state [x, p, T] with the coupled momentum and
+    energy equations (``single_phase_gas.gas_gradient_adiabatic``) from ``t_start``;
+    ``temperature`` is then unused, the choke criterion is the adiabatic sound speed, and
+    across an area change T follows from conservation of h + v^2/2. Otherwise the
+    temperature comes from the prescribed ``temperature`` profile and the arithmetic is
+    the pre-3b path unchanged.
     """
     if correlation != single_phase_gas.NAME:
         raise NotImplementedError(f"VLP correlation {correlation!r} lands in M3")
     if md_end == md_start:
         raise ValueError("md_start and md_end are equal")
+    if adiabatic and t_start is None:
+        raise ValueError("adiabatic march needs t_start")
     down = md_end > md_start
     sign = 1.0 if down else -1.0
     lo, hi = min(md_start, md_end), max(md_start, md_end)
@@ -184,13 +216,21 @@ def march(
     n_steps = 0
     n_rej = 0
     x, p = float(md_start), float(p_start)
+    t = float(t_start) if adiabatic else temperature.at(x)
+    # potential-energy bookkeeping for the h_total trace (adiabatic): z_term = -TVD/J relative
+    # to md_start, accumulated from sin(theta) segment by segment
+    z_term = 0.0
+    z_x0 = x
 
-    def rhs(seg, xx, pp):
+    def rhs(seg, xx, pp, tt):
         nonlocal n_eval
         if pp < p_floor:
             raise _BelowFloor
         n_eval += 1
-        g = single_phase_gas.gas_gradient(pvt, pp, temperature.at(xx), w, seg, k_ratio)
+        if adiabatic:
+            g = single_phase_gas.gas_gradient_adiabatic(pvt, pp, tt, w, seg)
+        else:
+            g = single_phase_gas.gas_gradient(pvt, pp, temperature.at(xx), w, seg, k_ratio)
         if not down and g.mach >= 1.0:
             raise ChokedInside(xx, pp)
         if down and g.mach > 1.0 + _MACH_TOL:
@@ -198,8 +238,16 @@ def march(
                 f"Mach {g.mach:.4f} at md {xx:.1f} ft, p {pp:.1f} psia in {seg.conduit} on a downward march; "
                 "not at a conduit narrowing, so no choke treatment applies"
             )
+        if adiabatic:
+            return sign * max(g.det, 0.0), sign * g.dp_ds, sign * g.dt_ds, g
         ek = min(g.ek, 1.0)
-        return sign * (1.0 - ek), sign * (g.grav + g.fric), g
+        return sign * (1.0 - ek), sign * (g.grav + g.fric), 0.0, g
+
+    def zt(seg, xx):
+        # -TVD(x)/J relative to the march start, Btu/lbm
+        from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J
+
+        return z_term - (xx - z_x0) * seg.sin_theta / J
 
     def finish(ok, msg, choked_md=None):
         return MarchResult(
@@ -207,6 +255,8 @@ def march(
             v=np.array(trace.v), mach=np.array(trace.mach), re=np.array(trace.re), f=np.array(trace.f),
             conduit=trace.conduit, p_end=p, md_end=x, ok=ok, message=msg, steps=n_steps,
             evaluations=n_eval, correlation=correlation, choked_md=choked_md, chokes=chokes, rejected=n_rej,
+            adiabatic=adiabatic, t_end=t if adiabatic else temperature.at(x),
+            tpr=np.array(trace.tpr), h_total=np.array(trace.h_total) if adiabatic else None,
         )
 
     try:
@@ -214,17 +264,29 @@ def march(
         for seg in path:
             x_target = min(seg.bottom_md, hi) if down else max(seg.top_md, lo)
             h = max_step  # fresh step size in every conduit
+            if adiabatic and prev_area is not None and seg.area != prev_area:
+                # any area change: total enthalpy h + v^2/2 conserved at the continuity pressure
+                from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J
+
+                h_local = k1[3].h_total  # h/M + v^2/2 with the previous area
+                t = temperature_from_total_enthalpy(pvt, p, w, seg.area, h_local, t)
             if down and prev_area is not None and seg.area < prev_area:
                 # narrowing on the way down: Mach rises here and only here
-                g_in = single_phase_gas.gas_gradient(pvt, p, temperature.at(x), w, seg, k_ratio)
+                if adiabatic:
+                    g_in = single_phase_gas.gas_gradient_adiabatic(pvt, p, t, w, seg)
+                else:
+                    g_in = single_phase_gas.gas_gradient(pvt, p, temperature.at(x), w, seg, k_ratio)
                 n_eval += 1
                 if g_in.mach >= 1.0:
-                    p_star = sonic_pressure(pvt, w, temperature.at(x), seg.area, p, k_ratio)
+                    if adiabatic:
+                        p_star, t = sonic_pressure_adiabatic(pvt, w, seg.area, p, k1[3].h_total, t)
+                    else:
+                        p_star = sonic_pressure(pvt, w, temperature.at(x), seg.area, p, k_ratio)
                     chokes.append(InternalChoke(x, p, p_star, g_in.mach, seg.conduit))
                     p = p_star
             prev_area = seg.area
-            k1 = rhs(seg, x, p)
-            trace.add(x, k1[2], seg.conduit)
+            k1 = rhs(seg, x, p, t)
+            trace.add(x, k1[3], seg.conduit, zt(seg, x))
             while True:
                 remaining = abs(x_target - x)
                 if remaining <= 1e-7:
@@ -234,13 +296,14 @@ def march(
                 h = min(h, max_step, h_land)
                 while True:
                     try:
-                        k2 = rhs(seg, x + 0.5 * h * k1[0], p + 0.5 * h * k1[1])
-                        k3 = rhs(seg, x + 0.75 * h * k2[0], p + 0.75 * h * k2[1])
+                        k2 = rhs(seg, x + 0.5 * h * k1[0], p + 0.5 * h * k1[1], t + 0.5 * h * k1[2])
+                        k3 = rhs(seg, x + 0.75 * h * k2[0], p + 0.75 * h * k2[1], t + 0.75 * h * k2[2])
                         x3 = x + h * (2.0 / 9.0 * k1[0] + 1.0 / 3.0 * k2[0] + 4.0 / 9.0 * k3[0])
                         p3 = p + h * (2.0 / 9.0 * k1[1] + 1.0 / 3.0 * k2[1] + 4.0 / 9.0 * k3[1])
+                        t3 = t + h * (2.0 / 9.0 * k1[2] + 1.0 / 3.0 * k2[2] + 4.0 / 9.0 * k3[2])
                         if p3 < p_floor:
                             raise _BelowFloor
-                        k4 = rhs(seg, x3, p3)
+                        k4 = rhs(seg, x3, p3, t3)
                     except _BelowFloor:
                         if h <= min_step:
                             return finish(False, f"pressure fell below {p_floor} psia near md {x:.1f} ft")
@@ -249,7 +312,8 @@ def march(
                         continue
                     x2 = x + h * (7.0 / 24.0 * k1[0] + 0.25 * k2[0] + 1.0 / 3.0 * k3[0] + 0.125 * k4[0])
                     p2 = p + h * (7.0 / 24.0 * k1[1] + 0.25 * k2[1] + 1.0 / 3.0 * k3[1] + 0.125 * k4[1])
-                    err = max(abs(p3 - p2) / p_tol, abs(x3 - x2) / x_tol)
+                    t2 = t + h * (7.0 / 24.0 * k1[2] + 0.25 * k2[2] + 1.0 / 3.0 * k3[2] + 0.125 * k4[2])
+                    err = max(abs(p3 - p2) / p_tol, abs(x3 - x2) / x_tol, abs(t3 - t2) / t_tol)
                     overshoot = abs(x3 - x) - remaining
                     if overshoot > 1e-7 and h > min_step:
                         n_rej += 1
@@ -262,14 +326,19 @@ def march(
                 # accept
                 if abs(abs(x3 - x) - remaining) <= 1e-7:
                     x3 = x_target
-                x, p = x3, p3
+                x, p, t = x3, p3, t3
+                if not adiabatic:
+                    t = temperature.at(x)
                 k1 = k4
                 n_steps += 1
-                trace.add(x, k1[2], seg.conduit)
+                trace.add(x, k1[3], seg.conduit, zt(seg, x))
                 if err > 0.0:
                     h = h * min(4.0, max(0.2, 0.9 * err ** (-1.0 / 3.0)))
                 else:
                     h = h * 4.0
+            # carry the potential term across the conduit boundary
+            z_term = zt(seg, x)
+            z_x0 = x
     except ChokedInside as e:
         return finish(False, str(e), choked_md=e.md)
     return finish(True, "")

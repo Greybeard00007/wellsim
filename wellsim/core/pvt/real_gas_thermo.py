@@ -37,6 +37,7 @@ mu_JT in degR/psi, sound speed in ft/s. DAK path only (a non-DAK Z method raises
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from wellsim.core.numerics import brent
 from wellsim.core.pvt.base import R_PSIA_FT3, rankine
@@ -54,11 +55,21 @@ __all__ = [
     "mu_jt",
     "sound_speed",
     "isenthalpic_outlet_temperature",
+    "ThermoState",
+    "thermo_from_state",
+    "J_FT_LBF_PER_BTU",
 ]
 
-T_REF = 60.0  # degF; ideal-gas enthalpy zero
+J_FT_LBF_PER_BTU = 778.169  # mechanical equivalent of heat (MEMORY standard value)
+
+from wellsim.core.pvt.heat_capacity import T_REF_DEGF as T_REF  # degF; ideal-gas enthalpy zero
 BTU_PER_PSIA_FT3 = 144.0 / 778.169  # 0.185049 (778.169 ft lbf per Btu, MEMORY standard value)
-R = R_BTU_LBMOL_R
+# Gas constant in energy units, derived from the same R_PSIA_FT3 and J that the pressure
+# derivatives use (1.985866 Btu/(lbmol degR)); the SI-derived R_BTU_LBMOL_R (1.985875) differs
+# by 5e-6 relative, and mixing the two breaks the isentropic identity det = 1 - v^2/c_s^2 at
+# the 1e-8 level (M2.5-3b). heat_capacity.k0 keeps the SI value so the pre-3b path is unchanged.
+R = R_PSIA_FT3 * BTU_PER_PSIA_FT3
+assert abs(R / R_BTU_LBMOL_R - 1.0) < 1e-5
 
 
 def dak_departure_integral(rho_r: float, tpr: float) -> tuple[float, float]:
@@ -85,6 +96,51 @@ def _dak_state(pvt, p: float, t: float):
     if st.dz_drho_r is None or st.dz_dtpr is None:
         raise NotImplementedError("real-gas departures need the DAK Z method (analytic partials)")
     return st
+
+
+@dataclass(frozen=True, slots=True)
+class ThermoState:
+    """Real-gas thermodynamic properties at one state, from one Z solve (M2.5-3b).
+
+    Per lbmol unless noted: h_dep and h (Btu/lbmol, h from the ideal gas at T_REF), cp and
+    cv (Btu/(lbmol degR)), mu_jt (degR/psi), c_s (ft/s), rho_t = (drho/dT)_p (lbm/ft3 per
+    degR), rho_p = (drho/dp)_T (lbm/ft3 per psi)."""
+
+    h_dep: float
+    h: float
+    cp: float
+    cv: float
+    mu_jt: float
+    c_s: float
+    rho_p: float
+    rho_t: float
+
+
+def thermo_from_state(pvt, st, t_ref: float = T_REF) -> "ThermoState":
+    """All departure-based properties from an existing PVT state (no extra Z solve)."""
+    from wellsim.core.exit import G_C
+
+    if st.dz_drho_r is None or st.dz_dtpr is None:
+        raise NotImplementedError("real-gas departures need the DAK Z method (analytic partials)")
+    t_r = rankine(st.t)
+    i, di = dak_departure_integral(st.rho_r, st.tpr)
+    h_dep = R * t_r * (st.z - 1.0 - st.tpr * i)
+    cp0 = pvt.cp0_molar(st.t)
+    cv = cp0 - R - R * (2.0 * st.tpr * i + st.tpr * st.tpr * di)
+    zr = st.z + st.rho_r * st.dz_drho_r
+    zt = st.z + st.tpr * st.dz_dtpr
+    cp = cv + R * zt * zt / zr
+    rho_m = st.p / (st.z * R_PSIA_FT3 * t_r)
+    mu = ((st.tpr * st.dz_dtpr - st.rho_r * st.dz_drho_r) / zr) / rho_m * BTU_PER_PSIA_FT3 / cp
+    c_s = math.sqrt((cp / cv) * G_C * 144.0 * st.dp_drho_t)
+    rho_p = 1.0 / st.dp_drho_t
+    # (drho/dT)_p = -(dp/dT)_rho / (dp/drho)_T with (dp/dT)_rho = (p/T)(Z + Tr Z_T)/Z
+    rho_t = -(st.p / t_r) * (zt / st.z) / st.dp_drho_t
+    if t_ref == T_REF and hasattr(pvt, "h0_from_ref"):
+        h = pvt.h0_from_ref(st.t) + h_dep  # cached reference: one Horner evaluation
+    else:
+        h = pvt.delta_h0(t_ref, st.t) + h_dep
+    return ThermoState(h_dep, h, cp, cv, mu, c_s, rho_p, rho_t)
 
 
 def h_departure(pvt, p: float, t: float) -> float:

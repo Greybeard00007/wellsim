@@ -56,7 +56,9 @@ def test_example_profile_is_consistent(example_result):
         assert np.all(np.diff(p.mach[idx]) <= 1e-9), name
     i_switch = p.conduit.index(p.conduit[-1])
     assert p.mach[i_switch] > p.mach[i_switch - 1]
-    assert p.t[0] == case.reservoir.temperature - 10.0
+    # adiabatic default (M2.5-3b): the exit temperature is an outcome, well below reservoir
+    assert p.t[0] == r.exit.t and p.t[0] < case.reservoir.temperature - 10.0
+    assert p.t[-1] > p.t[0] and abs(p.t[-1] - r.temperature["sandface_t_march"]) < 1e-9
     assert p.conduit[0].startswith("casing") and p.conduit[-1].startswith("open_hole")
 
 
@@ -157,7 +159,7 @@ def test_partial_penetration_note_and_kv_kh_warning(gas_case_dict):
     assert r.ipr["kv_kh_defaulted"] is True
     kv = [w for w in r.warnings if w.startswith("kv_kh not given")]
     assert len(kv) == 1
-    assert not any("overstated" in w for w in r.warnings)
+    assert not any("rate is overstated" in w for w in r.warnings)  # the retired M2 warning
     assert not any("h_pD" in w and "below 0.05" in w for w in r.warnings)
     assert r.as_dict()["notes"] == r.notes
 
@@ -209,7 +211,9 @@ def test_open_interval_must_fit_in_net_pay(gas_case_dict):
 
 
 def test_default_exit_temperature_warning(gas_case_dict):
-    r = solve(case_from_dict(gas_case_dict))  # no temperature block: defaulted
+    # 'profile' mode (M2.5-3b): the adiabatic default has no exit temperature to default
+    gas_case_dict["temperature"] = {"model": "profile"}
+    r = solve(case_from_dict(gas_case_dict))  # no exit_temperature: defaulted
     hits = [w for w in r.warnings if w.startswith("exit temperature defaulted")]
     assert len(hits) == 1
     assert "190.0 degF" in hits[0] and "2 to 6%" in hits[0]
@@ -221,7 +225,7 @@ def test_default_exit_temperature_warning(gas_case_dict):
 
 
 def test_exit_temperature_above_reservoir_warns(gas_case_dict):
-    gas_case_dict["temperature"] = {"exit_temperature": 210.0}  # reservoir is 200
+    gas_case_dict["temperature"] = {"model": "profile", "exit_temperature": 210.0}  # reservoir is 200
     r = solve(case_from_dict(gas_case_dict))
     assert any("exceeds reservoir temperature 200.0 degF" in w for w in r.warnings)
 
