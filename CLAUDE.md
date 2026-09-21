@@ -90,15 +90,19 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-M2 (dry-gas blowout rate end to end) is complete and pushed at `614d1e7`; 372 tests pass
-in about 11 s. Gate G1 for the gas VLP is met against a published Cullender-Smith example
-(0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma constants
-are VERIFIED, Firoozabadi-Katz is still a placeholder. Known model limits are all
-surfaced as result warnings.
+M2 (dry-gas blowout rate end to end) is complete, and M2.5-1 (partial-penetration skin)
+landed at `35eeca9`; 389 tests pass in about 20 s. Gate G1 for the gas VLP is met against
+a published Cullender-Smith example (0.03%) and a nine-well field table; the 1422,
+2.222e-15, Jones and Geertsma constants and the Papatzacos and Brons-Marting forms are
+VERIFIED, Firoozabadi-Katz is still a placeholder. Known model limits are all surfaced
+as result warnings; informational items (the partial-penetration skin actually used) go
+on `Result.notes`. Partial penetration: `exposed_interval` (h_p), `exposed_top_offset`
+(h_1), `kv_kh` (0.1 with a warning when omitted); mechanical skin scales by h/h_p; the
+non-Darcy D carries h_p^2 with gas viscosity at p_wf and reservoir temperature.
 
 Next, in the agreed order (details in `docs/TODO-M3.md`):
 
-1. Partial-penetration skin in the gas IPR; retire the "rate overstated" warning.
+1. Done (M2.5-1): partial-penetration skin in the gas IPR; "rate overstated" warning retired.
 2. cp(T) ideal-gas heat capacity function for natural gas, replacing the constant
    cp/cv 1.28 in the sonic velocity.
 3. Adiabatic total-enthalpy balance along the march as the first temperature model
