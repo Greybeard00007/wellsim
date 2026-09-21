@@ -92,14 +92,17 @@ class ExitState:
     c: float  # sonic velocity, ft/s
     mach: float
     choked: bool
-    area: float  # ft2
+    area: float  # ft2, effective (cd x geometric)
     not_evaluable: str | None = None  # set when no exit state exists (e.g. exit pressure would exceed reservoir pressure)
+    cd: float = 1.0  # discharge coefficient applied to the geometric exit area
+    area_geometric: float | None = None  # ft2, the exit_id (or top conduit) area before cd
 
     def as_dict(self) -> dict:
         return {
             "p": self.p, "t": self.t, "p_ambient": self.p_ambient, "rho": self.rho, "v": self.v,
             "sonic_velocity": self.c, "mach": self.mach, "choked": self.choked, "area_ft2": self.area,
-            "not_evaluable": self.not_evaluable,
+            "not_evaluable": self.not_evaluable, "cd": self.cd,
+            "area_geometric_ft2": self.area if self.area_geometric is None else self.area_geometric,
         }
 
 

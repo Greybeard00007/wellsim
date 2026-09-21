@@ -98,7 +98,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 M2 (dry-gas blowout rate end to end) is complete; M2.5-1 (partial-penetration skin,
 `35eeca9`) and M2.5-2 (ideal-gas cp(T) heat capacity ratio, `afbbb35` plus closeout) have
-landed, with M2.5-3a and 3b on top; 554 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
+landed, with M2.5-3a and 3b on top; 558 tests pass in 8 to 45 s depending on machine load. Gate G1 for the gas VLP is met against a published Cullender-Smith
 example (0.03%) and a nine-well field table; the 1422, 2.222e-15, Jones and Geertsma
 constants and the Papatzacos and Brons-Marting forms are VERIFIED, Firoozabadi-Katz is
 still a placeholder. Known model limits are all surfaced as result warnings;
@@ -164,7 +164,8 @@ Next, in the agreed order (details in `docs/TODO-M3.md`):
    enthalpy, kinetic and potential terms). Hasan-Kabir heat transfer is still open.
 4. Done (M2.5-4): sudden area changes in the adiabatic march (Borda-Carnot expansion,
    Crane loss plus isentropic contraction, `core/vlp/area_change.py`); the `exit_id`
-   restriction itself still has no contraction loss.
+   restriction is entered the same way, with `exit.cd` (default 1.0, warning when a
+   restricted exit leaves it unset) scaling the exit area; cd < 1 skips the Crane loss.
 5. Decide the default non-Darcy beta correlation (spec open question 2).
 6. Then M3 proper: multiphase correlations, gates G1 and G2.
 
