@@ -97,7 +97,7 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "M2.5-5: default beta decided" on top of `6ce0b88`. 559 tests: 558 run by default in
+HEAD: "M2.5-5: default beta decided" on top of `6ce0b88`. 561 tests: 560 run by default in
 25 to 140 s depending on machine load, plus one wall-time test behind `-m perf`.
 Gate G1 (gas VLP) holds against a published Cullender-Smith example (0.03%) and a
 nine-well field table; the nine wells are pinned bit-for-bit on the profile path.
