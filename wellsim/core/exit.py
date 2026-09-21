@@ -35,6 +35,7 @@ __all__ = [
     "gas_mass_rate",
     "drho_dp_isothermal",
     "sonic_velocity",
+    "sonic_pressure",
     "ExitState",
     "exit_state",
 ]
@@ -91,6 +92,23 @@ def _mach(pvt, p, t, w, area, k):
     return v / c, rho, v, c
 
 
+def sonic_pressure(pvt: "PVTModel", w: float, t: float, area: float, p_lo: float, k: float = K_RATIO_DEFAULT) -> float:
+    """Pressure at which mass rate ``w`` (lbm/s) through ``area`` (ft2) at ``t`` is exactly
+    Mach 1. ``p_lo`` must be a pressure at which Mach >= 1 (the bracket grows upward from it).
+    Used for a choked exit and for a choked internal restriction."""
+    ma0 = _mach(pvt, p_lo, t, w, area, k)[0]
+    if ma0 < 1.0:
+        raise ValueError(f"sonic_pressure: Mach {ma0:.4f} < 1 at p_lo {p_lo:.2f} psia; nothing to solve")
+    if ma0 == 1.0:
+        return p_lo
+
+    def g(p: float) -> float:
+        return _mach(pvt, p, t, w, area, k)[0] - 1.0
+
+    a, fa, b, fb = bracket_upward(g, p_lo, ma0 - 1.0)
+    return brent(g, a, b, fa=fa, fb=fb, xtol=1e-6, rtol=1e-10)
+
+
 def exit_state(
     pvt: "PVTModel",
     q_mscfd: float,
@@ -113,11 +131,6 @@ def exit_state(
     ma, rho, v, c = _mach(pvt, p_ambient, t_exit, w, area, k)
     if ma <= 1.0:
         return ExitState(p_ambient, t_exit, p_ambient, rho, v, c, ma, False, area)
-
-    def g(p: float) -> float:
-        return _mach(pvt, p, t_exit, w, area, k)[0] - 1.0
-
-    a, fa, b, fb = bracket_upward(g, p_ambient, ma - 1.0)
-    p_star = brent(g, a, b, fa=fa, fb=fb, xtol=1e-6, rtol=1e-10)
+    p_star = sonic_pressure(pvt, w, t_exit, area, p_ambient, k)
     ma, rho, v, c = _mach(pvt, p_star, t_exit, w, area, k)
     return ExitState(p_star, t_exit, p_ambient, rho, v, c, ma, True, area)

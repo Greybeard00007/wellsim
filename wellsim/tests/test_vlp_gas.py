@@ -268,10 +268,14 @@ def test_march_lands_on_conduit_boundaries():
     r = march(pvt, segs, temp, gas_mass_rate(20000.0, 0.65), 1000.0, 0.0, 9000.0)
     assert r.ok
     assert any(abs(m - 4000.0) < 1e-6 for m in r.md)
-    i = int(np.argmin(np.abs(r.md - 4000.0)))
-    assert r.conduit[i] == "tubing" and r.conduit[i + 1] == "casing"
-    assert np.all(np.diff(r.md) > 0)
-    assert np.all(np.diff(r.p) > 0)
+    # one row on each side of the boundary, same md and pressure, different conduit
+    rows = [i for i, m in enumerate(r.md) if abs(m - 4000.0) < 1e-6]
+    assert len(rows) == 2
+    assert r.conduit[rows[0]] == "tubing" and r.conduit[rows[1]] == "casing"
+    assert r.p[rows[0]] == r.p[rows[1]]
+    dmd, dp = np.diff(r.md), np.diff(r.p)
+    assert np.all(dmd >= 0)
+    assert np.all(dp[dmd > 0] > 0)
 
 
 def test_acceleration_term_negligible_at_low_mach_and_large_near_sonic(cs_case):

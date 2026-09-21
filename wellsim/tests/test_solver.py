@@ -44,8 +44,11 @@ def test_example_profile_is_consistent(example_result):
     assert p.md[0] == 0.0 and abs(p.md[-1] - case.reservoir.depth_md) < 1e-6
     assert abs(p.p[0] - r.exit.p) < 1e-9
     assert abs(p.p[-1] - r.pwf) < 1e-9
-    assert np.all(np.diff(p.md) > 0.0)
-    assert np.all(np.diff(p.p) > 0.0)
+    dmd, dp = np.diff(p.md), np.diff(p.p)
+    assert np.all(dmd >= 0.0)  # one row each side of the casing shoe shares its md
+    assert np.all(dp[dmd > 0.0] > 0.0)
+    assert np.all(dp[dmd == 0.0] == 0.0)  # no pressure jump at the (unchoked) narrowing
+    assert r.choke_md == []
     # Mach falls with depth within each conduit; it steps up where the hole narrows from
     # the 8.681 in casing to the 8.5 in open hole
     for name in set(p.conduit):

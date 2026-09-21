@@ -47,6 +47,7 @@ class Result:
     flowing: bool
     exit: ExitState | None
     profile: MarchResult | None
+    choke_md: list[float]  # depths of choked internal restrictions (empty if none); exit choke is in `exit`
     nodal: NodalResult
     ipr: dict[str, Any]
     warnings: list[str] = field(default_factory=list)
@@ -69,6 +70,7 @@ class Result:
             "flowing": self.flowing,
             "exit": self.exit.as_dict() if self.exit else None,
             "profile": self.profile.as_dict() if self.profile else None,
+            "choke_md": list(self.choke_md),
             "nodal": self.nodal.as_dict(),
             "ipr": self.ipr,
             "warnings": list(self.warnings),
@@ -156,6 +158,14 @@ def solve(case: Case) -> Result:
                     f"exit is choked: exit pressure {exit_st.p:.1f} psia above ambient {p_amb:.1f} psia "
                     f"(sonic velocity uses cp/cv = {k_ratio})"
                 )
+            for c in profile.chokes:
+                warnings.append(
+                    f"flow is choked at the restriction at md {c.md:.1f} ft entering {c.conduit}: "
+                    f"pressure below it reset from {c.p_before:.1f} to the sonic value {c.p_after:.1f} psia "
+                    f"(Mach {c.mach_before:.2f} at the continuity pressure). The restriction, not the exit, "
+                    "controls the rate; pressures above it are a continuity estimate only"
+                    + (" and the exit is choked as well" if exit_st.choked else "")
+                )
         else:
             # report the exit state at a token rate so the result still describes the well
             exit_st = exit_state(pvt, 0.0, p_amb, t_exit, a_exit, k_ratio)
@@ -185,6 +195,7 @@ def solve(case: Case) -> Result:
         flowing=nodal.operating is not None,
         exit=exit_st,
         profile=profile,
+        choke_md=[c.md for c in profile.chokes] if profile else [],
         nodal=nodal,
         ipr=ipr.describe(),
         warnings=warnings,
