@@ -67,6 +67,20 @@ def test_rate_tolerance_respected():
     assert abs(r.operating.q - exact) / exact < 1e-3
 
 
+def test_pressure_tolerance_tightens_beyond_rate_tolerance():
+    # steep, non-polynomial curves (Brent's interpolation is exact on linear and quadratic
+    # ones): with a coarse rate tolerance alone the residual can be many psi; pressure_tol
+    # keeps the bracket shrinking until the residual is within it
+    ipr = lambda q: 5000.0 - 40.0 * q
+    vlp = lambda q: 500.0 + 40.0 * q + 3000.0 / q
+    exact = (4500.0 + math.sqrt(4500.0**2 - 4.0 * 80.0 * 3000.0)) / 160.0  # 80 q^2 - 4500 q + 3000 = 0
+    loose = find_operating_point(ipr, vlp, 1.0, 100.0, n_scan=6, rate_tol=5e-2, pressure_tol=1e9)
+    tight = find_operating_point(ipr, vlp, 1.0, 100.0, n_scan=6, rate_tol=5e-2, pressure_tol=0.5)
+    assert abs(loose.operating.q - exact) / exact < 5e-2  # rate criterion alone
+    assert abs(ipr(tight.operating.q) - vlp(tight.operating.q)) <= 0.5
+    assert abs(tight.operating.q - exact) / exact < 1e-4
+
+
 def test_bad_bounds():
     with pytest.raises(ValueError):
         find_operating_point(lambda q: 1.0, lambda q: 0.0, 10.0, 1.0)

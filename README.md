@@ -40,3 +40,8 @@ from wellsim.core.solver import solve
 r = solve(load_case("wellsim/cases/examples/dry_gas_vertical.yaml"))
 print(r.gas_rate, r.pwf, r.exit.p, r.exit.choked, r.warnings)
 ```
+
+Case-input note: `fluid.gas_sg` is the **well-stream** gas gravity (all produced gas plus the gas
+equivalent of any liquid), not the separator gas gravity. The nine-well Cullender-Smith comparison in
+`docs/PROVENANCE.md` shows a 5% gravity difference moving bottomhole pressure by about 1.3%.
+Deferred physics carried into M3 is listed in `docs/TODO-M3.md`.
