@@ -235,11 +235,14 @@ with the multiphase gradient (M3-2 onward).
 
 ## What a hand check needs (M3-1 additions)
 
-- Hasan and Kabir (1988), "A Study of Multiphase Flow Behavior in Vertical Wells", SPEPE
-  May 1988, 263: the slug-churn criterion (is it v_sg > 1.08 v_sl, or Taitel's entrance
-  length form?), the churn C0 = 1.15, and whether the bubbly rise velocity carries sin theta
-  in the deviated-well paper (SPEPE Nov 1988, 474); the module follows the owner's forms
-  (no sin theta on the bubbly v_d).
+- **First: `CHURN_VSG_OVER_VSL` = 1.08** (Hasan and Kabir 1988, "A Study of Multiphase Flow
+  Behavior in Vertical Wells", SPEPE May 1988, 263). The slug-churn line v_sg > 1.08 v_sl is
+  recalled, not read, and it produces an implausibly narrow slug regime: at v_sl = 1 ft/s
+  slug spans only 0.72 to 1.08 ft/s and at v_sl = 0.2 ft/s the flow goes bubbly to churn
+  directly. Establish the paper's criterion (1.08 v_sl, or Taitel's entrance-length form).
+- Hasan and Kabir (1988), same paper: the churn C0 = 1.15; and whether the bubbly rise
+  velocity carries sin theta in the deviated-well paper (SPEPE Nov 1988, 474); the module
+  applies sin theta to the bubbly v_d since M3-1b (NEEDS HAND CHECK).
 - Hasan and Kabir (1992), "Two-phase flow in vertical and inclined annuli", Int. J.
   Multiphase Flow 18(2): the (0.30 + 0.22 d_i/d_o) coefficient pair and the C0 for annuli
   (the arXiv restatement suggests an annulus C0 that depends on d_i/d_o; the module keeps
@@ -265,3 +268,13 @@ with the multiphase gradient (M3-2 onward).
 | Monotonicity sweep (owner's criterion): alpha_g non-decreasing in v_sg over 0.01 to 200 ft/s at v_sl = 0.2, 1.0, 5.0, air-water 6 in vertical | | COMPUTED. Holds at v_sl = 5.0. **Fails at v_sl = 0.2 and 1.0 with the 0.05 v_tr width**: alpha_g dips across the bubbly-to-slug switch (0.2219 to 0.2031 at v_sl = 0.2; 0.2285 to 0.2257 at v_sl = 1.0) because the slug drift v_TB (1.40 ft/s at 6 in) exceeds the bubbly drift (0.82 ft/s), so the pure closures step down by 27% and 17% there and a 5% logistic cannot absorb it. Reported 21 Sep 2026; width not changed. The derivative bound (d alpha/d ln v_sg < 1, measured 0.78) and alpha_g <= 1 hold at all three. Width scan (smallest width, in 0.01 to 0.05 steps, with no dip at v_sl = 0.2, 1.0, 5.0): 0.05 at d_o = 2.992 in, 0.12 at 6 in, 0.18 at 12 in; the dip grows with diameter because v_TB grows as sqrt(d_o) while the Harmathy drift does not. |
 | Beggs-Brill cross-check on liquid holdup H_L: bubbly (0.2, 2.0) -2.6%, slug (1.0, 1.0) -8.7%, both inside the 20% band; annular (100, 1.0) Beggs-Brill H_L 0.0489 pinned against drift-flux 0.0099 (no band: Beggs-Brill overpredicts liquid holdup at high gas velocity, the known failure the cross-check exists to show) | | COMPUTED from the MEMORY forms. The M3-1b gas-fraction band was the wrong metric and is deleted. |
 | Single-phase gas guard: v_sl = 0 returns alpha_g = 1, regime "gas", C0 = 1, v_d = 0 | owner rule | Modelling decision; the march hands off to the gas solver there (TODO-M3). The M3-1b "alpha_g -> 1 as v_sl -> 0" test was wrong for a constant-C0 drift-flux and is deleted. |
+
+## M3-1d: slug drift ramps from bubble to Taylor velocity
+
+| Item | Source | Tag |
+|---|---|---|
+| Slug and churn drift v_d = v_H + (v_TB - v_H) min(1, max(0, (alpha_g - 0.25)/0.27)): v_H at the bubbly-slug switch (alpha_g = 0.25), v_TB at the dispersed cap (0.52), linear between; the logistic at the bubbly-slug switch is removed (continuous by construction, hard step in the name only); the 0.05 logistics at slug-churn and churn-annular stay | owner's choice | COMPUTED (our choice). Fixes the M3-1c dip: the dip was the slug closure stepping v_d at the switch, not the blend width. |
+| Implicit alpha_g solved by fixed-point iteration from the bubbly value, tolerance 1e-8 on the step, cap 50, HoldupConvergenceError if not converged; damping omega = 1/(1 + \|dg/dalpha\|) with the analytic ramp slope, because the undamped map g = v_sg/(C0 v_m + v_d(alpha)) is not a contraction where v_TB/v_H is large (17.5 in, v_sl = 0.2 ft/s: \|dg/dalpha\| > 1) | | COMPUTED. The residual alpha - g(alpha) is increasing in alpha, so its sign brackets the root and a damped step that leaves the bracket is replaced by the bracket midpoint (the ramp kinks at 0.25 and 0.52 let the slope-based damping alone cycle between the two flat parts). Iteration count carried on the result; maximum on the 24-sweep test grid: 7 including the polish step (6 in, 30 degrees, v_sl = 0.2 ft/s, churn). The bubbly regime also evaluates v_d as the ramp (equal to v_H wherever alpha_g <= 0.25) so that v_d is one continuous function of alpha_g from bubbly through churn, including where churn follows bubbly directly at low v_sl and the C0 logistic centred on that switch lifts alpha_g slightly above 0.25. |
+| Continuity at alpha_g = 0.25: C0, v_d and alpha_g agree across the switch to 1e-9 on pipe and annulus (d_i = d_o/2) at 3, 6, 12 and 17.5 in | | COMPUTED (test_c0_and_v_d_continuous_at_the_bubbly_slug_switch). |
+| Monotone alpha_g in v_sg over 0.01 to 200 ft/s at v_sl = 0.2, 1.0, 5.0, on 3, 6, 12, 17.5 in, vertical and 30 degrees; d alpha/d ln v_sg < 1; alpha_g <= 1 | owner's criterion | COMPUTED, holds on all 24 sweeps with the blend width 0.05 (one constant, not diameter-aware). |
+| Slug hand point (2.2, 3.0 ft/s, 6 in, vertical): quadratic k a^2 + (1.2 v_m + v_H - 0.25 k) a - v_sg = 0, k = (v_TB - v_H)/0.27 = 2.16496 -> alpha_g 0.306385, v_d 0.940495 ft/s | | COMPUTED by hand (closed form of the ramp). |
