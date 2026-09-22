@@ -111,3 +111,11 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   single-phase-gas hand-off; (c) Beggs-Brill sits 25 to 42% above drift-flux on gas
   fraction at the bubbly and slug points; (d) the bubbly drift now carries sin theta
   (hand check pending).
+- M3-1c (21 Sep 2026): logistic blend of C0 and v_d across every regime switch (width
+  0.05 v_tr, COMPUTED); Beggs-Brill checked on H_L (20% band at bubbly and slug, annular
+  pinned); v_sl = 0 guard returns regime "gas". Open: with the 0.05 width alpha_g still
+  dips across the bubbly-to-slug switch at low v_sl; the smallest monotone width is
+  0.05 at 2.992 in, 0.12 at 6 in, 0.18 at 12 in (owner to set the width, make it
+  diameter-aware, or accept the dip). Not committed until decided.
+- M3-2: march hands off to the single-phase gas solver when case.liquid is absent or
+  v_sl = 0.
