@@ -73,3 +73,37 @@ Case-input note: `fluid.gas_sg` is the **well-stream** gas gravity (all produced
 equivalent of any liquid), not the separator gas gravity. The nine-well Cullender-Smith comparison in
 `docs/PROVENANCE.md` shows a 5% gravity difference moving bottomhole pressure by about 1.3%.
 Deferred physics carried into M3 is listed in `docs/TODO-M3.md`.
+
+
+mc-1: forward Monte Carlo on blowout rate, static-hold mud weight and kill rate
+(`wellsim/core/montecarlo.py`, the optional `mc` case block). Reservoir pressure, net pay,
+the open interval and the exit condition (discharge coefficient or restriction diameter)
+are sampled as triangulars and kh log-uniform, on a Latin hypercube from a required seed;
+permeability is derived, k = kh / net_pay, so beta and the non-Darcy D follow from k as in
+the forward solve. Those inputs are the ones a job can defend: offset wells, logs, the
+casing tally and the wellhead. A blowout rate read off a flare or a plume is not one of
+them and is never an input; when there is a rate estimate it enters as `mc.rate_band`, a
+filter on forward samples that says which combinations of the defensible inputs are
+consistent with what was seen. The rate pass is one `solve` per sample (processes, never
+threads: the range-warning collector swaps a module global and the process-wide warnings
+filter); a sample that raises or does not flow is recorded with its reason and never
+dropped, and the percentiles come from the survivors only. The static-hold mud weight
+(p_r - p_exit)/(0.052 TVD) needs no solve. The kill pass stratifies the survivors into
+equal-probability bins of gas rate, takes one from each and runs the dynamic-kill search
+at the planned kill density, warm-starting each search from the previous kill rate in its
+chain; a chain, not a worker, is the unit of warm-starting, so the answer does not depend
+on the worker count. The report (`out/mc_summary.md`) gives the 10th, 50th and 90th
+percentiles of gas rate, static-hold mud weight and kill rate, each labeled in words
+rather than as a P-number, the fraction of kill samples where the static hold fails, a
+Spearman rank correlation of every sampled input against rate and against kill rate, the
+percentiles at n/2 against n, and the failures by reason. Example:
+`mc_wgr.json` (2,000 samples, 100 kill searches, about 8 minutes on 8 cores).
+
+```python
+from wellsim.cases.loader import load_case
+from wellsim.core import montecarlo as mc
+
+if __name__ == "__main__":  # the pool spawns on Windows
+    r = mc.run(load_case("wellsim/cases/examples/mc_wgr.json"))
+    print(mc.write_summary(r))
+```

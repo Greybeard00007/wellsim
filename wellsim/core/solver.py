@@ -32,7 +32,7 @@ from wellsim.core.vlp.area_change import AreaChangeNotEvaluable, contraction_wit
 from wellsim.core.vlp.correlations import single_phase_gas
 from wellsim.core.vlp.march import MarchResult, march
 
-__all__ = ["Result", "solve"]
+__all__ = ["Result", "solve", "build_ipr"]
 
 
 @dataclass
@@ -138,6 +138,33 @@ def _static_warnings(case: Case) -> list[str]:
     return w
 
 
+def build_ipr(case: Case, pvt) -> tuple[GasIPR, str]:
+    """The gas IPR ``solve`` uses, and the sentence saying where beta came from.
+
+    Split out of ``solve`` so anything that needs the same IPR without a full solve
+    (the Monte Carlo kill pass, core/montecarlo.py) builds it the one way, including the
+    'auto' non-Darcy beta rule (M2.5-5): Geertsma when porosity is supplied, else Jones.
+    """
+    res = case.reservoir
+    beta_choice = case.options.correlations.non_darcy_beta
+    if beta_choice == "auto":
+        beta_method = "geertsma" if res.porosity is not None else "jones"
+        beta_reason = (
+            "porosity supplied, so Geertsma (phi^-5.5 k^-0.5)" if res.porosity is not None
+            else "only permeability supplied, so Jones (k^-1.55)"
+        )
+    else:
+        beta_method = beta_choice
+        beta_reason = f"{beta_choice} requested in options.correlations.non_darcy_beta"
+    ipr = GasIPR(
+        pvt=pvt, p_res=res.pressure, t_res=res.temperature, k=res.permeability, h=res.net_pay,
+        r_e=res.drainage_radius, r_w=res.wellbore_radius, skin=res.skin, h_p=res.exposed_interval,
+        h_1=res.exposed_top_offset, kv_kh=res.kv_kh,
+        beta=res.non_darcy_beta, beta_method=beta_method, porosity=res.porosity,
+    )
+    return ipr, beta_reason
+
+
 def solve(case: Case) -> Result:
     t0 = time.perf_counter()
     if case.fluid.type != "dry_gas":
@@ -172,22 +199,7 @@ def solve(case: Case) -> Result:
         h_res = enthalpy(pvt, res.pressure, res.temperature) / m_gas if adiabatic else None  # Btu/lbm
 
         # default non-Darcy beta (M2.5-5): Geertsma when porosity is supplied, else Jones
-        beta_choice = opts.correlations.non_darcy_beta
-        if beta_choice == "auto":
-            beta_method = "geertsma" if res.porosity is not None else "jones"
-            beta_reason = (
-                "porosity supplied, so Geertsma (phi^-5.5 k^-0.5)" if res.porosity is not None
-                else "only permeability supplied, so Jones (k^-1.55)"
-            )
-        else:
-            beta_method = beta_choice
-            beta_reason = f"{beta_choice} requested in options.correlations.non_darcy_beta"
-        ipr = GasIPR(
-            pvt=pvt, p_res=res.pressure, t_res=res.temperature, k=res.permeability, h=res.net_pay,
-            r_e=res.drainage_radius, r_w=res.wellbore_radius, skin=res.skin, h_p=res.exposed_interval,
-            h_1=res.exposed_top_offset, kv_kh=res.kv_kh,
-            beta=res.non_darcy_beta, beta_method=beta_method, porosity=res.porosity,
-        )
+        ipr, beta_reason = build_ipr(case, pvt)
         notes: list[str] = []
         if res.non_darcy_beta is not None:
             notes.append(f"non-Darcy beta: user value {res.non_darcy_beta:.4g} 1/ft (correlations not used)")

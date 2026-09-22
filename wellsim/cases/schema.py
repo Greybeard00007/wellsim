@@ -506,6 +506,167 @@ class Observed(WellsimModel):
         return self
 
 
+# --- Monte Carlo (mc-1) -----------------------------------------------------------
+
+class _Triangular(WellsimModel):
+    """min <= mode <= max. A zero-width triangular (all three equal) is the degenerate
+    case and is allowed: it reproduces the deterministic input exactly."""
+
+    @model_validator(mode="after")
+    def _check(self) -> "_Triangular":
+        if not (self.min <= self.mode <= self.max):
+            raise ValueError(f"triangular needs min <= mode <= max, got {self.min}, {self.mode}, {self.max}")
+        return self
+
+    @property
+    def degenerate(self) -> bool:
+        return self.min == self.max
+
+
+class TriangularPressure(_Triangular):
+    min: Annotated[Pressure, Field(gt=0)]
+    mode: Annotated[Pressure, Field(gt=0)]
+    max: Annotated[Pressure, Field(gt=0)]
+
+
+class TriangularLength(_Triangular):
+    min: Annotated[Length, Field(gt=0)]
+    mode: Annotated[Length, Field(gt=0)]
+    max: Annotated[Length, Field(gt=0)]
+
+
+class TriangularDiameter(_Triangular):
+    min: Annotated[Diameter, Field(gt=0)]
+    mode: Annotated[Diameter, Field(gt=0)]
+    max: Annotated[Diameter, Field(gt=0)]
+
+
+class TriangularCd(_Triangular):
+    min: Annotated[float, Field(ge=0.3, le=1.0)]
+    mode: Annotated[float, Field(ge=0.3, le=1.0)]
+    max: Annotated[float, Field(ge=0.3, le=1.0)]
+
+
+class LogUniform(WellsimModel):
+    """Log-uniform over [low, high]. low == high is the degenerate case."""
+    low: Annotated[float, Field(gt=0)]
+    high: Annotated[float, Field(gt=0)]
+
+    @model_validator(mode="after")
+    def _check(self) -> "LogUniform":
+        if self.low > self.high:
+            raise ValueError(f"log-uniform needs low <= high, got {self.low}, {self.high}")
+        return self
+
+    @property
+    def degenerate(self) -> bool:
+        return self.low == self.high
+
+
+class ExitScenario(WellsimModel):
+    """One discrete exit condition, sampled against the other scenarios by weight.
+    An unset field keeps the case value; cd and exit_id are the only exit fields the
+    Monte Carlo varies."""
+    name: str
+    weight: Annotated[float, Field(gt=0)] = 1.0
+    cd: Optional[Annotated[float, Field(ge=0.3, le=1.0)]] = None
+    exit_id: Optional[Annotated[Diameter, Field(gt=0)]] = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "ExitScenario":
+        if self.cd is None and self.exit_id is None:
+            raise ValueError(f"exit scenario '{self.name}' sets neither cd nor exit_id")
+        return self
+
+
+class RateBand(WellsimModel):
+    """An observed blowout-rate band, Mscf/d. A FILTER on forward samples, never an input
+    to invert: samples whose forward rate falls outside the band are dropped from the
+    reported statistics and counted. A rate read off a flare or a plume is not a
+    defensible input, so it never enters the inputs; it only says which combinations of
+    the defensible inputs are consistent with what was seen."""
+    q_low: Annotated[GasRate, Field(gt=0)]
+    q_high: Annotated[GasRate, Field(gt=0)]
+
+    @model_validator(mode="after")
+    def _check(self) -> "RateBand":
+        if self.q_low >= self.q_high:
+            raise ValueError("rate_band needs q_low < q_high")
+        return self
+
+
+class MonteCarloKill(WellsimModel):
+    """The planned kill fluid, and how many survivors the kill search runs on. Replaces
+    any dynamic_kill block on the case for the Monte Carlo kill pass."""
+    rho_k: Annotated[MudWeight, Field(
+        ge=MIN_KILL_FLUID_PPG, le=MAX_KILL_FLUID_PPG, description="Planned kill-fluid density, ppg"
+    )]
+    mu_k: Annotated[Viscosity, Field(gt=0, description="Kill-fluid viscosity, cp (Newtonian)")] = 1.0
+    cp_k: Annotated[float, Field(gt=0)] = 1.0
+    z_inj: Optional[Annotated[Length, Field(gt=0)]] = Field(
+        default=None, description="Injection depth, ft TVD; None means the sandface"
+    )
+    n_kill: Annotated[int, Field(ge=1)] = Field(
+        default=100, description="Survivors the kill search runs on, stratified into equal-probability bins by q_g"
+    )
+    chains: Annotated[int, Field(ge=1)] = Field(
+        default=8,
+        description="Warm-start chains the kill samples are split into. Each chain is a q_g-ordered sequence "
+        "whose searches warm-start from the previous q_k_min; chains run in parallel. Fixed here rather than "
+        "taken from `workers` so the result does not depend on the worker count. Changing it changes the "
+        "warm-start path, so results move within the 1% search tolerance",
+    )
+
+
+class MonteCarlo(WellsimModel):
+    """mc-1: forward Monte Carlo on blowout rate, static-hold mud weight and kill rate.
+
+    Sampled inputs: p_r, net pay, open interval h_p and the exit condition (cd or the
+    restriction diameter) as triangulars, kh log-uniform. h_p may be the string 'net_pay',
+    which ties the open interval to the sampled net pay (full penetration). Permeability
+    is derived, k = kh / net_pay, exactly as core/inverse.with_kh does, so beta and the
+    non-Darcy D follow from k as in the forward solve. h_1 (exposed_top_offset) is not
+    sampled; it is held at the case value and enters the h_1 + h_p <= net_pay check.
+    """
+    seed: int = Field(description="Required: the sampler is deterministic given the seed")
+    n_samples: Annotated[int, Field(ge=2)] = 2000
+    workers: Annotated[int, Field(ge=1)] = 1
+    p_res: Optional[TriangularPressure] = None
+    net_pay: Optional[TriangularLength] = None
+    exposed_interval: Optional[Union[TriangularLength, Literal["net_pay"]]] = Field(
+        default=None,
+        description="h_p: a triangular in ft, or 'net_pay' to tie it to the sampled net pay (full penetration). "
+        "None keeps the case value",
+    )
+    cd: Optional[TriangularCd] = None
+    exit_id: Optional[TriangularDiameter] = None
+    kh: Optional[LogUniform] = Field(default=None, description="md-ft, log-uniform over [low, high]")
+    exit_scenarios: Optional[list[ExitScenario]] = Field(
+        default=None,
+        description="Discrete exit conditions with weights, instead of the continuous cd / exit_id triangulars",
+    )
+    rate_band: Optional[RateBand] = None
+    kill: Optional[MonteCarloKill] = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "MonteCarlo":
+        if self.exit_scenarios is not None:
+            if not self.exit_scenarios:
+                raise ValueError("exit_scenarios is empty; use null for no scenarios")
+            if self.cd is not None or self.exit_id is not None:
+                raise ValueError(
+                    "exit_scenarios replaces the continuous exit range; give scenarios or cd / exit_id, not both"
+                )
+            names = [s.name for s in self.exit_scenarios]
+            if len(set(names)) != len(names):
+                raise ValueError("exit scenario names must be unique")
+        if (self.p_res is None and self.net_pay is None and self.exposed_interval is None
+                and self.cd is None and self.exit_id is None and self.kh is None
+                and self.exit_scenarios is None):
+            raise ValueError("the mc block samples nothing; give at least one distribution")
+        return self
+
+
 # --- options --------------------------------------------------------------------
 
 VlpCorrelation = Literal[
@@ -591,6 +752,11 @@ class Case(WellsimModel):
         description="Inverse mode: an observed rate (kh from the forward nodal solve) or a shut-in wellhead "
         "pressure (p_r from a static gas column). The forward solve ignores it; core/inverse.py returns a "
         "case copy with the inverted value set",
+    )
+    mc: Optional[MonteCarlo] = Field(
+        default=None,
+        description="mc-1: forward Monte Carlo on blowout rate, static-hold mud weight and kill rate. The "
+        "forward solve ignores it; core/montecarlo.py runs it",
     )
     options: Options = Field(default_factory=Options)
 

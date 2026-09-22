@@ -1,0 +1,57 @@
+{
+  "name": "mc_wgr",
+  "description": "mc-1 example: the gas_water_wgr well with p_r, net pay, exit cd and kh sampled; kill at 12 ppg.",
+  "notes": "Ranges are illustrative and meant to be revised. p_r 4,500/5,000/5,500 psia brackets the deterministic 5,000; net pay 40/60/80 ft brackets 50; h_p follows net pay (full penetration); cd 0.7/0.9/1.0 spans a sharp-ish to a clean exit; kh 500 to 20,000 md-ft spans a factor 40 around the deterministic 5,000 md-ft. No rate band: nothing was observed.",
+  "reservoir": {
+    "pressure": 5000,
+    "temperature": 180,
+    "depth_md": 10000,
+    "net_pay": 50,
+    "permeability": 100,
+    "wellbore_radius": 0.354,
+    "drainage_radius": 1500,
+    "skin": 0.0
+  },
+  "fluid": {
+    "type": "dry_gas",
+    "gas_sg": 0.65
+  },
+  "liquid": {
+    "rho_l": 8.33,
+    "mu_l": 1.0,
+    "cp_l": 1.0,
+    "sigma": 60.0,
+    "c_l": 4900.0
+  },
+  "liquid_inflow": {
+    "mode": "wgr",
+    "water_gas_ratio": 20.0
+  },
+  "well": {
+    "total_depth_md": 10000,
+    "hole": [
+      {"top_md": 0, "bottom_md": 10000, "id": 6.0, "kind": "casing"}
+    ]
+  },
+  "flow_path": "no_string",
+  "exit": {
+    "ambient_pressure": 14.7
+  },
+  "mc": {
+    "seed": 20260922,
+    "n_samples": 2000,
+    "workers": 8,
+    "p_res": {"min": 4500, "mode": 5000, "max": 5500},
+    "net_pay": {"min": 40, "mode": 60, "max": 80},
+    "exposed_interval": "net_pay",
+    "cd": {"min": 0.7, "mode": 0.9, "max": 1.0},
+    "kh": {"low": 500, "high": 20000},
+    "kill": {
+      "rho_k": 12.0,
+      "mu_k": 1.0,
+      "cp_k": 1.0,
+      "n_kill": 100,
+      "chains": 8
+    }
+  }
+}

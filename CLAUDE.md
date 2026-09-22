@@ -27,8 +27,9 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   solver.py            solve(case) -> Result, pure; solver_two_phase.py the gas-liquid nodal (M3-3)
   kill.py              dynamic kill with a Newtonian kill fluid (M3-4)
   inverse.py           inverse mode: kh from an observed rate, p_r from SIWHP (observed block)
+  montecarlo.py        mc-1: forward Monte Carlo on rate, static-hold mud weight, kill rate (mc block)
   numerics.py          own brent()/bracket (no scipy in the solver path)
-wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml
+wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml and mc_wgr.json
 wellsim/tests/         pytest; every expected value carries a provenance tag
 docs/                  spec, validation library, PROVENANCE.md, TODO-M4.md, validation/G2-lsu-boem.md
 ```
@@ -38,13 +39,16 @@ docs/                  spec, validation library, PROVENANCE.md, TODO-M4.md, vali
 ```
 .venv\Scripts\python -m pytest            # pyproject adds -q and -m "not perf and not slow"; do not add another -q
 .venv\Scripts\python -m pytest -m perf    # the wall-time budget test (1 s per solve); only meaningful on a quiet machine
-.venv\Scripts\python -m pytest -m slow    # the M3-4 rho_k kill sweep (75 s)
+.venv\Scripts\python -m pytest -m slow    # rho_k kill sweep (75 s), mc-1 worker invariance (45 s),
+                                          #   mc_wgr full size (500 s); about 10 min in all
 .venv\Scripts\python -c "from wellsim.cases.loader import load_case; from wellsim.core.solver import solve; r = solve(load_case('wellsim/cases/examples/dry_gas_vertical.yaml')); print(r.gas_rate, r.pwf, r.exit.p, r.exit.choked, r.choke_md, r.warnings)"
 ```
 
 Examples: `dry_gas_vertical` (choked exit), `dry_gas_big_bore_liner`, `dry_gas_parted_tubing`
 (internal choke), `gas_water_wgr` and `gas_water_pi` (gas-liquid nodal), `black_oil_annulus_kill`
-(raises until M4). Diagnostic scripts run with `PYTHONPATH=.` from the scratchpad, never the repo.
+(raises until M4), `mc_wgr.json` (Monte Carlo on the WGR case). Diagnostic scripts run with
+`PYTHONPATH=.` from the scratchpad, never the repo; anything calling `montecarlo.run` with
+workers > 1 needs an `if __name__ == "__main__"` guard, because the pool spawns on Windows.
 
 ## Provenance rules
 
@@ -101,11 +105,27 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "perf: warm-started kill search" on top of `e4fafcc` (Inverse mode: kh from rate,
-p_r from SIWHP). Tests: 737 in the default run (about 130 s), 1 behind `-m perf`
-(wall-time budget), 1 behind `-m slow` (the rho_k kill sweep, 60 s). Perf pins in
-`tests/test_perf_pins.py`.
+HEAD: "mc-1: Monte Carlo on blowout and kill rate" on top of `1e97918` (perf: warm-started
+kill search). Tests: 752 in the default run (about 170 s), 1 behind `-m perf` (wall-time
+budget), 3 behind `-m slow` (the rho_k kill sweep 75 s, the mc-1 worker-invariance kill
+pass 45 s, the mc_wgr example at full size 500 s). Perf pins in `tests/test_perf_pins.py`.
 Gate G1 (gas VLP) holds against the Cullender-Smith example and the nine-well table.
+
+mc-1 (22 Sep 2026, `core/montecarlo.py`, `mc` case block): `run(case)` returns a
+MonteCarloResult and `write_summary` puts the report in `out/mc_summary.md`. Latin
+hypercube on p_r, net pay, h_p and the exit condition (triangular) with kh log-uniform;
+k = kh/net_pay derived as in `inverse.with_kh`; h_1 held and the h_1 + h_p <= net pay
+constraint enforced by an index-seeded redraw. Rate pass one `solve` per sample in
+processes (never threads: `collect_range_warnings` swaps a module global and the
+process-wide warnings filter); refusals and non-flowing samples recorded with a reason,
+percentiles from survivors only. `rate_band` is a filter on forward samples, never an
+input. Kill pass stratifies survivors into equal-probability q_g bins and runs the search
+in a fixed number of warm-start chains, so the answer is the same at any worker count.
+Proof: the degenerate run reproduces the deterministic solve and kill rate bitwise, and
+workers 1 and 4 agree bitwise. mc_wgr at 2,000 samples: q_g 76,655 / 200,340 / 285,051
+Mscf/d, rho_static 9.06 / 9.59 / 10.12 ppg, q_k_min 23.2 / 27.2 / 29.8 bbl/min at the
+10th / 50th / 90th; kh dominates the rate (+0.989), kh and p_r share the kill rate
+(+0.72, +0.66); 499 s on 8 cores.
 
 Inverse mode (22 Sep 2026, `core/inverse.py`, `observed` case block): `invert(case)` returns
 an InverseResult (value, observation, fixed inputs, statement, a case copy with the value
@@ -151,8 +171,19 @@ Known behaviours:
 Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
 - Inverse mode (kh from an observed rate, p_r from a shut-in wellhead pressure) was
   pulled ahead of M4 because M4 is gated on hand checks; inverse mode is a prerequisite
-  for Monte Carlo. Done 22 Sep 2026; Monte Carlo on kh is the next lever (the elasticity
-  dlnq/dlnkh is about 0.3 on both examples).
+  for Monte Carlo. Done 22 Sep 2026.
+- mc-1: Monte Carlo sampling p_r, net pay, open interval and exit condition (triangular),
+  kh log-uniform; an observed rate band is a filter on forward samples, never an input to
+  invert. Outputs: blowout rate, static-hold mud weight and kill rate at the 10/50/90th
+  percentiles, labeled in words, with an input ranking. Done 22 Sep 2026.
+  The design changed from "Monte Carlo on kh" because a rate estimate from a flare or a
+  plume is not a defensible input on most jobs, while pressure, pay and exit condition are.
+  Inverting an observed rate to kh and then sampling around it would launder that
+  indefensible number into the answer; filtering forward samples by a rate band keeps it
+  where it belongs, as a check on the ensemble.
+  Open on mc-1: correlated inputs are not modelled (p_r, net pay and kh are drawn
+  independently); the rate pass dominates the wall time (391 s of 499 s at 2,000 samples),
+  so the remaining lever is the forward solve itself, not the kill search.
 - G1/G2 gate tests for the multiphase march, pending the LSU/BOEM data
   (`docs/validation/G2-lsu-boem.md` lists the fields needed).
 - Black-oil hand checks (Standing, Vasquez-Beggs) gate M4.
