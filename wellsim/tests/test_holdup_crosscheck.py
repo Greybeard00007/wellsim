@@ -304,6 +304,36 @@ def test_analytic_sensitivity_chain_rule():
     assert hd.dalpha_drho_g == pytest.approx(hd.dalpha_dv_sg * (-100.0 / RHO_G), rel=1e-4)
 
 
+# --- perf step 3: closed-form closure solve against the fixed point ------------------------
+
+@pytest.mark.parametrize("theta", [90.0, 30.0], ids=["vertical", "30deg"])
+@pytest.mark.parametrize("d_o", DIAMETERS, ids=[f"{d:g}in" for d in DIAMETERS])
+@pytest.mark.parametrize("v_sl", [0.2, 1.0, 5.0])
+def test_closed_form_matches_fixed_point_on_the_sweeps(v_sl, d_o, theta, capsys):
+    # COMPUTED (perf step 3): identical alpha_g to 1e-10 on the 24 sweeps; the fallback
+    # count over the sweep is printed (expected 0: the pieces partition the ramp).
+    import wellsim.core.vlp.holdup as hm
+
+    before = hm.FALLBACKS["count"]
+    worst = 0.0
+    for v in SWEEP:
+        a = holdup(float(v), v_sl, RHO_G, RHO_L, MU_L, SIGMA, d_o, 0.0, theta).alpha_g
+        b = holdup(float(v), v_sl, RHO_G, RHO_L, MU_L, SIGMA, d_o, 0.0, theta, solver="fixed_point").alpha_g
+        worst = max(worst, abs(a - b))
+    fallbacks = hm.FALLBACKS["count"] - before
+    print(f"\nclosed form vs fixed point, v_sl {v_sl} d_o {d_o} theta {theta}: worst |dalpha| {worst:.2e}, fallbacks {fallbacks}")
+    assert worst < 1e-10
+    assert fallbacks == 0
+
+
+def test_closed_form_matches_fixed_point_on_the_hand_points():
+    for name, v_sg, v_sl, regime, v_d, alpha in HAND_POINTS:
+        a = _df(v_sg, v_sl)
+        b = holdup(v_sg, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O, solver="fixed_point")
+        assert abs(a.alpha_g - b.alpha_g) < 1e-10 and a.regime == b.regime == regime
+        assert a.iterations == 0 and b.iterations > 0
+
+
 # --- hand-check points -------------------------------------------------------------------
 
 HAND_POINTS = [
