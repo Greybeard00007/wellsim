@@ -85,6 +85,9 @@ __all__ = [
     "ArrivalProfile", "dimensionless_time", "time_function", "relaxation_length",
     "kill_mass_rate_lbm_hr", "arrival_temperature", "ramey_arrival",
     "RAMEY_K_E_DEFAULT", "RAMEY_ALPHA_DEFAULT",
+    "prandtl", "dittus_boelter", "overall_u", "relaxation_length_finite_u",
+    "ramey_arrival_finite_u", "SegmentThermal",
+    "RW3_K_PIPE_DEFAULT", "RW3_K_CEM_DEFAULT", "RW3_K_FLUID_DEFAULT",
 ]
 
 GAL_PER_BBL = 42.0
@@ -438,6 +441,10 @@ def _segment_outlet(t_in: float, t_g_in: float, b: float, length: float, a_relax
     """
     if a_relax <= 0.0:
         return t_g_in + b * length  # perfectly coupled: the fluid sits at the formation temperature
+    if not math.isfinite(a_relax):
+        # rw-3: U -> 0, a perfectly insulated string. The limit is the inlet temperature;
+        # taken explicitly because b * inf * 0 in the series form below is a nan.
+        return t_in
     x = length / a_relax
     if x < _SERIES_X:
         corr = 0.5 * x * x * (1.0 - x / 3.0 + x * x / 12.0)
@@ -467,6 +474,12 @@ class ArrivalProfile:
     bound: str = "upper"
     rows: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # rw-3, only set on the finite-U estimate
+    segments: list[dict[str, Any]] = field(default_factory=list)
+    k_pipe: float | None = None
+    k_cem: float | None = None
+    k_fluid: float | None = None
+    pr: float | None = None
 
     @property
     def heating_degf(self) -> float:
@@ -490,11 +503,14 @@ class ArrivalProfile:
             "gradient_degf_per_ft": self.gradient_degf_per_ft,
             "t_surface_degf": self.t_surface_degf, "q_k_bpm": self.q_k_bpm, "bound": self.bound,
             "rows": list(self.rows), "warnings": list(self.warnings),
+            "segments": list(self.segments), "k_pipe": self.k_pipe, "k_cem": self.k_cem,
+            "k_fluid": self.k_fluid, "pr": self.pr,
         }
 
 
 def arrival_temperature(stations: Sequence[tuple[float, float]], t_inlet: float, t_surface: float,
-                        gradient: float, a_relax: float) -> tuple[float, list[dict[str, Any]]]:
+                        gradient: float,
+                        a_relax: float | Sequence[float]) -> tuple[float, list[dict[str, Any]]]:
     """Arrival temperature degF and the per-segment rows, for downward flow down the string.
 
     ``stations`` are the string (md, tvd) bottom stations from (0, 0), the same pair the
@@ -506,17 +522,25 @@ def arrival_temperature(stations: Sequence[tuple[float, float]], t_inlet: float,
     t = t_inlet
     md_prev = tvd_prev = 0.0
     rows: list[dict[str, Any]] = []
-    for md, tvd in stations:
+    # rw-3: A may differ from section to section (a cemented interval and an open-hole one
+    # have different annular resistance), so a sequence is accepted alongside the scalar
+    per_segment = not isinstance(a_relax, (int, float))
+    if per_segment and len(a_relax) != len(stations):
+        raise ValueError(
+            f"arrival_temperature: {len(a_relax)} relaxation lengths for {len(stations)} stations"
+        )
+    for i, (md, tvd) in enumerate(stations):
         length = md - md_prev
         if length <= 0.0:
             continue
+        a_seg = a_relax[i] if per_segment else a_relax
         t_g_in = t_surface + gradient * tvd_prev
         t_g_out = t_surface + gradient * tvd
         b = (t_g_out - t_g_in) / length  # degF per ft of MD along this segment
-        t_out = _segment_outlet(t, t_g_in, b, length, a_relax)
+        t_out = _segment_outlet(t, t_g_in, b, length, a_seg)
         rows.append({
             "md_top_ft": md_prev, "md_bottom_ft": md, "tvd_top_ft": tvd_prev, "tvd_bottom_ft": tvd,
-            "length_ft": length, "t_in_degf": t, "t_out_degf": t_out,
+            "length_ft": length, "t_in_degf": t, "t_out_degf": t_out, "a_relax_ft": a_seg,
             "t_formation_top_degf": t_g_in, "t_formation_bottom_degf": t_g_out,
         })
         t = t_out
@@ -579,3 +603,218 @@ def ramey_arrival(case: "Case", kill: KillFluid, q_k_bpm: float) -> ArrivalProfi
         r_w_ft=rw.hole_radius, t_hr=t_hr, gradient_degf_per_ft=gradient, t_surface_degf=t_surface,
         q_k_bpm=q_k_bpm, rows=rows, warnings=warnings,
     )
+
+
+# --- rw-3: finite overall heat transfer coefficient ---------------------------------------------
+
+RW3_K_PIPE_DEFAULT = 25.0  # Btu/(hr ft degF), steel
+RW3_K_CEM_DEFAULT = 0.7  # Btu/(hr ft degF), set cement
+RW3_K_FLUID_DEFAULT = 0.4  # Btu/(hr ft degF), water-based kill fluid
+_LBM_FT_HR_PER_CP = 2.4190883  # 1 cp = 6.719689e-4 lbm/(ft s) x 3600
+
+
+def prandtl(cp: float, mu_cp: float, k_fluid: float) -> float:
+    """Pr = c_p mu / k, dimensionless. c_p Btu/(lbm degF), mu cp, k Btu/(hr ft degF);
+    the viscosity is converted to lbm/(ft hr) so the group is dimensionless."""
+    return cp * mu_cp * _LBM_FT_HR_PER_CP / k_fluid
+
+
+def dittus_boelter(re: float, pr: float, d_i_ft: float, k_fluid: float) -> float:
+    """Inside film coefficient h_i, Btu/(hr ft2 degF), from Nu = 0.023 Re^0.8 Pr^0.4.
+
+    The 0.4 exponent is the HEATING form, which is the right one here: the kill fluid is
+    colder than the pipe. MEMORY, NEEDS HAND CHECK. Dittus-Boelter is a turbulent
+    correlation (Re above about 10,000); a kill string at kill rates is far above that,
+    and the result warns if it is not.
+    """
+    nu = 0.023 * re ** 0.8 * pr ** 0.4
+    return nu * k_fluid / d_i_ft
+
+
+def overall_u(r_ti: float, r_to: float, r_w: float, h_i: float, k_pipe: float,
+              k_annulus: float) -> tuple[float, dict[str, float]]:
+    """Overall heat transfer coefficient U, Btu/(hr ft2 degF), referred to the string OD,
+    from three resistances in series per unit length:
+
+        1/U = r_to/(r_ti h_i) + r_to ln(r_to/r_ti)/k_pipe + r_to ln(r_w/r_to)/k_annulus
+
+    the inside film, the pipe wall and the annulus (cement, or the formation itself over
+    an uncemented interval). MEMORY, NEEDS HAND CHECK. Returns U and the three
+    resistances, so the hand check can see which one dominates.
+    """
+    r_film = r_to / (r_ti * h_i) if h_i > 0.0 else math.inf
+    r_pipe = r_to * math.log(r_to / r_ti) / k_pipe if r_to > r_ti else 0.0
+    r_annulus = r_to * math.log(r_w / r_to) / k_annulus if r_w > r_to else 0.0
+    total = r_film + r_pipe + r_annulus
+    u = 1.0 / total if total > 0.0 else math.inf
+    return u, {"film": r_film, "pipe": r_pipe, "annulus": r_annulus, "total": total}
+
+
+def relaxation_length_finite_u(w_lbm_hr: float, cp: float, f_t: float, k_e: float,
+                               r_to: float, u: float) -> float:
+    """Ramey A with a finite U, ft:
+
+        A = w c_p (k_e + r_to U f(t)) / (2 pi r_to U k_e)
+          = w c_p [ 1/(2 pi r_to U) + f(t)/(2 pi k_e) ]
+
+    As U -> infinity the first term vanishes and this is exactly
+    :func:`relaxation_length`, the rw-2 bound. As U -> 0 it diverges, so the fluid arrives
+    at its inlet temperature: no coupling at all. MEMORY (the Ramey form).
+    """
+    if not math.isfinite(u):
+        return relaxation_length(w_lbm_hr, cp, f_t, k_e)
+    if u <= 0.0:
+        return math.inf
+    return w_lbm_hr * cp * (k_e + r_to * u * f_t) / (2.0 * math.pi * r_to * u * k_e)
+
+
+@dataclass
+class SegmentThermal:
+    """The finite-U picture over one string section, for the report and the hand check."""
+    index: int
+    md_top_ft: float
+    md_bottom_ft: float
+    cemented: bool
+    d_i_in: float
+    d_o_in: float
+    r_ti_ft: float
+    r_to_ft: float
+    r_w_ft: float
+    v_ft_s: float
+    re: float
+    pr: float
+    h_i: float
+    k_annulus: float
+    annulus_is_formation: bool
+    resistances: dict[str, float]
+    u: float
+    a_relax_ft: float
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "index": self.index, "md_top_ft": self.md_top_ft, "md_bottom_ft": self.md_bottom_ft,
+            "cemented": self.cemented, "d_i_in": self.d_i_in, "d_o_in": self.d_o_in,
+            "r_ti_ft": self.r_ti_ft, "r_to_ft": self.r_to_ft, "r_w_ft": self.r_w_ft,
+            "v_ft_s": self.v_ft_s, "re": self.re, "pr": self.pr, "h_i": self.h_i,
+            "k_annulus": self.k_annulus, "annulus_is_formation": self.annulus_is_formation,
+            "resistances": dict(self.resistances), "u": self.u, "a_relax_ft": self.a_relax_ft,
+        }
+
+
+def ramey_arrival_finite_u(case: "Case", kill: KillFluid, q_k_bpm: float) -> ArrivalProfile:
+    """The kill fluid arrival temperature at z_inj with a FINITE U: an estimate, not a bound.
+
+    Same Ramey integration as :func:`ramey_arrival`, but A carries the string's own
+    resistance as well as the formation's. U is built per section from the inside film
+    (Dittus-Boelter), the pipe wall and the annulus, so a section that is open hole rather
+    than cemented gets the formation conductivity over the same annulus and the result
+    says so. A therefore varies along the string and is passed per segment.
+
+    The estimate is bracketed by the surface temperature below (no heating) and the rw-2
+    U -> infinity bound above (all the heating the formation can supply).
+    """
+    rw = case.relief_well
+    warnings: list[str] = []
+    k_e = rw.k_e
+    if k_e is None:
+        k_e = RAMEY_K_E_DEFAULT
+        warnings.append(f"relief_well.k_e not supplied; formation conductivity defaulted to "
+                        f"{RAMEY_K_E_DEFAULT:g} Btu/(hr ft degF)")
+    alpha = rw.alpha
+    if alpha is None:
+        alpha = RAMEY_ALPHA_DEFAULT
+        warnings.append(f"relief_well.alpha not supplied; formation diffusivity defaulted to "
+                        f"{RAMEY_ALPHA_DEFAULT:g} ft2/hr")
+    k_pipe = rw.k_pipe
+    if k_pipe is None:
+        k_pipe = RW3_K_PIPE_DEFAULT
+        warnings.append(f"relief_well.k_pipe not supplied; pipe conductivity defaulted to "
+                        f"{RW3_K_PIPE_DEFAULT:g} Btu/(hr ft degF) (steel)")
+    k_cem = rw.k_cem
+    if k_cem is None:
+        k_cem = RW3_K_CEM_DEFAULT
+        warnings.append(f"relief_well.k_cem not supplied; cement conductivity defaulted to "
+                        f"{RW3_K_CEM_DEFAULT:g} Btu/(hr ft degF)")
+    k_fluid = case.dynamic_kill.k_f
+    if k_fluid is None:
+        k_fluid = RW3_K_FLUID_DEFAULT
+        warnings.append(f"dynamic_kill.k_f not supplied; kill-fluid conductivity defaulted to "
+                        f"{RW3_K_FLUID_DEFAULT:g} Btu/(hr ft degF) (water-based)")
+    t_surface = rw.surface_temperature
+    if t_surface is None:
+        t_surface = DEFAULT_SURFACE_T_DEGF
+        warnings.append(f"relief_well.surface_temperature not supplied; the kill fluid enters at "
+                        f"{DEFAULT_SURFACE_T_DEGF:g} degF")
+
+    t_hr = rw.pumping_time_min / _MIN_PER_HR
+    t_d = dimensionless_time(alpha, t_hr, rw.hole_radius)
+    f_t = time_function(t_d)
+    cp = case.dynamic_kill.cp_k
+    w = kill_mass_rate_lbm_hr(q_k_bpm, kill.rho)
+    q_ft3_s = q_k_bpm * _FT3_PER_BBL / 60.0
+    pr = prandtl(cp, kill.mu, k_fluid)
+
+    segments: list[SegmentThermal] = []
+    a_per_segment: list[float] = []
+    md_prev = 0.0
+    no_wall = False
+    open_hole_md = 0.0
+    for i, sec in enumerate(rw.string):
+        d_o = sec.od if sec.od is not None else rw.string_od
+        if d_o is None:
+            d_o = sec.id
+            no_wall = True
+        r_ti = sec.id / 24.0  # inches diameter -> feet radius
+        r_to = d_o / 24.0
+        d_i_ft = sec.id / 12.0
+        v = q_ft3_s / _area_ft2(sec.id)
+        re = reynolds_number(kill.rho, v, d_i_ft, kill.mu) if v > 0.0 else 0.0
+        h_i = dittus_boelter(re, pr, d_i_ft, k_fluid) if re > 0.0 else 0.0
+        k_annulus = k_cem if sec.cemented else k_e
+        if not sec.cemented:
+            open_hole_md += sec.md - md_prev
+        u, res = overall_u(r_ti, r_to, rw.hole_radius, h_i, k_pipe, k_annulus)
+        a_seg = relaxation_length_finite_u(w, cp, f_t, k_e, r_to, u)
+        segments.append(SegmentThermal(
+            index=i, md_top_ft=md_prev, md_bottom_ft=sec.md, cemented=sec.cemented,
+            d_i_in=sec.id, d_o_in=d_o, r_ti_ft=r_ti, r_to_ft=r_to, r_w_ft=rw.hole_radius,
+            v_ft_s=v, re=re, pr=pr, h_i=h_i, k_annulus=k_annulus,
+            annulus_is_formation=not sec.cemented, resistances=res, u=u, a_relax_ft=a_seg,
+        ))
+        a_per_segment.append(a_seg)
+        md_prev = sec.md
+        if 0.0 < re < 10000.0:
+            warnings.append(
+                f"relief string section {i + 1}: Re = {re:,.0f} is below the 10,000 Dittus-Boelter "
+                "is stated for; the inside film coefficient is an extrapolation"
+            )
+    if no_wall:
+        warnings.append(
+            "no relief-string OD given (neither section od nor relief_well.string_od): the OD is "
+            "taken equal to the ID, so the pipe-wall resistance is zero and the finite-U estimate "
+            "is warmer than it should be"
+        )
+    if open_hole_md > 0.0:
+        warnings.append(
+            f"{open_hole_md:,.0f} ft of the relief string is uncemented: over that interval the "
+            f"annular resistance uses the formation conductivity k_e = {k_e:g} instead of "
+            f"k_cem = {k_cem:g} Btu/(hr ft degF)"
+        )
+
+    gradient = (case.reservoir.temperature - t_surface) / case.reservoir.datum_tvd
+    stations = [(s.md, s.tvd) for s in rw.string]
+    t_arr, rows = arrival_temperature(stations, t_surface, t_surface, gradient, a_per_segment)
+    t_form = t_surface + gradient * rw.bottom_tvd
+    a_mean = sum(a_per_segment) / len(a_per_segment) if a_per_segment else math.inf
+    prof = ArrivalProfile(
+        t_arrival_degf=t_arr, t_inlet_degf=t_surface, t_formation_at_bottom_degf=t_form,
+        a_relax_ft=a_mean, t_d=t_d, f_t=f_t, w_lbm_hr=w, cp=cp, k_e=k_e, alpha=alpha,
+        r_w_ft=rw.hole_radius, t_hr=t_hr, gradient_degf_per_ft=gradient, t_surface_degf=t_surface,
+        q_k_bpm=q_k_bpm, bound="estimate", rows=rows, warnings=warnings,
+    )
+    prof.segments = [s.as_dict() for s in segments]
+    prof.k_pipe = k_pipe
+    prof.k_cem = k_cem
+    prof.k_fluid = k_fluid
+    prof.pr = pr
+    return prof

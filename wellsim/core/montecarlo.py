@@ -116,7 +116,7 @@ QUANTITY_WORDS = {
     "q_k_min": "minimum dynamic kill rate",
     "p_pump": "relief-well pump pressure at the kill rate",
     "hhp": "relief-well hydraulic horsepower at the kill rate",
-    "t_arrival": "kill-fluid arrival temperature at z_inj (Ramey upper bound)",
+    "t_arrival": "kill-fluid arrival temperature at z_inj",
 }
 
 
@@ -755,11 +755,12 @@ def run(case: Case, *, workers: int | None = None, kill: bool = True,
         if warmed:
             result.percentiles["t_arrival"] = _percentiles([r["t_arrival_degf"] for r in warmed])
             result.notes.append(
-                f"kill-fluid arrival temperature at z_inj on {len(warmed)} kill samples, each from the "
-                "Ramey upper bound at its own kill rate (A goes as the mass rate, so every sample gets "
-                "its own relaxation length). It is an upper bound, and the kill rates themselves were "
-                "found at the M3-4 injection temperature, not at the arrival temperature: the surface "
-                "and arrival kill runs are a second search per sample and the Monte Carlo does not run them"
+                f"kill-fluid arrival temperature at z_inj on {len(warmed)} kill samples, each at its own "
+                "kill rate (A goes as the mass rate, so every sample gets its own relaxation length). It "
+                "is the rw-3 finite-U estimate when the relief well gives the resistances, and the rw-2 "
+                "U -> infinity bound otherwise. The kill rates themselves were found at the M3-4 "
+                "injection temperature, not at the arrival temperature: the surface and arrival kill runs "
+                "are extra searches per sample and the Monte Carlo does not run them"
             )
         decided = [r for r in krows if r["static_ok"] is not None]
         if decided:

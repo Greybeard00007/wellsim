@@ -710,13 +710,17 @@ def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float
             rw["temperature"] = temperature
         elif q_k is not None:
             # the Monte Carlo path: one search at the M3-4 default injection temperature,
-            # and the Ramey arrival temperature reported from that rate without a re-run
-            from wellsim.core.relief_well import ramey_arrival
+            # and the arrival temperature reported from that rate without a re-run. rw-3
+            # makes that the finite-U estimate rather than the U -> infinity bound.
+            from wellsim.core.relief_well import ramey_arrival, ramey_arrival_finite_u
 
-            arrival = ramey_arrival(case, kill, q_k)
+            arrival = (ramey_arrival_finite_u(case, kill, q_k) if case.relief_well.finite_u
+                       else ramey_arrival(case, kill, q_k))
             rw["arrival"] = arrival.as_dict()
             rw["notes"].append(
-                f"arrival temperature {arrival.t_arrival_degf:.2f} degF is the Ramey upper bound at this "
+                f"arrival temperature {arrival.t_arrival_degf:.2f} degF is the "
+                + ("finite-U estimate" if case.relief_well.finite_u else "Ramey upper bound")
+                + f" at this "
                 f"kill rate, but the rate itself was found with the kill fluid entering at the blowing "
                 f"stream temperature at z_inj (the M3-4 default), not at the arrival temperature: "
                 f"relief_well.temperature_runs is off"
@@ -757,7 +761,7 @@ def _arrival_temperature_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: f
             "mass rate to work from; the search falls back to the M3-4 injection temperature"
         )
         return None, kill, q_seed
-    arrival = ramey_arrival(case, kill, q_cold)
+    arrival = ramey_arrival(case, kill, q_cold)  # rw-2: the U -> infinity bound
     warnings.extend(w for w in arrival.warnings if w not in warnings)
     report: dict[str, Any] = {
         "lower_bound": {"label": "kill fluid enters z_inj at the surface temperature (no heating)",
@@ -765,6 +769,16 @@ def _arrival_temperature_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: f
                         "evaluations": cold["evaluations"], "seconds": cold["seconds"]},
         "arrival": arrival.as_dict(),
     }
+    if rw.finite_u:
+        # rw-3: the estimate. A finite U adds the string's own resistance to the formation's,
+        # so the fluid arrives cooler than the bound and the kill rate is lower. This is the
+        # temperature the headline run uses; the bound becomes a third run in the closeout.
+        from wellsim.core.relief_well import ramey_arrival_finite_u
+
+        estimate = ramey_arrival_finite_u(case, kill, q_cold)
+        warnings.extend(w for w in estimate.warnings if w not in warnings)
+        report["estimate"] = estimate.as_dict()
+        return report, _replace(kill, t_inject=estimate.t_arrival_degf), q_cold
     return report, _replace(kill, t_inject=arrival.t_arrival_degf), q_cold
 
 
@@ -777,38 +791,78 @@ def _close_arrival_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
 
     from wellsim.core.relief_well import ramey_arrival
 
-    q_hot = out["q_k_min"]["q_k_min_bpm"]
-    t_arr = temperature["arrival"]["t_arrival_degf"]
-    temperature["upper_bound"] = {
-        "label": "kill fluid enters z_inj at the Ramey arrival temperature (maximum heating)",
-        "t_inject_degf": t_arr, "q_k_min_bpm": q_hot,
-        "evaluations": out["q_k_min"]["evaluations"], "seconds": out["q_k_min"]["seconds"],
-        "reported": True,
-    }
+    from wellsim.core.relief_well import ramey_arrival_finite_u
+
+    rw = case.relief_well
+    q_reported = out["q_k_min"]["q_k_min_bpm"]
+    t_bound = temperature["arrival"]["t_arrival_degf"]
     q_cold = temperature["lower_bound"]["q_k_min_bpm"]
-    if q_hot is not None and q_cold:
-        # convention (CLAUDE.md): relative differences divide by the SMALLER value, so a
-        # gap reads as how much higher the upper value is
-        gap = abs(q_hot - q_cold) / min(q_hot, q_cold)
-        temperature["gap_relative"] = gap
-        temperature["gap_bpm"] = q_hot - q_cold
-        temperature["note"] = (
-            f"the kill rate sits between {q_cold:.4f} bbl/min (kill fluid arriving at the surface "
-            f"temperature {temperature['lower_bound']['t_inject_degf']:.1f} degF, no heating) and "
-            f"{q_hot:.4f} bbl/min (arriving at the Ramey upper bound {t_arr:.1f} degF, maximum heating), "
-            f"a {gap:.2%} gap. The reported rate is the upper-bound one, which is the conservative end"
-        )
+    estimating = "estimate" in temperature
+    t_reported = temperature["estimate"]["t_arrival_degf"] if estimating else t_bound
+
+    if estimating:
+        # rw-3: the headline run is the finite-U estimate; the U -> infinity bound is a
+        # third search so the three rates can be reported together.
+        temperature["estimate_run"] = {
+            "label": "kill fluid enters z_inj at the finite-U arrival temperature (the ESTIMATE)",
+            "t_inject_degf": t_reported, "q_k_min_bpm": q_reported,
+            "evaluations": out["q_k_min"]["evaluations"], "seconds": out["q_k_min"]["seconds"],
+            "reported": True,
+        }
+        bound_run = min_kill_rate(case, pvt, ipr, _replace(kill, t_inject=t_bound), md_inj,
+                                  liq_form, q_start=q_reported)
+        temperature["upper_bound"] = {
+            "label": "kill fluid enters z_inj at the U -> infinity Ramey bound (maximum heating)",
+            "t_inject_degf": t_bound, "q_k_min_bpm": bound_run["q_k_min_bpm"],
+            "evaluations": bound_run["evaluations"], "seconds": bound_run["seconds"],
+            "reported": False,
+        }
+    else:
+        temperature["upper_bound"] = {
+            "label": "kill fluid enters z_inj at the Ramey arrival temperature (maximum heating)",
+            "t_inject_degf": t_bound, "q_k_min_bpm": q_reported,
+            "evaluations": out["q_k_min"]["evaluations"], "seconds": out["q_k_min"]["seconds"],
+            "reported": True,
+        }
+    q_bound = temperature["upper_bound"]["q_k_min_bpm"]
+
+    if q_reported is not None and q_cold:
+        # convention: relative differences divide by the smaller value
+        temperature["gap_relative"] = abs(q_bound - q_cold) / min(q_bound, q_cold) \
+            if q_bound else abs(q_reported - q_cold) / min(q_reported, q_cold)
+        temperature["gap_bpm"] = (q_bound if q_bound else q_reported) - q_cold
+        if estimating and q_bound:
+            temperature["gap_surface_to_estimate"] = (q_reported - q_cold) / q_cold
+            temperature["gap_estimate_to_bound"] = (q_bound - q_reported) / q_reported
+            temperature["note"] = (
+                f"three injection temperatures: {temperature['lower_bound']['t_inject_degf']:.1f} degF "
+                f"at surface (no heating) gives {q_cold:.4f} bbl/min, the finite-U arrival "
+                f"{t_reported:.1f} degF gives {q_reported:.4f}, and the U -> infinity bound "
+                f"{t_bound:.1f} degF gives {q_bound:.4f}. THE MIDDLE ONE IS THE ESTIMATE AND IS WHAT "
+                f"IS REPORTED; the outer two bracket it, {temperature['gap_surface_to_estimate']:.2%} "
+                f"below and {temperature['gap_estimate_to_bound']:.2%} above, "
+                f"{temperature['gap_relative']:.2%} end to end"
+            )
+        else:
+            temperature["note"] = (
+                f"the kill rate sits between {q_cold:.4f} bbl/min (kill fluid arriving at the surface "
+                f"temperature {temperature['lower_bound']['t_inject_degf']:.1f} degF, no heating) and "
+                f"{q_reported:.4f} bbl/min (arriving at the Ramey upper bound {t_bound:.1f} degF, maximum "
+                f"heating), a {temperature['gap_relative']:.2%} gap. The reported rate is the upper-bound "
+                "one, which is the conservative end"
+            )
         # self-consistency: A goes as the mass rate, so the arrival temperature moves when
         # recomputed at the answer. Reported, not iterated (the same treatment as the
         # injection junction residual in M3-4).
-        again = ramey_arrival(case, kill, q_hot)
+        again = (ramey_arrival_finite_u(case, kill, q_reported) if estimating
+                 else ramey_arrival(case, kill, q_reported))
         temperature["arrival_at_reported_rate_degf"] = again.t_arrival_degf
-        temperature["arrival_residual_degf"] = again.t_arrival_degf - t_arr
-        if abs(again.t_arrival_degf - t_arr) > 1.0:
+        temperature["arrival_residual_degf"] = again.t_arrival_degf - t_reported
+        if abs(again.t_arrival_degf - t_reported) > 1.0:
             warnings.append(
-                f"the Ramey arrival temperature moves {again.t_arrival_degf - t_arr:+.2f} degF when "
-                f"recomputed at the reported kill rate ({t_arr:.2f} to {again.t_arrival_degf:.2f} degF): "
-                "the arrival temperature and the kill rate are coupled and rw-2 does not iterate them"
+                f"the arrival temperature moves {again.t_arrival_degf - t_reported:+.2f} degF when "
+                f"recomputed at the reported kill rate ({t_reported:.2f} to {again.t_arrival_degf:.2f} "
+                "degF): the arrival temperature and the kill rate are coupled and are not iterated"
             )
     if case.relief_well.geothermal_bound:
         t_geo = geothermal_at(case, temperature["lower_bound"]["t_inject_degf"],

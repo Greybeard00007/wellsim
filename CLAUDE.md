@@ -163,6 +163,27 @@ bbl/min, arrival 82.83 degF 26.7735, geothermal 180 degF 27.9771, so 2.34% and 6
 under the convention above (divide by the smaller). `gap_relative` on the result object
 reports the same 2.34%.
 
+rw-3 (22 Sep 2026, `core/relief_well.py`, `relief_well` block): finite overall heat
+transfer coefficient, turning the rw-2 bound into an estimate. Relief string only; the
+blowing well stays adiabatic. Three resistances in series per unit length, referred to the
+string OD, 1/U = r_to/(r_ti h_i) + r_to ln(r_to/r_ti)/k_pipe + r_to ln(r_w/r_to)/k_cem,
+with h_i from Dittus-Boelter (Nu = 0.023 Re^0.8 Pr^0.4, the heating form) and the formation
+f(t) term where rw-2 has it, so A = w c_p (k_e + r_to U f(t))/(2 pi r_to U k_e), which is
+exactly rw-2 as U -> infinity and the inlet temperature as U -> 0. U is per section, so an
+uncemented interval gets k_e over the same annulus and the result says how much of the
+string that was. Schema: string_od / per-section od, k_pipe (25), k_cem (0.7), a per-section
+`cemented` flag, dynamic_kill.k_f (0.4); the three conductivities warn on default.
+THREE temperatures are reported and the MIDDLE one is the answer: rw_wgr gives surface
+60.00 degF -> 26.1604 bbl/min, finite-U 64.03 degF -> 26.3647 (REPORTED), bound 82.83 degF
+-> 26.7767; 0.78% below and 1.56% above, 2.36% end to end.
+The result that matters: the cement annulus is 99.35% of the resistance (R_film 0.000371,
+R_pipe 0.001290, R_annulus 0.255409), so U is 3.89 and A is 167,497 ft against a bound of
+26,260 ft. The fluid gets 4.03 degF of the 120 available, 3.4%, against the bound's 22.83.
+The true arrival temperature is near the COLD end of the rw-2 bracket, not the middle, and
+k_cem (defaulted 0.7) now carries the answer: sweeping it 0.1 to 100 moves arrival from
+60.68 to 81.49 degF. Monte Carlo reports the finite-U estimate per kill sample, which moved
+the arrival percentiles from 80.4 / 82.1 / 85.5 degF to 63.6 / 63.9 / 64.6.
+
 ks-2 (22 Sep 2026, `core/kill.py`): the kill search bracketed to its own tolerance.
 Diagnosis first, read-only, in `out/ks-diagnosis.md`. Two faults, both gone:
 - the confirmation scan certified a still-flowing rate as killed. On rw_wgr it accepted
@@ -258,6 +279,10 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   are deferred (docs/TODO-M4.md).
 - rw-2: kill-fluid arrival temperature on the relief string. Done 22 Sep 2026.
 - ks-2: the kill search bracketed to its own tolerance. Done 22 Sep 2026.
+- rw-3: finite U on the relief string, turning the rw-2 bound into an estimate. Done
+  22 Sep 2026. The cement annulus is 99% of the resistance, so the estimate lands near
+  the cold end of the rw-2 bracket; k_cem is now the number that matters most and it is
+  a defaulted 0.7.
   Recorded from mc-1 before rw-1 started: across kh 500 to 20,000 md-ft the blowout rate
   is reservoir-limited (kh ranks +0.989 against q_g, p_r +0.118, cd -0.040, net pay
   +0.006), so the reported rate spread is very nearly a restatement of the kh prior, not

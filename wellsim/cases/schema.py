@@ -233,6 +233,11 @@ class DynamicKill(WellsimModel):
     c_k: Optional[Annotated[float, Field(gt=0)]] = Field(
         default=None, description="Kill-fluid speed of sound, ft/s; None means 4,900 with a warning"
     )
+    k_f: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="rw-3: kill-fluid thermal conductivity, Btu/(hr ft degF), for the Dittus-Boelter inside "
+        "film coefficient. None means 0.4 (water-based) with a warning",
+    )
 
     def sigma_or_default(self) -> tuple[float, Optional[str]]:
         if self.sigma is not None:
@@ -527,7 +532,25 @@ class ReliefStringSection(WellsimModel):
     md: Annotated[Length, Field(gt=0, description="Bottom MD of this section, ft")]
     tvd: Annotated[Length, Field(gt=0, description="Bottom TVD of this section, ft")]
     id: Annotated[Diameter, Field(gt=0, description="Inside diameter of the injection string, in")]
+    od: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
+        default=None,
+        description="rw-3: outside diameter of the injection string, in. None means the relief_well "
+        "string_od, and if that is absent too the OD is taken equal to the ID with a warning, which "
+        "models no pipe-wall resistance at all",
+    )
+    cemented: bool = Field(
+        default=True,
+        description="rw-3: whether this interval is cemented. False is open hole, where the annular "
+        "resistance uses the formation conductivity k_e over r_w/r_to instead of k_cem, and the result "
+        "says which intervals were treated that way",
+    )
     roughness: Annotated[Diameter, Field(ge=0)] = STEEL_ROUGHNESS_IN
+
+    @model_validator(mode="after")
+    def _check_od(self) -> "ReliefStringSection":
+        if self.od is not None and self.od <= self.id:
+            raise ValueError(f"relief string od {self.od} in must exceed id {self.id} in")
+        return self
 
 
 class ReliefRestriction(WellsimModel):
@@ -614,6 +637,26 @@ class ReliefWell(WellsimModel):
         default=None,
         description="rw-2: formation thermal conductivity, Btu/(hr ft degF). None means 1.4 with a warning; "
         "the Ramey relaxation length goes as 1/k_e",
+    )
+    string_od: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
+        default=None,
+        description="rw-3: injection-string outside diameter, in, used for every section that does not give "
+        "its own od. None with no section od takes the OD equal to the ID and warns: no pipe-wall resistance",
+    )
+    k_pipe: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="rw-3: pipe thermal conductivity, Btu/(hr ft degF). None means 25 (steel) with a warning",
+    )
+    k_cem: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="rw-3: cement thermal conductivity, Btu/(hr ft degF). None means 0.7 with a warning. "
+        "Uncemented sections use k_e over the same annulus instead",
+    )
+    finite_u: bool = Field(
+        default=True,
+        description="rw-3: compute the arrival temperature with a finite overall heat transfer coefficient "
+        "(an estimate) as well as the U -> infinity bound. The reported kill rate is the finite-U estimate, "
+        "with the surface and infinite-U rates bracketing it. False keeps the rw-2 bound-only behaviour",
     )
     alpha: Optional[Annotated[float, Field(gt=0)]] = Field(
         default=None,
