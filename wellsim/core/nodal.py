@@ -208,6 +208,7 @@ def find_operating_point_pwf(
     rate_tol: float = 1e-3,
     outflow_pwf: Callable[[float], float] | None = None,
     derivatives: bool = False,
+    scan_only: bool = False,
 ) -> NodalResult:
     """Root of f(pwf) = pwf_vlp(q_ipr(pwf)) - pwf by scan plus Brent in pwf.
 
@@ -221,6 +222,8 @@ def find_operating_point_pwf(
     d pwf_vlp/dq and d pwf_ipr/dq at every root by central difference (two extra outflow
     evaluations per root) and warns if the derivative test disagrees with the crossing
     direction. Every root is returned; the highest-rate stable one is the operating point.
+    ``scan_only`` (M3-4 kill search) records each sign change at its bracket midpoint
+    without the Brent refinement: it answers "is there any root" at scan cost.
     """
     if not (0.0 < p_amb < p_res):
         raise ValueError("need 0 < p_amb < p_res")
@@ -266,7 +269,9 @@ def find_operating_point_pwf(
         if fa * fb > 0.0 or (not math.isfinite(fa) and not math.isfinite(fb)):
             continue
         stable = fa > 0.0 > fb  # f falls through zero with increasing pwf
-        if stable:
+        if scan_only:
+            root = 0.5 * (pa + pb)
+        elif stable:
             root = _root_pwf(f, pa, fa, pb, fb)  # NodalError propagates: no guessing
         else:
             # rising crossing (unstable): f(pa) < 0 < f(pb); a +inf end here would mean the

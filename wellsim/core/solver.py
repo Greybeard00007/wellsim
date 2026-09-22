@@ -60,6 +60,7 @@ class Result:
     range_warnings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # informational, not assumptions
     elapsed_s: float = 0.0
+    kill: dict[str, Any] | None = None  # M3-4: dynamic-kill analysis when case.dynamic_kill is given
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -86,6 +87,7 @@ class Result:
             "range_warnings": list(self.range_warnings),
             "notes": list(self.notes),
             "elapsed_s": self.elapsed_s,
+            "kill": None if self.kill is None else dict(self.kill),
         }
 
 
@@ -230,6 +232,12 @@ def solve(case: Case) -> Result:
             from wellsim.core.solver_two_phase import solve_two_phase
 
             result = solve_two_phase(case, pvt, ipr, notes, warnings, t0)
+            if case.dynamic_kill is not None:
+                from wellsim.core.kill import kill_analysis
+
+                result.kill = kill_analysis(case, pvt, ipr)
+                result.warnings.extend(w for w in result.kill["warnings"] if w not in result.warnings)
+                result.elapsed_s = time.perf_counter() - t0
             result.range_warnings = [str(w) for w in range_warnings]
             return result
 
@@ -430,6 +438,14 @@ def solve(case: Case) -> Result:
                     "are warmer than reported"
                 )
 
+    kill_info = None
+    if case.dynamic_kill is not None:
+        from wellsim.core.kill import kill_analysis
+
+        with collect_range_warnings() as kill_range:
+            kill_info = kill_analysis(case, pvt, ipr)
+        range_warnings = list(range_warnings) + list(kill_range)
+        warnings.extend(w for w in kill_info["warnings"] if w not in warnings)
     range_strs = [str(w) for w in range_warnings]
     correlations = {
         "vlp": single_phase_gas.NAME,
@@ -470,4 +486,5 @@ def solve(case: Case) -> Result:
         range_warnings=range_strs,
         notes=notes,
         elapsed_s=time.perf_counter() - t0,
+        kill=kill_info,
     )

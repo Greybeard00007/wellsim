@@ -28,5 +28,8 @@ wellsim = ["cases/examples/*.yaml", "validation/cases/**/*.yaml"]
 [tool.pytest.ini_options]
 testpaths = ["wellsim/tests"]
 pythonpath = ["."]
-addopts = "-q -m 'not perf'"
-markers = ["perf: wall-time budget checks; excluded by default, run with pytest -m perf on a quiet machine"]
+addopts = "-q -m 'not perf and not slow'"
+markers = [
+    "perf: wall-time budget checks; excluded by default, run with pytest -m perf on a quiet machine",
+    "slow: multi-minute sweeps (the M3-4 rho_k kill sweep); excluded by default, run with pytest -m slow",
+]

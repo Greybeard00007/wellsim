@@ -139,3 +139,10 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   run 1.1 to 1.5 s: the performance pass must cover them before Monte Carlo.
 - Gate G2: docs/validation/G2-lsu-boem.md lists the fields each LSU/BOEM case needs; no
   gate tests until the reports are read.
+- M3-4 (done, 22 Sep 2026): dynamic kill with a Newtonian kill fluid (`core/kill.py`,
+  `dynamic_kill` block): q_k_min from the no-roots criterion (continuous minimum of the
+  residual), Blount-Soeiinah rate and static hold always reported; two-leg march with
+  injection at z_inj. The rho_k sweep test runs under the slow marker (about 7 min).
+- Relief-well hydraulics and pump pressure for the dynamic kill (injection temperature,
+  the relief-well or drillstring path, pump limits: the M5 `kill` block) are not modelled;
+  the kill fluid enters at the stream temperature at z_inj.
