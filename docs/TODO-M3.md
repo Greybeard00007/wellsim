@@ -123,5 +123,11 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   v_sg > 1.08 v_sl (the 0.52 ceiling in no-slip form), per Hasan, Kabir and Sayarpour
   2010 appendix A (FETCHED by the owner). Slug now spans 0.72 to 17.7 ft/s at v_sl = 1,
   6 in. Top hand check: the Taitel v_ms constants.
-- M3-2: march hands off to the single-phase gas solver when case.liquid is absent or
-  v_sl = 0.
+- M3-2 (done, 21 Sep 2026): two-phase adiabatic march (`core/vlp/two_phase.py`) for given
+  gas and liquid mass rates through a ``model`` hook on ``march()``; hands off to the
+  single-phase gas path (byte-identical) when case.liquid is absent or the liquid rate is
+  zero. Choke at the singular point of the 2x2 system; the Wallis frozen sound speed is
+  reported alongside (see PROVENANCE.md, M3-2, for why the two differ).
+- Two-phase critical flow: HEM only; Henry-Fauske or an equivalent later.
+- M3-3: inflow and nodal solve with the two-phase outflow; the solver's ``pwf_vlp``
+  closure becomes ``outflow_profile``.

@@ -288,3 +288,21 @@ with the multiphase gradient (M3-2 onward).
 | v_ms in SI from the march units; D = d_o - d_i (hydraulic diameter) in annuli | Taitel, Barnea and Dukler 1980 | MEMORY, NEEDS HAND CHECK (constants; first on the list). Hydraulic diameter for annuli is COMPUTED (a modelling choice). |
 | Slug-churn logistic centred on the binding condition at the current v_sl (the breakpoint where the rule flips: v_ms - v_sl, or 1.08 v_sl when v_sl is large enough that the ceiling binds) | | COMPUTED. |
 | v_ms, air-water, vertical pipe: 3 in 13.9, 6 in 18.7, 12 in 25.2, 17.5 in 29.6 ft/s (D^0.429) | | COMPUTED. Slug at v_sl = 1 ft/s, 6 in spans 0.72 to 17.7 ft/s (24x, test_slug_spans_at_least_a_decade_at_v_sl_one). The slug hand point (2.2, 3.0) is unchanged. |
+
+# M3-2: two-phase march (`core/vlp/two_phase.py`)
+
+Steady state, given gas and liquid mass rates, no inflow. Plugs into the gas march through
+a ``model`` hook on ``march()`` (gradient and area changes); the gas path is unchanged and
+byte-identical (test_gas_handoff_is_byte_identical_to_the_solver, three examples).
+
+| Item | Source | Tag |
+|---|---|---|
+| Mixture density rho_m = alpha rho_g + (1 - alpha) rho_l; in-situ weighted viscosity mu_m = alpha mu_g + (1 - alpha) mu_l; Re_m = rho_m v_m D_h/mu_m; friction f rho_m v_m^2/(2 g_c D_h); acceleration rho_m v_m dv_m/dL with dv_m/dL = -(v_sg/rho_g) drho_g/dL | owner's forms | COMPUTED. Hasan and Kabir also use the mixture density in friction (MEMORY). |
+| Energy: mass-flow weighted mixture enthalpy x_g h_g(p, T) + x_l h_l, h_l = cp_l (T - T_ref) + 144 (p - p_ref)/(rho_l J); kinetic energy (x_g v_g^2 + x_l v_l^2)/(2 g_c J) with v_g = v_sg/alpha, v_l = v_sl/(1 - alpha); 2x2 in (p', T') with the holdup sensitivity dalpha/drho_g by a one-sided difference of the closure | owner's forms | COMPUTED. Gas limit reproduces gas_gradient_adiabatic term by term (liquid 1e-6 of the gas mass rate: pwf within 8e-7 on both choked examples). Frictionless liquid column isothermal to 1e-3 F (the pressure-work term cancels the potential term exactly). |
+| Liquid limit (2.992 in, 10,000 ft, water 8.33 ppg, 1 cp, 200 gpm): v 9.126 ft/s, Re 211,011, Colebrook f 0.01924 (Swamee-Jain 0.0194), hydrostatic 4,327 psi (0.433 psi/ft gives 4,330), friction 432 psi, exit 1.3 F warmer than the sandface | | COMPUTED hand values (test_liquid_limit_hydrostatic_and_friction prints them). |
+| Homogeneous frozen sound speed 1/(rho_m c_m^2) = alpha/(rho_g c_g^2) + (1 - alpha)/(rho_l c_l^2), c_g the adiabatic real-gas speed, c_l = 4,900 ft/s default (warned) | Wallis 1969 | MEMORY. Computed and reported at every step and at the exit (``c``, ``mach_wallis``). |
+| Choke criterion: the singular point of the 2x2 system (det = 0), as the gas march | | COMPUTED. **Deviation from the owner's step 5, reported 21 Sep 2026:** with the homogeneous acceleration term and the phase-weighted kinetic energy the system's singular speed lies below the Wallis speed wherever the closure slips (at the 6 in choke check, 20 MMscf/d + 5,000 stb/d into 14.7 psia, Mach_wallis = 0.91 at the singular point). A march started at Mach_wallis = 1 begins inside its own supersonic region (det = -0.1 on the first step) and cannot proceed, so the exit and restriction solves find det = 0 instead and the Wallis Mach is reported alongside. Nothing is clamped; a downward step with det < 0 raises SupersonicError as for the gas. |
+| Sudden area changes on the mixture: Borda-Carnot with the mixture momentum flux W v_m; Crane K_c rho_m v_m^2/2 then isentropic deceleration on s = x_g s_g + x_l cp_l ln(T/T_ref) | | COMPUTED (mixture forms of the M2.5-4 treatment). |
+| Sandface: both phases throttle isenthalpically from (p_res, T_res); the liquid warms by 144 (p_res - p_wf)/(rho_l J cp_l) | | COMPUTED (the gas code's sandface_jt applied to the liquid). |
+| Beggs-Brill (1973) total gradient, tests only: rho_s g sin theta + f_tp rho_n v_m^2/(2 g_c d), f_tp = f_n exp(S), f_n smooth-pipe (Drew, Koo and McAdams 1932), S from y = lambda/H_L^2, E_k = rho_s v_m v_sg/(g_c p) | Beggs and Brill, JPT May 1973 | MEMORY. Cross-check on the 6 in case (1.5 MMscf/d + 4,000 stb/d, alpha_g 0.35 slug at mid-depth), 20% band on surface-to-bottom dp; the measured delta is in out/last_summary.md. |
+| Liquid rate conversions: 0.133680556 ft3/gal, 5.614583 ft3/bbl | | exact definitions (COMPUTED). |

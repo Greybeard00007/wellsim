@@ -143,9 +143,12 @@ Known biases and rules:
 - M2.5-5 default non-Darcy beta decided: `auto` = Jones with permeability only, Geertsma
   when porosity is supplied, named on the result notes (spec open question 2 closed).
 
-Next: M3 multiphase, gates G1/G2. M3-1 (drift-flux holdup closure, standalone in
-`core/vlp/holdup.py`, not yet in the march) is built; M3-2 onward is the multiphase
-gradient and its march integration.
+Next: M3 multiphase, gates G1/G2. Built: M3-1 (drift-flux holdup closure,
+`core/vlp/holdup.py`: Hasan-Kabir coefficients, slug drift ramp, logistic blends,
+churn needs v_m > v_ms) and M3-2 (two-phase adiabatic march, `core/vlp/two_phase.py`,
+given rates, `outflow_profile(case, pvt, q_gas, w_liquid)`; gas hand-off byte-identical;
+choke at the 2x2 singular point with the Wallis c_m reported). Next: M3-3 inflow and
+nodal solve on the two-phase outflow, then gates G1/G2.
 
 Still open (details in `docs/TODO-M3.md` and the hand-check list in `docs/PROVENANCE.md`):
 Firoozabadi-Katz curve-fit attribution; Hasan-Kabir heat transfer; gradual tapers (every
