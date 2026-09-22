@@ -131,6 +131,7 @@ class DryGas(WellsimModel):
 Fluid = Annotated[Union[BlackOil, DryGas], Field(discriminator="type")]
 
 DEFAULT_SIGMA_DYNE_CM = 30.0  # gas-liquid surface tension used when none is given; always warned (M3-1)
+DEFAULT_C_L_FT_S = 4900.0  # liquid speed of sound used when none is given; always warned (M3-2)
 
 
 class Liquid(WellsimModel):
@@ -149,11 +150,24 @@ class Liquid(WellsimModel):
         description="Gas-liquid surface tension, dyne/cm. None means DEFAULT_SIGMA_DYNE_CM (30) with a "
         "warning on the result; never a silent default",
     )
+    c_l: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="Liquid speed of sound, ft/s, for the homogeneous frozen (Wallis) mixture sound speed. "
+        "None means DEFAULT_C_L_FT_S (4,900) with a warning on the result",
+    )
 
     @property
     def rho_l_lbm_ft3(self) -> float:
         """Liquid density in the core's lbm/ft3 (1 ppg = 7.480519480 lbm/ft3, exact)."""
         return self.rho_l * LBM_PER_FT3_PER_PPG
+
+    def c_l_or_default(self) -> tuple[float, Optional[str]]:
+        """(c_l in ft/s, warning text or None)."""
+        if self.c_l is not None:
+            return float(self.c_l), None
+        return DEFAULT_C_L_FT_S, (
+            f"liquid.c_l not supplied; liquid speed of sound defaulted to {DEFAULT_C_L_FT_S:g} ft/s"
+        )
 
     def sigma_or_default(self) -> tuple[float, Optional[str]]:
         """(sigma in dyne/cm, warning text or None). The warning must be attached to the result."""

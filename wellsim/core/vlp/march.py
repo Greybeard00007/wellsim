@@ -118,6 +118,9 @@ class MarchResult:
     tpr: np.ndarray | None = None  # pseudo-reduced temperature along the profile
     h_total: np.ndarray | None = None  # adiabatic: h/M + v^2/(2 g_c J) + g z/(g_c J), Btu/lbm (z = -TVD along md)
     area_changes: list[AreaChange] = field(default_factory=list)  # adiabatic: sudden expansions / contractions
+    # M3-2 (two-phase model hook)
+    alpha_g: np.ndarray | None = None  # in-situ gas fraction along the profile
+    regime: list[str] | None = None  # flow regime along the profile
 
     @property
     def min_tpr(self) -> float | None:
@@ -137,6 +140,8 @@ class MarchResult:
             "tpr": None if self.tpr is None else self.tpr.tolist(),
             "h_total": None if self.h_total is None else self.h_total.tolist(),
             "area_changes": [a.as_dict() for a in self.area_changes],
+            "alpha_g": None if self.alpha_g is None else self.alpha_g.tolist(),
+            "regime": None if self.regime is None else list(self.regime),
         }
 
 
@@ -153,6 +158,8 @@ class _Trace:
     conduit: list = field(default_factory=list)
     tpr: list = field(default_factory=list)
     h_total: list = field(default_factory=list)
+    alpha: list = field(default_factory=list)
+    regime: list = field(default_factory=list)
 
     def add(self, x: float, g, conduit: str, z_term: float = 0.0) -> None:
         self.md.append(x)
@@ -167,6 +174,8 @@ class _Trace:
         self.tpr.append(g.tpr)
         h = getattr(g, "h_total", None)
         self.h_total.append(math.nan if h is None else h + z_term)
+        self.alpha.append(getattr(g, "alpha_g", math.nan))
+        self.regime.append(getattr(g, "regime", ""))
 
 
 def march(
@@ -190,6 +199,7 @@ def march(
     t_tol: float = 0.005,
     p_max: float = math.inf,
     k_c: float | None = None,
+    model=None,
 ) -> MarchResult:
     """Integrate the pressure from ``md_start`` to ``md_end`` for mass rate ``w`` (lbm/s).
 
@@ -208,8 +218,19 @@ def march(
     as a Crane loss (``k_c``, None = 0.5 (1 - beta^2)) plus an isentropic deceleration;
     see ``area_change.py``. Otherwise the temperature comes from the prescribed
     ``temperature`` profile and the arithmetic is the pre-3b path unchanged.
+
+    ``model`` (M3-2) replaces the gradient and the area-change solves with an object
+    exposing ``gradient(seg, x, p, t)`` (returning det, dp_ds, dt_ds, mach, h_total ...)
+    and ``area_change(prev_seg, seg, x, p, t, h_local, p_max, k_c)`` (returning
+    p_new, t_new, AreaChange, InternalChoke or None); the integrator, the step control
+    and the choke logic are shared. With ``model`` None every operation of the gas path
+    is unchanged.
     """
-    if correlation != single_phase_gas.NAME:
+    if model is not None:
+        if not adiabatic:
+            raise ValueError("a march model needs adiabatic=True")
+        correlation = model.name
+    elif correlation != single_phase_gas.NAME:
         raise NotImplementedError(f"VLP correlation {correlation!r} lands in M3")
     if md_end == md_start:
         raise ValueError("md_start and md_end are equal")
@@ -242,7 +263,9 @@ def march(
         if pp < p_floor:
             raise _BelowFloor
         n_eval += 1
-        if adiabatic:
+        if model is not None:
+            g = model.gradient(seg, xx, pp, tt)
+        elif adiabatic:
             g = single_phase_gas.gas_gradient_adiabatic(pvt, pp, tt, w, seg)
         else:
             g = single_phase_gas.gas_gradient(pvt, pp, temperature.at(xx), w, seg, k_ratio)
@@ -273,6 +296,8 @@ def march(
             adiabatic=adiabatic, t_end=t if adiabatic else temperature.at(x),
             tpr=np.array(trace.tpr), h_total=np.array(trace.h_total) if adiabatic else None,
             area_changes=area_changes,
+            alpha_g=np.array(trace.alpha) if model is not None else None,
+            regime=list(trace.regime) if model is not None else None,
         )
 
     try:
@@ -287,7 +312,12 @@ def march(
                 # sudden area change (M2.5-4): the state above is known, solve the state below
                 h_local = k1[3].h_total  # h/M + v^2/2 at the boundary, previous conduit
                 try:
-                    if seg.area < prev_area:
+                    if model is not None:
+                        p_new, t_new, ac, choke = model.area_change(prev_seg, seg, x, p, t, h_local, p_max, k_c)
+                        area_changes.append(ac)
+                        if choke is not None:
+                            chokes.append(choke)
+                    elif seg.area < prev_area:
                         # flow-direction expansion (narrower below): Borda-Carnot, subsonic root
                         p_new, t_new, mach_new, choked_here, resid = expansion_borda_carnot(
                             pvt, w, prev_area, seg.area, p, t, h_local, p_max)
