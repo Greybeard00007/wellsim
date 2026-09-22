@@ -85,6 +85,8 @@ keep the test on the stated assumption and record the gap; never tune inputs to 
 - Every search returns a proven bracket: the answer satisfies the criterion and one
   tolerance step the other way does not. Tolerances are relative to the root, never to
   the bracket.
+- Relative differences divide by the smaller value; a gap reads as how much higher the
+  upper value is.
 - Every table printed for the owner fits in 80 columns. Split a wide table into two
   narrower ones, or print one case per block; never let a row wrap.
 - Every end-of-step summary is also written to `out/last_summary.md` (`out/` is
@@ -158,8 +160,8 @@ the gap it was promoted for was the width of a bracket, not a heat-transfer resu
 NOTE: the gaps rw-2 first reported (0.99% arrival, 5.27% geothermal) were measured with
 the pre-ks-2 search and are SUPERSEDED. On corrected rates: surface 60 degF 26.1604
 bbl/min, arrival 82.83 degF 26.7735, geothermal 180 degF 27.9771, so 2.34% and 6.94%
-relative to the lower bound. (The result object's `gap_relative` divides by the larger
-rate and so reads 2.29% for the same pair; the docs quote the lower-bound convention.)
+under the convention above (divide by the smaller). `gap_relative` on the result object
+reports the same 2.34%.
 
 ks-2 (22 Sep 2026, `core/kill.py`): the kill search bracketed to its own tolerance.
 Diagnosis first, read-only, in `out/ks-diagnosis.md`. Two faults, both gone:

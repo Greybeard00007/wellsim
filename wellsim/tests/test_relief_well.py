@@ -494,7 +494,13 @@ def test_rw_wgr_arrival_temperature_and_both_kill_rates(examples_dir, capsys):
     assert hi["q_k_min_bpm"] > lo["q_k_min_bpm"]  # hotter kill fluid needs a higher rate
     assert hi["reported"] is True
     assert result.kill["q_k_min"]["q_k_min_bpm"] == hi["q_k_min_bpm"]
-    assert temp["gap_relative"] < 0.0527  # tighter than the rw-1 surface-to-geothermal gap
+    # the gap divides by the smaller rate (CLAUDE.md convention), so it reads as how much
+    # higher the arrival-bound rate is than the surface one. It must be well inside the
+    # surface-to-geothermal bracket, which is 6.94% on the same convention and corrected rates
+    assert temp["gap_relative"] < 0.0694
+    assert temp["gap_relative"] == pytest.approx(
+        (hi["q_k_min_bpm"] - lo["q_k_min_bpm"]) / lo["q_k_min_bpm"], rel=1e-12
+    )
 
     print(f"\n3d rw_wgr with {arrival['t_hr'] * 60:.0f} min of pumping:")
     print(f"  t_D = alpha t / r_w^2      {arrival['t_d']:14.6f} "
