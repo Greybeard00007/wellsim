@@ -17,7 +17,7 @@ from wellsim.core.vlp.holdup import (
     C0_BUBBLY,
     C0_CHURN,
     C0_SLUG,
-    CHURN_VSG_OVER_VSL,
+    DISPERSED_CEILING_NO_SLIP,
     G_SI,
     annular_transition_velocity,
     dispersed_bubble_velocity,
@@ -86,7 +86,8 @@ def test_slug_drift_ramp_shape():
     [
         (0.2, 2.0, "bubbly"),
         (1.0, 1.0, "slug"),
-        (5.0, 1.0, "churn"),
+        (5.0, 1.0, "slug"),
+        (25.0, 1.0, "churn"),
         (100.0, 1.0, "annular"),
         (5.0, 30.0, "dispersed_bubbly"),
         (0.0, 1.0, "liquid"),
@@ -109,9 +110,7 @@ def test_regimes_and_zuber_findlay_identity(v_sg, v_sl, expect):
         "bubbly": C0_BUBBLY, "dispersed_bubbly": C0_BUBBLY, "slug": C0_SLUG,
         "churn": C0_CHURN, "annular": C0_ANNULAR, "liquid": 1.0, "gas": 1.0,
     }[expect]
-    # M3-1c: C0 is blended near a switch; the (1, 1) slug point sits 7% below the churn
-    # line, so its C0 is 1.191 rather than 1.2.
-    assert r.c0 == pytest.approx(expected_c0, abs=0.02)
+    assert r.c0 == pytest.approx(expected_c0, abs=0.02)  # blend leak near a switch
     assert r.warnings == ()
 
 
@@ -119,15 +118,14 @@ def test_bubbly_to_slug_boundary_reproduces_hasan_kabir_coefficients():
     # COMPUTED: alpha_bubbly = 0.25 with C0 = 1.2 gives v_sg = (0.3 v_sl + 0.25 v_d)/0.7
     # = 0.4286 v_sl + 0.3571 v_d; Hasan-Kabir print 0.429 and 0.357 (MEMORY). M3-1d: the
     # switch is a hard step in the name only; C0 and v_d are continuous through it.
-    v_sl = 3.0  # slug exists at this v_sl (churn line 1.08 v_sl lies above v_crit)
+    v_sl = 3.0
     v_d = harmathy_rise_velocity(RHO_G, RHO_L, SIGMA)
     v_crit = (0.3 * v_sl + 0.25 * v_d) / 0.7
     assert v_crit == pytest.approx(0.429 * v_sl + 0.357 * v_d, rel=2e-3)
     below = holdup(v_crit * (1 - 1e-10), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
     above = holdup(v_crit * (1 + 1e-10), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
     assert below.regime == "bubbly" and above.regime == "slug"
-    assert below.regime_weight == 1.0 and above.regime_weight > 0.9999  # churn logistic leak 3.5e-5
-    # The blended alpha at the switch is 0.25 + 2.5e-7 (slug-churn C0 logistic leak 1.8e-6).
+    assert below.regime_weight == 1.0 and above.regime_weight > 0.9999
     assert below.alpha_g == pytest.approx(0.25, abs=1e-6)
     assert abs(above.c0 - below.c0) < 1e-9 and abs(above.v_d - below.v_d) < 1e-9
     assert above.v_d == pytest.approx(v_d, abs=1e-5)  # the ramp starts at v_H
@@ -137,15 +135,19 @@ def test_bubbly_to_slug_boundary_reproduces_hasan_kabir_coefficients():
 
 
 def test_slug_churn_boundary_and_annular_alpha():
+    # M3-1e: churn needs v_m > v_ms and v_sg > 1.08 v_sl; at v_sl = 3 the dispersed line
+    # binds (v_ms - v_sl = 15.7 ft/s > 3.24), so the logistic is centred there.
     v_sl = 3.0
-    v_ch = CHURN_VSG_OVER_VSL * v_sl
+    v_ch = dispersed_bubble_velocity(RHO_G, RHO_L, MU_L, SIGMA, D_O) - v_sl
+    assert v_ch > DISPERSED_CEILING_NO_SLIP * v_sl
     v_h, v_tb = harmathy_rise_velocity(RHO_G, RHO_L, SIGMA), taylor_bubble_velocity(RHO_G, RHO_L, D_O)
     slug = holdup(0.8 * v_ch, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
     churn = holdup(1.2 * v_ch, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
     at = holdup(v_ch, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
     assert slug.regime == "slug" and churn.regime == "churn"
-    for r in (slug, churn, at):  # churn uses the slug drift ramp
-        assert r.v_d == pytest.approx(slug_drift(r.alpha_g, v_h, v_tb), rel=1e-6)
+    assert holdup(1.2 * DISPERSED_CEILING_NO_SLIP * v_sl, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O).regime == "slug"
+    for r in (slug, churn, at):  # churn uses the slug drift ramp (annular logistic leaks 6e-6 at 19 ft/s)
+        assert r.v_d == pytest.approx(slug_drift(r.alpha_g, v_h, v_tb), rel=1e-4)
     assert at.c0 == pytest.approx(0.5 * (C0_SLUG + C0_CHURN), abs=1e-3)
     v_ann = annular_transition_velocity(RHO_G, RHO_L, SIGMA)
     # COMPUTED: 3.1 (9.80665 * 0.072 * 996.8 / 1.2^2)^0.25 = 14.6 m/s for air-water.
@@ -156,18 +158,20 @@ def test_slug_churn_boundary_and_annular_alpha():
     assert r.alpha_g == pytest.approx(v_ann * 1.5 / (v_ann * 1.5 + v_sl), rel=1e-4)
 
 
-def test_bubbly_to_churn_direct_switch_keeps_c0_continuous():
-    # At v_sl = 0.2 the churn line (1.08 v_sl) lies below the bubbly-slug switch, so churn
-    # follows bubbly directly: v_d is continuous by the ramp and C0 keeps its logistic.
+def test_low_v_sl_switch_is_bubbly_to_slug_and_continuous():
+    # M3-1e: at v_sl = 0.2 the no-slip ceiling 1.08 v_sl lies below the bubbly-slug switch
+    # but the dispersed line does not (v_ms - v_sl = 13.7 ft/s), so slug follows bubbly and
+    # churn starts only at the dispersed line.
     v_sl = 0.2
     v_h = harmathy_rise_velocity(RHO_G, RHO_L, SIGMA)
     v_tr = (0.3 * v_sl + 0.25 * v_h) / 0.7
-    assert v_tr > CHURN_VSG_OVER_VSL * v_sl
+    assert DISPERSED_CEILING_NO_SLIP * v_sl < v_tr < dispersed_bubble_velocity(RHO_G, RHO_L, MU_L, SIGMA, D_O) - v_sl
     lo = holdup(v_tr * (1 - 1e-10), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
     hi = holdup(v_tr * (1 + 1e-10), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
-    assert lo.regime == "bubbly" and hi.regime == "churn"
+    assert lo.regime == "bubbly" and hi.regime == "slug"
     assert abs(hi.c0 - lo.c0) < 1e-9 and abs(hi.v_d - lo.v_d) < 1e-9 and abs(hi.alpha_g - lo.alpha_g) < 1e-9
-    assert lo.c0 == pytest.approx(0.5 * (C0_BUBBLY + C0_CHURN), abs=1e-6)
+    assert holdup(10.0, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O).regime == "slug"
+    assert holdup(20.0, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O).regime == "churn"
 
 
 def test_single_phase_gas_guard():

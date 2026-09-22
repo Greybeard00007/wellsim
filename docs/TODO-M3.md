@@ -118,6 +118,10 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
 - M3-1d (21 Sep 2026): slug and churn drift ramps linearly in alpha_g from the Harmathy
   velocity at 0.25 to the Taylor-bubble velocity at 0.52; implicit alpha_g by damped
   fixed point (1e-8, cap 50). Monotone on 3 to 17.5 in, vertical and 30 degrees, with
-  the single 0.05 blend width. Top hand check: CHURN_VSG_OVER_VSL (narrow slug regime).
+  the single 0.05 blend width.
+- M3-1e (21 Sep 2026): slug-to-churn requires v_m > v_ms (Taitel dispersed line) and
+  v_sg > 1.08 v_sl (the 0.52 ceiling in no-slip form), per Hasan, Kabir and Sayarpour
+  2010 appendix A (FETCHED by the owner). Slug now spans 0.72 to 17.7 ft/s at v_sl = 1,
+  6 in. Top hand check: the Taitel v_ms constants.
 - M3-2: march hands off to the single-phase gas solver when case.liquid is absent or
   v_sl = 0.

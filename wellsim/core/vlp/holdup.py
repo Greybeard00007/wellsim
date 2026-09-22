@@ -53,23 +53,29 @@ Regime rule at a given (v_sg, v_sl), in the order tested:
     0. v_sl = 0 -> "gas" (alpha_g = 1, C0 = 1, v_d = 0); v_sg = 0 -> "liquid" (alpha_g = 0)
     1. v_sg > 3.1 [g sigma (rho_l - rho_g) / rho_g^2]^0.25   -> annular
        (Taitel, Barnea and Dukler 1980, adopted by Hasan-Kabir; MEMORY)
-    2. v_m > 4.0 d^0.429 (sigma/rho_l)^0.089 nu_l^-0.072 [g (rho_l - rho_g)/rho_l]^0.446
-       and alpha_bubbly < 0.52                      -> dispersed_bubbly
-       (Taitel et al. 1980 dispersed-bubble line; MEMORY; d is the hydraulic diameter)
-    3. alpha_bubbly <= 0.25                          -> bubbly
+    2. v_m > v_ms = 4.0 D^0.429 (sigma/rho_l)^0.089 nu_l^-0.072 [g (rho_l - rho_g)/rho_l]^0.446
+       (SI; Taitel, Barnea and Dukler 1980 dispersed-bubble mixture velocity, MEMORY,
+       NEEDS HAND CHECK on the constants; D is the hydraulic diameter in annuli, COMPUTED)
+       and alpha_bubbly < 0.52                      -> dispersed_bubbly (bubbly coefficients)
+    3. v_m > v_ms and v_sg > 1.08 v_sl               -> churn
+       (M3-1e: both conditions, the two-condition structure FETCHED by the owner from Hasan,
+       Kabir and Sayarpour 2010, J. Pet. Sci. Eng., appendix A, eqs A-17 and A-18; 1.08 is
+       the 0.52 dispersed ceiling in no-slip form, 0.52/0.48, `DISPERSED_CEILING_NO_SLIP`)
+    4. alpha_bubbly <= 0.25                          -> bubbly
        (owner-specified rule; at vertical it is Hasan-Kabir's v_sg = 0.429 v_sl + 0.357 v_d;
        inclined, the sin theta sits on v_d only, where Hasan-Kabir's deviated-well form
        multiplies the whole right-hand side)
-    4. v_sg > CHURN_VSG_OVER_VSL * v_sl              -> churn, else slug
-       (Hasan-Kabir 1988 as recalled from Brill and Mukherjee; MEMORY, NEEDS HAND CHECK:
-       it leaves an implausibly narrow slug regime, 0.72 to 1.08 ft/s at v_sl = 1 ft/s;
-       the constant is exposed so it can be corrected in one place)
+    5. otherwise                                     -> slug
+       (so slug spans from the 0.25 switch up to the dispersed line: 0.72 to 17.7 ft/s at
+       v_sl = 1 ft/s in a 6 in pipe)
 
 Blended switches (M3-1c, COMPUTED, our choice). At fixed v_sl the rule above is
 piecewise constant in v_sg with breakpoints v_tr,k, each solved from the same rule
 (alpha_bubbly = 0.25 gives v_tr = (0.3 v_sl + 0.25 v_H)/0.7, i.e. 0.429 v_sl + 0.357 v_H;
-alpha_bubbly = 0.52 the dispersed cap; v_m = v_db the dispersed line; v_sg = 1.08 v_sl
-the churn line; v_sg = v_annular). Every switch except the bubbly-slug one (continuous
+alpha_bubbly = 0.52 the dispersed cap; v_m = v_ms the dispersed line; v_sg = 1.08 v_sl
+the no-slip ceiling; v_sg = v_annular). The slug-churn logistic is centred on whichever
+of the two churn conditions is binding at the current v_sl (the breakpoint where the
+rule flips). Every switch except the bubbly-slug one (continuous
 by the ramp; a hard step in the regime name) is blended with a logistic in v_sg,
 
     w_k = 1 / (1 + exp(-(v_sg - v_tr,k) / (0.05 v_tr,k)))
@@ -93,7 +99,7 @@ from dataclasses import dataclass
 
 __all__ = [
     "Holdup", "HoldupConvergenceError", "holdup", "NAME", "DEFAULT_SIGMA_DYNE_CM",
-    "CHURN_VSG_OVER_VSL", "REGIMES", "slug_drift",
+    "DISPERSED_CEILING_NO_SLIP", "REGIMES", "slug_drift",
 ]
 
 NAME = "hasan_kabir_drift_flux"
@@ -119,7 +125,9 @@ ALPHA_BUBBLY_TO_SLUG = 0.25  # owner rule; Hasan et al. 1988 (FETCHED via arXiv)
 ALPHA_DISPERSED_MAX = 0.52  # MEMORY: Taitel et al. 1980
 DISPERSED_COEF = 4.0  # MEMORY: Taitel et al. 1980 eq. for the dispersed-bubble line
 ANNULAR_COEF = 3.1  # MEMORY: Taitel et al. 1980 (Kutateladze-type criterion)
-CHURN_VSG_OVER_VSL = 1.08  # MEMORY, NEEDS HAND CHECK (top of the list): Hasan-Kabir 1988 slug-churn line
+DISPERSED_CEILING_NO_SLIP = 1.08  # the 0.52 dispersed ceiling in homogeneous form, 0.52/0.48 = 1.083, as
+# Hasan-Kabir print it: v_sg > 1.08 v_sl is the second of the two slug-to-churn conditions (FETCHED via the
+# owner from Hasan, Kabir and Sayarpour 2010, J. Pet. Sci. Eng., appendix A, eqs A-17 and A-18)
 BLEND_WIDTH = 0.05  # COMPUTED (owner's choice, M3-1c): logistic width as a fraction of v_tr
 RAMP_ALPHA_LO, RAMP_ALPHA_HI = ALPHA_BUBBLY_TO_SLUG, ALPHA_DISPERSED_MAX  # M3-1d slug drift ramp
 FIXED_POINT_TOL = 1.0e-8  # owner rule, M3-1d
@@ -249,11 +257,14 @@ class _Ctx:
             return "annular"
         v_m = v_sg + self.v_sl
         alpha_b = v_sg / (C0_BUBBLY * v_m + self.v_d_bubbly)
-        if v_m > self.v_dispersed and alpha_b < ALPHA_DISPERSED_MAX:
-            return "dispersed_bubbly"
+        if v_m > self.v_dispersed:
+            if alpha_b < ALPHA_DISPERSED_MAX:
+                return "dispersed_bubbly"
+            if v_sg > DISPERSED_CEILING_NO_SLIP * self.v_sl:
+                return "churn"
         if alpha_b <= ALPHA_BUBBLY_TO_SLUG:
             return "bubbly"
-        return "churn" if v_sg > CHURN_VSG_OVER_VSL * self.v_sl else "slug"
+        return "slug"
 
     def v_sg_at_alpha_bubbly(self, alpha: float) -> float:
         # alpha = v_sg / (C0 (v_sg + v_sl) + v_d)  ->  v_sg = alpha (C0 v_sl + v_d) / (1 - alpha C0)
@@ -268,7 +279,7 @@ class _Ctx:
             v_bs,
             self.v_sg_at_alpha_bubbly(ALPHA_DISPERSED_MAX),
             self.v_dispersed - self.v_sl,
-            CHURN_VSG_OVER_VSL * self.v_sl,
+            DISPERSED_CEILING_NO_SLIP * self.v_sl,
             self.v_annular,
         ]
         cands = sorted({c for c in cands if c > 0.0})
