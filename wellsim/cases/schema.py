@@ -206,6 +206,43 @@ class LiquidInflow(WellsimModel):
         return max(0.0, self.productivity_index * (p_res - pwf))
 
 
+class DynamicKill(WellsimModel):
+    """Dynamic kill with a Newtonian kill fluid injected into the blowing well (M3-4).
+    Relief-well hydraulics and pump pressure are a later item (the M5 `kill` block)."""
+    rho_k: Annotated[MudWeight, Field(
+        ge=MIN_KILL_FLUID_PPG, le=MAX_KILL_FLUID_PPG,
+        description="Kill-fluid density, ppg (bare numbers outside 6 to 25 ppg are a units mistake)",
+    )]
+    mu_k: Annotated[Viscosity, Field(gt=0, description="Kill-fluid viscosity, cp (Newtonian)")]
+    cp_k: Annotated[float, Field(gt=0, description="Kill-fluid heat capacity, Btu/(lbm degF)")] = 1.0
+    z_inj: Optional[Annotated[Length, Field(gt=0)]] = Field(
+        default=None, description="Injection depth, ft TVD; None means the sandface"
+    )
+    rate_bpm: Optional[Annotated[float, Field(ge=0)]] = Field(
+        default=None, description="Injection rate, bbl/min, to evaluate the well at (None: only q_k_min is searched)"
+    )
+    find_min_rate: bool = Field(
+        default=True, description="Search q_k_min (10 to 30 s per solve); False reports only the static hold, "
+        "the Blount-Soeiinah rate and, if rate_bpm is given, the solve at that rate"
+    )
+    sigma: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="Kill-fluid gas-liquid surface tension, dyne/cm; None means 30 with a warning"
+    )
+    c_k: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="Kill-fluid speed of sound, ft/s; None means 4,900 with a warning"
+    )
+
+    def sigma_or_default(self) -> tuple[float, Optional[str]]:
+        if self.sigma is not None:
+            return float(self.sigma), None
+        return DEFAULT_SIGMA_DYNE_CM, f"dynamic_kill.sigma not supplied; defaulted to {DEFAULT_SIGMA_DYNE_CM:g} dyne/cm"
+
+    def c_or_default(self) -> tuple[float, Optional[str]]:
+        if self.c_k is not None:
+            return float(self.c_k), None
+        return DEFAULT_C_L_FT_S, f"dynamic_kill.c_k not supplied; defaulted to {DEFAULT_C_L_FT_S:g} ft/s"
+
+
 # --- well -----------------------------------------------------------------------
 
 class SurveyPoint(WellsimModel):
@@ -500,7 +537,13 @@ class Case(WellsimModel):
     exit: Exit = Field(default_factory=Exit)
     temperature: TemperatureModel = Field(default_factory=TemperatureModel)
     kill: Optional[Kill] = None
+    dynamic_kill: Optional[DynamicKill] = Field(
+        default=None, description="M3-4: dynamic kill of the blowing well with a Newtonian kill fluid"
+    )
     options: Options = Field(default_factory=Options)
+
+    def md_to_tvd_safe(self, md: float) -> float:
+        return self.well.md_to_tvd(md)
 
     @model_validator(mode="after")
     def _check(self) -> "Case":
@@ -511,6 +554,9 @@ class Case(WellsimModel):
             self.reservoir.datum_tvd = self.well.md_to_tvd(self.reservoir.depth_md)
         elif self.reservoir.datum_tvd > self.well.md_to_tvd(td) + _DEPTH_TOL_FT:
             raise ValueError("reservoir datum_tvd cannot be below the TVD of total_depth_md")
+        if self.dynamic_kill is not None and self.dynamic_kill.z_inj is not None:
+            if self.dynamic_kill.z_inj > self.md_to_tvd_safe(self.reservoir.depth_md) + _DEPTH_TOL_FT:
+                raise ValueError("dynamic_kill.z_inj (TVD) cannot be below the sandface")
         if self.liquid_inflow is not None and self.liquid is None:
             raise ValueError("liquid_inflow needs the liquid block (rho_l, mu_l, cp_l, sigma, c_l)")
         has_string = self.well.string is not None

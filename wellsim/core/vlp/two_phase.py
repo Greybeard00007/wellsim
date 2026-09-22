@@ -624,6 +624,11 @@ class Outflow:
     warnings: list[str] = field(default_factory=list)
     w_gas: float = 0.0
     w_liquid: float = 0.0
+    # M3-4 injection bookkeeping
+    w_kill: float = 0.0
+    md_inj: float | None = None
+    p_inj: float | None = None
+    t_inj: float | None = None
 
     @property
     def pwf(self) -> float | None:
@@ -685,14 +690,35 @@ def _gas_outflow(case: "Case", pvt, q_gas, segments, a_exit, a_exit_geom, cd, re
     return out
 
 
-def outflow_profile(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, *, p_in: float | None = None) -> Outflow:
+def march_leg(case: "Case", pvt, liq: LiquidProps, w_g: float, w_l: float, p_start: float, t_start: float,
+              md_start: float, md_end: float) -> MarchResult:
+    """A two-phase march from a known state (M3-4: the leg below an injection point)."""
+    from wellsim.core.geometry import flow_path_segments
+
+    res, num = case.reservoir, case.options.numerics
+    segments = flow_path_segments(case.well, case.flow_path, res.depth_md)
+    model = TwoPhaseModel(pvt, liq, w_g, w_l)
+    return march(
+        pvt, segments, None, w_g + w_l, p_start, md_start, md_end,
+        max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol,
+        adiabatic=True, t_start=t_start, t_tol=num.vlp_temperature_tol, p_max=res.pressure, model=model,
+    )
+
+
+def outflow_profile(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, *, p_in: float | None = None,
+                    liquid: LiquidProps | None = None, h_total: float | None = None,
+                    md_end: float | None = None) -> Outflow:
     """Exit state and downward march for a gas rate (Mscf/d) and a liquid mass rate (lbm/s).
     No inflow: the reservoir block supplies only the depth, the temperature and the
     pressure ceiling / throttle inlet state. ``p_in`` (psia) overrides the inlet pressure
     of the enthalpy datum when ``temperature.sandface_jt`` is False.
 
-    Hand-off: with ``case.liquid`` absent or ``w_liquid`` <= 0 this is the single-phase
-    gas path of the solver, unchanged."""
+    Hand-off: with ``case.liquid`` absent (and no ``liquid`` override) or ``w_liquid`` <= 0
+    this is the single-phase gas path of the solver, unchanged.
+
+    M3-4 overrides: ``liquid`` replaces the schema liquid properties (a mixed stream above an
+    injection point), ``h_total`` the total enthalpy at the surface datum, ``md_end`` the
+    depth the march stops at. Omitted, the M3-3 arithmetic is unchanged."""
     from dataclasses import replace
 
     from wellsim.core.geometry import exit_area, flow_path_segments
@@ -706,12 +732,12 @@ def outflow_profile(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, *, p
     a_exit = cd * a_exit_geom
     restricted_exit = case.exit.exit_id is not None and a_exit < segments[0].area
     d_exit_in = case.exit.exit_id if case.exit.exit_id is not None else segments[0].d_hyd
-    if case.liquid is None or w_liquid <= 0.0:
+    if (case.liquid is None and liquid is None) or w_liquid <= 0.0:
         return _gas_outflow(case, pvt, q_gas_mscfd, segments, a_exit, a_exit_geom, cd, restricted_exit, d_exit_in, p_in)
     if tm.model != "adiabatic" or case.exit.k_override is not None:
         raise NotImplementedError("the two-phase march (M3-2) needs temperature.model 'adiabatic' without k_override")
 
-    liq = LiquidProps.from_schema(case.liquid)
+    liq = liquid if liquid is not None else LiquidProps.from_schema(case.liquid)
     w_g = gas_mass_rate(q_gas_mscfd, pvt.gas_sg)
     w = w_g + w_liquid
     m_gas = M_AIR * pvt.gas_sg
@@ -720,7 +746,7 @@ def outflow_profile(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, *, p
     x_g = w_g / w
     h_in = x_g * (enthalpy(pvt, p_h, res.temperature) / m_gas if w_g > 0.0 else 0.0) \
         + (1.0 - x_g) * liq.h_l(p_h, res.temperature)
-    ht = h_in - tvd_res / J
+    ht = h_in - tvd_res / J if h_total is None else h_total
     out = Outflow(exit=None, profile=None, two_phase=True, h_total=ht, warnings=list(liq.warnings),
                   w_gas=w_g, w_liquid=w_liquid)
     top = segments[0]
@@ -746,7 +772,7 @@ def outflow_profile(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, *, p
                           "p_conduit": p0, "t_conduit": t0, "mach_conduit": mach0, "residual": resid})
     model = TwoPhaseModel(pvt, liq, w_g, w_liquid)
     out.profile = march(
-        pvt, segments, None, w, p0, 0.0, res.depth_md,
+        pvt, segments, None, w, p0, 0.0, res.depth_md if md_end is None else md_end,
         max_step=num.vlp_max_segment, p_tol=num.vlp_pressure_tol,
         adiabatic=True, t_start=t0, t_tol=num.vlp_temperature_tol, p_max=res.pressure, model=model,
     )

@@ -1,0 +1,506 @@
+"""Dynamic kill with a Newtonian kill fluid (M3-4). Blowing well only: the kill fluid is
+injected at z_inj (TVD, default the sandface) at a given rate; relief-well hydraulics and
+pump pressure are a later item (docs/TODO-M3.md).
+
+Column model (COMPUTED, our choice): above z_inj the liquid is the formation liquid plus
+the kill fluid with mass-weighted properties (specific volume, viscosity, heat capacity,
+surface tension and speed of sound all mass-weighted); below z_inj the formation stream
+alone. The march cannot change the rate mid-conduit, so the outflow is two legs: the
+exit down to z_inj with the mixed stream, then z_inj down to the sandface with the
+formation stream. The kill fluid enters at the stream's own temperature at z_inj (no
+injection-temperature model yet), so the mixed stream's total enthalpy at the surface
+datum is
+
+    H_above = [(w_g + w_l) H_form + w_k (h_k(p_inj, T_inj) - TVD_inj/J)] / (w_g + w_l + w_k)
+
+with H_form the formation stream's value (reservoir throttle) and (p_inj, T_inj) the leg-1
+end state; (p_inj, T_inj) is found by a short fixed-point iteration (it enters only through
+h_k). With w_k = 0 the outflow is exactly ``outflow_profile`` (M3-3 path).
+
+Kill criterion (owner's rule): the well is dynamically killed at q_k when the nodal solve
+with q_k injected returns no roots (the outflow curve lies above the inflow curve at
+every sandface pressure between ambient and reservoir pressure). q_k_min is the smallest
+such rate, found by bracketing (doubling or halving from the Blount-Soeiinah rate) and
+bisection to 1% relative on q_k. The search uses a coarser sandface-pressure scan than
+the reported solve; the final q_k_min is confirmed with the full scan and the bisection
+continues upward if the full scan finds a root.
+
+Reported with every kill rate:
+
+    Blount-Soeiinah rate (MEMORY attribution: Blount and Soeiinah, World Oil 1981, the
+    dynamic-kill rate at which the single-phase kill column from z_inj to the exit,
+    hydrostatic plus Moody friction, matches the reservoir pressure at the sandface).
+    Static hold: 0.052 rho_k TVD_res against p_r, margin in psi; when it fails the
+    result carries the warning "dynamically dead only".
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from wellsim.core.exit import G_C, gas_mass_rate
+from wellsim.core.friction import darcy_friction_factor, reynolds_number
+from wellsim.core.geometry import flow_path_segments
+from wellsim.core.nodal import NodalResult, find_operating_point_pwf
+from wellsim.core.numerics import brent
+from wellsim.core.pvt.base import M_AIR, P_SC
+from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, T_REF, enthalpy
+from wellsim.core.vlp import two_phase as tp
+from wellsim.core.vlp.march import MarchResult
+
+if TYPE_CHECKING:
+    from wellsim.cases.schema import Case, DynamicKill
+
+__all__ = ["KillFluid", "kill_mass_rate", "mixed_liquid", "injection_md", "static_hold", "blount_soeiinah",
+           "outflow_with_kill", "kill_nodal", "min_kill_rate", "kill_analysis", "kill_sweep", "PSI_PER_PPG_FT"]
+
+PSI_PER_PPG_FT = 0.052  # owner's hydrostatic constant (0.0519 exact from 7.4805 lbm/ft3 per ppg / 144)
+_FT3_PER_BBL = 5.614583
+LBM_PER_FT3_PER_PPG = 7.480519480
+
+
+@dataclass(frozen=True)
+class KillFluid:
+    rho: float  # lbm/ft3
+    mu: float  # cp
+    cp: float  # Btu/(lbm degF)
+    sigma: float  # dyne/cm
+    c: float  # ft/s
+    warnings: tuple[str, ...] = ()
+
+    @classmethod
+    def from_schema(cls, dk: "DynamicKill") -> "KillFluid":
+        sigma, w1 = dk.sigma_or_default()
+        c, w2 = dk.c_or_default()
+        return cls(dk.rho_k * LBM_PER_FT3_PER_PPG, dk.mu_k, dk.cp_k, sigma, c, tuple(w for w in (w1, w2) if w))
+
+    @property
+    def rho_ppg(self) -> float:
+        return self.rho / LBM_PER_FT3_PER_PPG
+
+    def h(self, p: float, t: float) -> float:
+        """Btu/lbm, same reference as the formation liquid (COMPUTED)."""
+        return self.cp * (t - T_REF) + 144.0 * (p - P_SC) / (self.rho * J)
+
+    def as_liquid(self) -> tp.LiquidProps:
+        return tp.LiquidProps(self.rho, self.mu, self.cp, self.sigma, self.c)
+
+
+def kill_mass_rate(q_bpm: float, rho: float) -> float:
+    """lbm/s from bbl/min at the kill-fluid density (lbm/ft3)."""
+    return q_bpm * _FT3_PER_BBL / 60.0 * rho
+
+
+def mixed_liquid(liq_form: tp.LiquidProps | None, w_l: float, kill: KillFluid, w_k: float) -> tp.LiquidProps:
+    """Liquid above z_inj: formation liquid plus kill fluid, mass-weighted (COMPUTED)."""
+    if w_l <= 0.0 or liq_form is None:
+        return kill.as_liquid()
+    x_k = w_k / (w_l + w_k)
+    x_l = 1.0 - x_k
+    rho = 1.0 / (x_l / liq_form.rho_l + x_k / kill.rho)
+    return tp.LiquidProps(
+        rho, x_l * liq_form.mu_l + x_k * kill.mu, x_l * liq_form.cp_l + x_k * kill.cp,
+        x_l * liq_form.sigma + x_k * kill.sigma, x_l * liq_form.c_l + x_k * kill.c,
+    )
+
+
+def injection_md(case: "Case", z_inj_tvd: float | None) -> float:
+    """Measured depth of the injection point from its TVD (bisection on the survey);
+    None means the sandface."""
+    res = case.reservoir
+    if z_inj_tvd is None:
+        return float(res.depth_md)
+    tvd_res = case.well.md_to_tvd(res.depth_md)
+    if z_inj_tvd >= tvd_res:
+        return float(res.depth_md)
+    if z_inj_tvd <= 0.0:
+        raise ValueError("z_inj must be above the sandface and below surface")
+    lo, hi = 0.0, float(res.depth_md)
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        if case.well.md_to_tvd(mid) < z_inj_tvd:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def static_hold(case: "Case", kill: KillFluid) -> dict[str, Any]:
+    """0.052 rho_k TVD_res against p_r (ambient excluded, conservative)."""
+    tvd = case.well.md_to_tvd(case.reservoir.depth_md)
+    p_hyd = PSI_PER_PPG_FT * kill.rho_ppg * tvd
+    margin = p_hyd - case.reservoir.pressure
+    return {"rho_k_ppg": kill.rho_ppg, "tvd_ft": tvd, "p_hydrostatic_psi": p_hyd, "p_res_psia": case.reservoir.pressure,
+            "margin_psi": margin, "ok": margin >= 0.0}
+
+
+def _column_pressure(case: "Case", kill: KillFluid, md_inj: float, q_bpm: float) -> tuple[float, list[dict]]:
+    """Sandface pressure of the single-phase kill column from the exit to md_inj at rate
+    q_bpm: ambient + hydrostatic + Moody friction, segment by segment."""
+    res = case.reservoir
+    segments = flow_path_segments(case.well, case.flow_path, res.depth_md)
+    q_ft3 = q_bpm * _FT3_PER_BBL / 60.0
+    p = case.exit.ambient_pressure
+    rows = []
+    for seg in segments:
+        top, bottom = seg.top_md, min(seg.bottom_md, md_inj)
+        if bottom <= top:
+            continue
+        length = bottom - top
+        tvd = case.well.md_to_tvd(bottom) - case.well.md_to_tvd(top)
+        v = q_ft3 / seg.area
+        re = reynolds_number(kill.rho, v, seg.d_ft, kill.mu) if v > 0.0 else 0.0
+        f = darcy_friction_factor(re, seg.rel_rough) if re > 0.0 else 0.0
+        dp_hyd = kill.rho * tvd / 144.0
+        dp_fric = f * kill.rho * v * v / (2.0 * G_C * seg.d_ft) / 144.0 * length
+        p += dp_hyd + dp_fric
+        rows.append({"conduit": seg.conduit, "length_ft": length, "tvd_ft": tvd, "v_ft_s": v, "re": re, "f": f,
+                     "dp_hydrostatic_psi": dp_hyd, "dp_friction_psi": dp_fric})
+    return p, rows
+
+
+def blount_soeiinah(case: "Case", kill: KillFluid, md_inj: float, q_hi: float = 1000.0) -> dict[str, Any]:
+    """Kill rate (bbl/min) at which the single-phase kill column from z_inj to the exit
+    gives p_r at the sandface (MEMORY attribution: Blount and Soeiinah 1981). Zero when
+    the static column already exceeds p_r. The column below z_inj is the formation liquid
+    (or static gas) and is not part of the criterion, which is the owner's definition."""
+    p_r = case.reservoir.pressure
+    p0, rows0 = _column_pressure(case, kill, md_inj, 0.0)
+    if p0 >= p_r:
+        return {"q_bpm": 0.0, "p_static_psia": p0, "segments": rows0, "static_exceeds_p_res": True}
+
+    def g(q):
+        return _column_pressure(case, kill, md_inj, q)[0] - p_r
+
+    a, fa = 0.0, p0 - p_r
+    b = 1.0
+    fb = g(b)
+    while fb < 0.0:
+        a, fa = b, fb
+        b *= 2.0
+        if b > q_hi:
+            return {"q_bpm": math.inf, "p_static_psia": p0, "segments": rows0, "static_exceeds_p_res": False}
+        fb = g(b)
+    q = brent(g, a, b, fa=fa, fb=fb, xtol=1e-6, rtol=1e-10)
+    p, rows = _column_pressure(case, kill, md_inj, q)
+    return {"q_bpm": q, "p_static_psia": p0, "p_sandface_psia": p, "segments": rows, "static_exceeds_p_res": False}
+
+
+# --- outflow with injection --------------------------------------------------------------------
+
+def _concat_profiles(a: MarchResult, b: MarchResult) -> MarchResult:
+    def cat(x, y):
+        return None if x is None or y is None else np.concatenate([x, y])
+
+    return MarchResult(
+        md=cat(a.md, b.md), p=cat(a.p, b.p), t=cat(a.t, b.t), rho=cat(a.rho, b.rho), v=cat(a.v, b.v),
+        mach=cat(a.mach, b.mach), re=cat(a.re, b.re), f=cat(a.f, b.f), conduit=list(a.conduit) + list(b.conduit),
+        p_end=b.p_end, md_end=b.md_end, ok=a.ok and b.ok, message=b.message or a.message, steps=a.steps + b.steps,
+        evaluations=a.evaluations + b.evaluations, correlation=a.correlation, choked_md=b.choked_md or a.choked_md,
+        chokes=list(a.chokes) + list(b.chokes), rejected=a.rejected + b.rejected, adiabatic=True, t_end=b.t_end,
+        tpr=cat(a.tpr, b.tpr), h_total=cat(a.h_total, b.h_total), area_changes=list(a.area_changes) + list(b.area_changes),
+        alpha_g=cat(a.alpha_g, b.alpha_g), regime=(list(a.regime) + list(b.regime)) if a.regime is not None else None,
+    )
+
+
+def _static_below(case: "Case", pvt, liq_form: tp.LiquidProps | None, p_inj: float, t_inj: float,
+                  md_inj: float) -> float:
+    """Sandface pressure below z_inj with no formation flow: a static column of the
+    formation liquid if the case has one, else a static gas column at reservoir
+    temperature (RK4 in TVD, COMPUTED)."""
+    res = case.reservoir
+    dz = case.well.md_to_tvd(res.depth_md) - case.well.md_to_tvd(md_inj)
+    if liq_form is not None:
+        return p_inj + liq_form.rho_l * dz / 144.0
+
+    def grad(p):
+        return pvt.state(p, res.temperature).rho_g / 144.0
+
+    p, h = p_inj, dz / 20.0
+    for _ in range(20):
+        k1 = grad(p)
+        k2 = grad(p + 0.5 * h * k1)
+        k3 = grad(p + 0.5 * h * k2)
+        k4 = grad(p + h * k3)
+        p += h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0
+    return p
+
+
+def outflow_with_kill(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, kill: KillFluid, w_k: float,
+                      md_inj: float, liq_form: tp.LiquidProps | None, t_tol: float = 0.2,
+                      p_inj_guess: float | None = None) -> tp.Outflow:
+    """Exit state and sandface pressure with w_k (lbm/s) of kill fluid injected at md_inj.
+    w_k = 0 is exactly outflow_profile (M3-3). ``p_inj_guess`` seeds the enthalpy iteration
+    (the scanned sandface pressure is a good seed when z_inj is the sandface)."""
+    if w_k <= 0.0:
+        return tp.outflow_profile(case, pvt, q_gas_mscfd, w_liquid)
+    res, tm = case.reservoir, case.temperature
+    md_res = float(res.depth_md)
+    tvd_res = case.well.md_to_tvd(md_res)
+    tvd_inj = case.well.md_to_tvd(md_inj)
+    w_g = gas_mass_rate(q_gas_mscfd, pvt.gas_sg)
+    w_f = w_g + w_liquid
+    w_total = w_f + w_k
+    liq_mix = mixed_liquid(liq_form, w_liquid, kill, w_k)
+    m_gas = M_AIR * pvt.gas_sg
+    h_form = 0.0
+    if w_f > 0.0:
+        x_g = w_g / w_f
+        h_in = x_g * (enthalpy(pvt, res.pressure, res.temperature) / m_gas if w_g > 0.0 else 0.0)
+        if w_liquid > 0.0:
+            h_in += (1.0 - x_g) * liq_form.h_l(res.pressure, res.temperature)
+        h_form = h_in - tvd_res / J
+    p_inj, t_inj = (res.pressure if p_inj_guess is None else p_inj_guess), res.temperature
+    leg1 = None
+    for _ in range(6):
+        h_k = kill.h(p_inj, t_inj) - tvd_inj / J
+        h_above = (w_f * h_form + w_k * h_k) / w_total if w_f > 0.0 else h_k
+        leg1 = tp.outflow_profile(case, pvt, q_gas_mscfd, w_liquid + w_k, liquid=liq_mix, h_total=h_above, md_end=md_inj)
+        if leg1.profile is None or not leg1.profile.ok:
+            leg1.w_liquid = w_liquid
+            leg1.w_kill = w_k
+            return leg1
+        p_new, t_new = leg1.profile.p_end, leg1.profile.t_end
+        done = abs(t_new - t_inj) < t_tol and abs(p_new - p_inj) < 0.5
+        p_inj, t_inj = p_new, t_new
+        if done:
+            break
+    out = leg1
+    out.w_liquid = w_liquid
+    out.w_kill = w_k
+    out.md_inj = md_inj
+    out.p_inj, out.t_inj = p_inj, t_inj
+    if md_inj < md_res - 1e-6:
+        if w_f > 0.0:
+            leg2 = tp.march_leg(case, pvt, liq_form if liq_form is not None else kill.as_liquid(), w_g, w_liquid,
+                                p_inj, t_inj, md_inj, md_res)
+            out.profile = _concat_profiles(leg1.profile, leg2)
+        else:
+            p_sf = _static_below(case, pvt, liq_form, p_inj, t_inj, md_inj)
+            out.profile.p_end = p_sf
+            out.profile.md_end = md_res
+    return out
+
+
+# --- nodal with injection, kill rate search ---------------------------------------------------------
+
+def _formation_liquid_rate(case: "Case", pwf: float, q_g: float) -> float:
+    li = case.liquid_inflow
+    return 0.0 if li is None else li.liquid_rate(pwf, q_g, case.reservoir.pressure)
+
+
+def kill_nodal(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
+               liq_form: tp.LiquidProps | None, *, n_scan: int | None = None, derivatives: bool = False,
+               outflows: dict | None = None, scan_only: bool = False) -> NodalResult:
+    """Nodal solve with q_k_bpm of kill fluid injected at md_inj. ``scan_only`` skips the
+    Brent refinement (the kill search only needs to know whether any root exists)."""
+    res, num = case.reservoir, case.options.numerics
+    p_amb = case.exit.ambient_pressure
+    w_k = kill_mass_rate(q_k_bpm, kill.rho)
+    rho_l = liq_form.rho_l if liq_form is not None else kill.rho
+    tvd_res = case.well.md_to_tvd(res.depth_md)
+
+    def outflow_pwf(pwf: float) -> float:
+        q_g = ipr.rate(pwf)
+        q_l = _formation_liquid_rate(case, pwf, q_g)
+        if q_g <= 0.0 and q_l <= 0.0 and w_k <= 0.0:
+            return p_amb + (rho_l * tvd_res / 144.0)  # M3-3 static-liquid endpoint
+        out = outflow_with_kill(case, pvt, q_g, tp.liquid_mass_rate_stbd(q_l, rho_l), kill, w_k, md_inj, liq_form,
+                                p_inj_guess=pwf if md_inj >= res.depth_md - 1e-6 else None)
+        if outflows is not None:
+            outflows[pwf] = out
+        return math.inf if out.pwf is None else out.pwf
+
+    return find_operating_point_pwf(
+        ipr.rate, None, p_amb, res.pressure, n_scan=n_scan or num.nodal_scan_points,
+        pressure_tol=num.pressure_tol, rate_tol=num.rate_tol, outflow_pwf=outflow_pwf, derivatives=derivatives,
+        scan_only=scan_only,
+    )
+
+
+def killed(nodal: NodalResult) -> bool:
+    return not nodal.intersections
+
+
+def _residual_fn(case: "Case", pvt, ipr, kill: KillFluid, w_k: float, md_inj: float,
+                 liq_form: tp.LiquidProps | None, counter: list):
+    """f(pwf) = pwf_vlp(q_g(pwf), q_l(pwf); w_k) - pwf, +inf where not evaluable."""
+    res = case.reservoir
+    p_amb = case.exit.ambient_pressure
+    rho_l = liq_form.rho_l if liq_form is not None else kill.rho
+    tvd_res = case.well.md_to_tvd(res.depth_md)
+    cache: dict[float, float] = {}
+
+    def f(pwf: float) -> float:
+        if pwf in cache:
+            return cache[pwf]
+        q_g = ipr.rate(pwf)
+        q_l = _formation_liquid_rate(case, pwf, q_g)
+        if q_g <= 0.0 and q_l <= 0.0 and w_k <= 0.0:
+            v = p_amb + rho_l * tvd_res / 144.0
+        else:
+            counter[0] += 1
+            out = outflow_with_kill(case, pvt, q_g, tp.liquid_mass_rate_stbd(q_l, rho_l), kill, w_k, md_inj, liq_form,
+                                    p_inj_guess=pwf if md_inj >= res.depth_md - 1e-6 else None)
+            v = math.inf if out.pwf is None else out.pwf
+        cache[pwf] = v - pwf
+        return cache[pwf]
+
+    return f
+
+
+def residual_minimum(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
+                     liq_form: tp.LiquidProps | None, *, n_scan: int = 8, counter: list | None = None,
+                     golden_iters: int = 6) -> tuple[float, float]:
+    """g(q_k) = min over pwf of the outflow-minus-inflow residual, and the pwf where it sits:
+    a coarse scan then golden-section refinement in the bracket around the scan minimum.
+    g > 0 means no root (killed); g < 0 means the well still flows (COMPUTED)."""
+    res = case.reservoir
+    p_amb = case.exit.ambient_pressure
+    counter = counter if counter is not None else [0]
+    f = _residual_fn(case, pvt, ipr, kill, kill_mass_rate(q_k_bpm, kill.rho), md_inj, liq_form, counter)
+    grid = [p_amb + (res.pressure - p_amb) * i / (n_scan - 1) for i in range(n_scan)]
+    vals = [f(p) for p in grid]
+    i = min(range(n_scan), key=lambda k: vals[k])
+    a = grid[max(i - 1, 0)]
+    b = grid[min(i + 1, n_scan - 1)]
+    best_p, best = grid[i], vals[i]
+    if not math.isfinite(best):
+        return best, best_p
+    gr = (math.sqrt(5.0) - 1.0) / 2.0
+    c = b - gr * (b - a)
+    d = a + gr * (b - a)
+    fc, fd = f(c), f(d)
+    for _ in range(golden_iters):
+        if fc < fd:
+            b, d, fd = d, c, fc
+            c = b - gr * (b - a)
+            fc = f(c)
+        else:
+            a, c, fc = c, d, fd
+            d = a + gr * (b - a)
+            fd = f(d)
+    for p, v in ((c, fc), (d, fd)):
+        if v < best:
+            best, best_p = v, p
+    return best, best_p
+
+
+def min_kill_rate(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_form: tp.LiquidProps | None, *,
+                  q_start: float | None = None, q_max: float = 200.0, rel_tol: float = 0.01,
+                  n_scan_search: int = 8) -> dict[str, Any]:
+    """Smallest injection rate (bbl/min) at which the nodal solve returns no roots: the root
+    in q_k of g(q_k) = min_pwf [pwf_vlp - pwf] (g is continuous and rises with q_k). Bracket
+    by doubling / halving from ``q_start`` (the Blount-Soeiinah rate, or 5 bbl/min when the
+    static column already holds), then Brent to ``rel_tol`` relative on q_k. The rate found
+    is confirmed with the reported solve's own scan (kill_nodal, full n_scan) and moved up
+    by re-bracketing if that scan still finds a root."""
+    num = case.options.numerics
+    counter = [0]
+    t0 = time.perf_counter()
+    gcache: dict[float, float] = {}
+
+    def g(q):
+        if q not in gcache:
+            gcache[q] = residual_minimum(case, pvt, ipr, kill, q, md_inj, liq_form, n_scan=n_scan_search, counter=counter)[0]
+        return gcache[q]
+
+    def result(q, lo, hi, note=None):
+        d = {"q_k_min_bpm": q, "bracket_bpm": (lo, hi), "evaluations": counter[0], "seconds": time.perf_counter() - t0}
+        if note:
+            d["note"] = note
+        return d
+
+    if q_start is None or not math.isfinite(q_start) or q_start <= 0.0:
+        q_start = 5.0
+    q0 = max(q_start, 0.05)
+    g0 = g(q0)
+    if g0 > 0.0:
+        hi, ghi = q0, g0
+        lo = q0 / 2.0
+        glo = g(lo)
+        while glo > 0.0 and lo > 0.02:
+            hi, ghi = lo, glo
+            lo /= 2.0
+            glo = g(lo)
+        if glo > 0.0:
+            if g(0.0) > 0.0:
+                return result(0.0, 0.0, hi, "no roots even without injection")
+            lo, glo = 0.0, g(0.0)
+    else:
+        lo, glo = q0, g0
+        hi = 2.0 * q0
+        ghi = g(hi)
+        while ghi <= 0.0:
+            lo, glo = hi, ghi
+            hi *= 2.0
+            if hi > q_max:
+                return result(None, lo, None, f"not killed at {q_max:g} bbl/min")
+            ghi = g(hi)
+    q = brent(g, lo, hi, fa=glo, fb=ghi, xtol=rel_tol * hi, rtol=rel_tol)
+    # the root of the continuous g can sit a hair on the flowing side; take the smallest
+    # rate at which the reported solve (full scan, Brent) finds no root
+    q_k = q if g(q) > 0.0 else min(hi, q * (1.0 + rel_tol))
+    for _ in range(20):
+        if killed(kill_nodal(case, pvt, ipr, kill, q_k, md_inj, liq_form, n_scan=num.nodal_scan_points, scan_only=True)):
+            break
+        counter[0] += num.nodal_scan_points
+        q_k *= 1.0 + rel_tol
+    return result(q_k, lo, hi)
+
+
+def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float | None = None) -> dict[str, Any]:
+    """Static hold, Blount-Soeiinah rate, q_k_min and (if dynamic_kill.rate_bpm is given)
+    the nodal solve at that rate. Never reports a kill rate without the static-hold line."""
+    dk = case.dynamic_kill
+    kill = KillFluid.from_schema(dk)
+    md_inj = injection_md(case, dk.z_inj)
+    liq_form = tp.LiquidProps.from_schema(case.liquid) if case.liquid is not None else None
+    warnings = list(kill.warnings)
+    st = static_hold(case, kill)
+    if not st["ok"]:
+        warnings.append(
+            f"static hold fails: 0.052 x {kill.rho_ppg:g} ppg x {st['tvd_ft']:.0f} ft = {st['p_hydrostatic_psi']:.0f} psi "
+            f"against p_r {st['p_res_psia']:.0f} psia (margin {st['margin_psi']:.0f} psi): dynamically dead only"
+        )
+    bs = blount_soeiinah(case, kill, md_inj)
+    out: dict[str, Any] = {
+        "rho_k_ppg": kill.rho_ppg, "mu_k_cp": kill.mu, "z_inj_tvd_ft": case.well.md_to_tvd(md_inj), "md_inj_ft": md_inj,
+        "static_hold": st, "blount_soeiinah": bs, "warnings": warnings,
+    }
+    if search and dk.find_min_rate:
+        q_bs = bs["q_bpm"] if math.isfinite(bs["q_bpm"]) else None
+        out["q_k_min"] = min_kill_rate(case, pvt, ipr, kill, md_inj, liq_form,
+                                       q_start=q_start if q_start is not None else (q_bs if q_bs else None))
+        if out["q_k_min"]["q_k_min_bpm"] is None:
+            warnings.append(out["q_k_min"]["note"])
+    if dk.rate_bpm is not None:
+        nodal = kill_nodal(case, pvt, ipr, kill, dk.rate_bpm, md_inj, liq_form, derivatives=True)
+        out["at_rate"] = {"q_k_bpm": dk.rate_bpm, "killed": killed(nodal), "nodal": nodal.as_dict()}
+    return out
+
+
+def kill_sweep(case: "Case", pvt, ipr, rho_values, **kw) -> list[dict[str, Any]]:
+    """q_k_min and the Blount-Soeiinah rate over kill-fluid densities (ppg); each row starts
+    its bracket from the previous row's q_k_min (q_k_min falls with rho_k)."""
+    from wellsim.cases.schema import Case
+
+    rows = []
+    q_prev = None
+    for rho in rho_values:
+        d = case.model_dump()
+        d["dynamic_kill"]["rho_k"] = float(rho)
+        d["dynamic_kill"]["rate_bpm"] = None
+        c = Case(**d)
+        a = kill_analysis(c, pvt, ipr, q_start=q_prev, **kw)
+        qm = a["q_k_min"]["q_k_min_bpm"]
+        rows.append({"rho_k_ppg": float(rho), "static_ok": a["static_hold"]["ok"], "margin_psi": a["static_hold"]["margin_psi"],
+                     "blount_soeiinah_bpm": a["blount_soeiinah"]["q_bpm"], "q_k_min_bpm": qm,
+                     "evaluations": a["q_k_min"]["evaluations"], "seconds": a["q_k_min"]["seconds"]})
+        q_prev = qm if qm else q_prev
+    return rows

@@ -35,6 +35,7 @@ docs/                  spec, validation library, PROVENANCE.md, TODO-M3.md
 ```
 .venv\Scripts\python -m pytest            # pyproject already adds -q and -m "not perf"; do not add another -q (it hides the summary)
 .venv\Scripts\python -m pytest -m perf    # the wall-time budget test (1 s per solve); only meaningful on a quiet machine
+.venv\Scripts\python -m pytest -m slow    # the M3-4 rho_k kill sweep (about 7 min)
 .venv\Scripts\python -c "from wellsim.cases.loader import load_case; from wellsim.core.solver import solve; r = solve(load_case('wellsim/cases/examples/dry_gas_vertical.yaml')); print(r.gas_rate, r.pwf, r.exit.p, r.exit.choked, r.choke_md, r.warnings)"
 ```
 
@@ -152,9 +153,11 @@ churn needs v_m > v_ms) and M3-2 (two-phase adiabatic march, `core/vlp/two_phase
 given rates, `outflow_profile(case, pvt, q_gas, w_liquid)`; gas hand-off byte-identical;
 choke at the 2x2 singular point with the Wallis c_m reported) and M3-3 (liquid inflow
 `liquid_inflow` wgr/pi and the gas-liquid nodal solve, `core/solver_two_phase.py`; every
-root returned and tagged; examples `gas_water_wgr`, `gas_water_pi`). Next: gates G1/G2
-(docs/validation/G2-lsu-boem.md lists the data needed), then the performance pass
-(two-phase solves run 1.1 to 1.5 s).
+root returned and tagged; examples `gas_water_wgr`, `gas_water_pi`) and M3-4 (dynamic kill,
+`core/kill.py`, `dynamic_kill` block: q_k_min by the no-roots criterion, Blount-Soeiinah
+rate and static hold always reported; the rho_k sweep test is under `-m slow`, about 7 min).
+Next: gates G1/G2 (docs/validation/G2-lsu-boem.md lists the data needed), then the
+performance pass (two-phase solves run 1.1 to 1.5 s, a kill-rate search 10 to 30 s).
 
 Still open (details in `docs/TODO-M3.md` and the hand-check list in `docs/PROVENANCE.md`):
 Firoozabadi-Katz curve-fit attribution; Hasan-Kabir heat transfer; gradual tapers (every
