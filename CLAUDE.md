@@ -82,6 +82,9 @@ keep the test on the stated assumption and record the gap; never tune inputs to 
   residual, never from a scan; a scan under-reports the kill rate.
 - Pin evaluations at 1e-6 relative; pin searched or optimized results at the search
   tolerance. Never pin a search result tighter than its own stopping rule.
+- Every search returns a proven bracket: the answer satisfies the criterion and one
+  tolerance step the other way does not. Tolerances are relative to the root, never to
+  the bracket.
 - Every table printed for the owner fits in 80 columns. Split a wide table into two
   narrower ones, or print one case per block; never let a row wrap.
 - Every end-of-step summary is also written to `out/last_summary.md` (`out/` is
@@ -107,20 +110,21 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "rw-1: relief-well hydraulics" on top of `23d6549` (mc-1: Monte Carlo on blowout
-and kill rate). Tests: 761 in the default run, 1 behind `-m perf` (wall-time
-budget), 5 behind `-m slow` (the rho_k kill sweep, the mc-1 worker-invariance kill pass,
-the mc_wgr example at full size, the rw-1 injection-temperature bounds and rw-1 through
-mc-1). Perf pins in `tests/test_perf_pins.py`.
+HEAD: "ks-2 closeout: docs and examples on corrected kill rates" on top of `f3bd0fb`
+(ks-2: kill search bracketed to its tolerance). Tests: 765 in the default run (210 s),
+1 behind `-m perf` (wall-time budget), 6 behind `-m slow` (the rho_k kill sweep, the mc-1
+worker-invariance kill pass, the mc_wgr example at full size, the rw-2 arrival temperature,
+rw-1 through mc-1, and the ks-2 start-independence check; 820 s in all). Perf pins in
+`tests/test_perf_pins.py`.
 Gate G1 (gas VLP) holds against the Cullender-Smith example and the nine-well table.
 
-**Timing note (22 Sep 2026), read before chasing a performance regression:** for the
-whole rw-1 session this box ran about 4x slower than it had earlier the same day. The
-12 ppg WGR kill search took 17.0 s / 240 ms per outflow call against the documented
-4.3 s / 60 ms, and `git stash` on HEAD reproduced the 17 s exactly, so it was the machine
-and not the code. Everything timed in rw-1 is on the slow box: the default suite 675 s
-for 761 tests, against 170 s for 752 tests earlier the same day (about 5 s of quiet-machine
-cost for rw-1's nine default tests). Re-measure before believing any wall-time number here.
+**Timing note (22 Sep 2026), read before chasing a performance regression:** this box ran
+about 4x slow for the rw-1 and rw-2 sessions and recovered during ks-2. Anything timed in
+rw-1 or rw-2 is on the slow box and is not comparable with anything before or after; the
+tell was that `git stash` on HEAD reproduced the slow figure exactly, so it was the machine.
+Quiet-box figures, measured back to back during ks-2: the 12 ppg WGR kill search 4.23 s
+(71 outflow calls, 60 ms each) before ks-2 and 7.09 s (148 calls, 48 ms each) after; the
+default suite 210 s for 765 tests. Always re-measure before believing a wall-time number.
 
 rw-1 (22 Sep 2026, `core/relief_well.py`, `relief_well` case block): one relief well.
 p_pump = p_zinj - hydrostatic(string) + friction(string) + friction(surface lines) +
@@ -136,9 +140,9 @@ string ID); no default. Hydrostatic uses the exact rho TVD / 144, the Blount-Soe
 basis, not 0.052 (0.10% apart; the hand check prints both). p_pump rises monotonically
 with q, so one rate puts the balance at atmospheric: below it the string is on vacuum and
 a negative pump pressure is never reported as a number, only as a diagnostic beside the
-free-fall rate. rw_wgr: q_k_min 27.5405 bbl/min, p_zinj 4,817.1 psia, hydrostatic 6,233.8,
-string friction 1,948.2, surface 127.2, bit 1,334.5, p_pump 1,978.6 psig, HHP 1,335,
-free-fall rate 17.751 bbl/min.
+free-fall rate. rw_wgr (on corrected rates, ks-2): q_k_min 26.7735 bbl/min, p_zinj
+4,875.9 psia at 90.8 degF, hydrostatic 6,233.8, string friction 1,842.9, surface 120.3,
+bit 1,261.2, p_pump 1,851.8 psig, HHP 1,215, free-fall rate 17.378 bbl/min.
 rw-2 (22 Sep 2026, same module, `relief_well` block): the kill-fluid arrival temperature
 at z_inj, replacing the rw-1 two-bound report. Ramey (1962) downward, dT/dL = (T_g - T)/A
 with A = w c_p f(t)/(2 pi k_e), integrated along the string in MD (heat transfer is per
@@ -152,8 +156,10 @@ rw_wgr at 30 min: t_D 0.080, f 0.2920, A about 26,000 ft against an 11,500 ft st
 arrival 82.83 degF (19% of the available heating). Hasan-Kabir is DEMOTED back to deferred:
 the gap it was promoted for was the width of a bracket, not a heat-transfer result.
 NOTE: the gaps rw-2 first reported (0.99% arrival, 5.27% geothermal) were measured with
-the pre-ks-2 search and are superseded. With the fixed search: surface 60 degF 26.1604
-bbl/min, arrival 82.83 degF 26.7735 (2.34%), geothermal 180 degF 27.9771 (6.94%).
+the pre-ks-2 search and are SUPERSEDED. On corrected rates: surface 60 degF 26.1604
+bbl/min, arrival 82.83 degF 26.7735, geothermal 180 degF 27.9771, so 2.34% and 6.94%
+relative to the lower bound. (The result object's `gap_relative` divides by the larger
+rate and so reads 2.29% for the same pair; the docs quote the lower-bound convention.)
 
 ks-2 (22 Sep 2026, `core/kill.py`): the kill search bracketed to its own tolerance.
 Diagnosis first, read-only, in `out/ks-diagnosis.md`. Two faults, both gone:
@@ -231,8 +237,13 @@ Known behaviours:
   cross-check in the tests only, never in the model path.
 - At zero gas and zero liquid rate the two-phase outflow is the static liquid column,
   the q -> 0+ limit of the loaded column, so a loaded well shows its rising crossing.
-- The kill fluid enters at the stream temperature at z_inj; static hold and the
-  Blount-Soeiinah column both include the exit pressure and agree in sign.
+- The kill fluid enters at the stream temperature at z_inj unless rw-2 imposes an
+  arrival temperature; static hold and the Blount-Soeiinah column both include the exit
+  pressure and agree in sign.
+- The kill search converges FROM ABOVE: it returns the upper end of a bracket narrower
+  than rel_tol, the smallest rate proven to kill, so its 1% is one-sided in practice. On
+  rw_wgr four warm starts land 26.1604 to 26.2761 bbl/min against a true root of 26.1555,
+  all above it. Read a reported q_k_min as at or just above the answer, never below.
 - DAK departures run a few percent small (marched temperatures 2 to 4 K warm per throttle);
   the sandface throttle is steady-state; no wellbore heat transfer; the gas-region rule
   (Tpr < 1.05 at Ppr > 1, or Tpr < 0.7 or Z < 0.3 at Ppr <= 1) is refused, never interpolated.

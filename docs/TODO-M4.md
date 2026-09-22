@@ -42,13 +42,14 @@ reported with the gap between them.
 
 Open on rw-2, carried forward:
 
-- The rw-2 temperature brackets were measured with the broken search and are wider than
-  rw-2 reported. Re-measured with the ks-2 search on rw_wgr: surface 60 degF gives 26.1604
-  bbl/min, the Ramey arrival 82.83 degF gives 26.7735 (a 2.34% bracket, reported as 0.99%),
-  and the geothermal 180 degF gives 27.9771 (6.94%, reported as 5.27%). rw-2 still closes
-  the bracket by about a factor of three, but the residual 2.34% is above the search
-  tolerance rather than at it, so a finite U (pipe, annulus and cement resistance, which
-  turns the Ramey bound into an estimate) is worth more than rw-2 implied.
+- The rw-2 temperature brackets, on ks-2 corrected rates: surface 60 degF gives 26.1604
+  bbl/min, the Ramey arrival 82.83 degF gives 26.7735, and the geothermal 180 degF gives
+  27.9771. So the rw-2 bracket is **2.34%** (surface to arrival) and the rw-1 bracket was
+  **6.94%** (surface to geothermal), both relative to the lower-bound rate; the result
+  object divides by the larger rate and reports 2.29% for the same pair. The figures rw-2
+  first reported, 0.99% and 5.27%, were measured with the pre-ks-2 search and are
+  superseded. rw-2 still closes the bracket about threefold, but 2.34% is above the 1%
+  search tolerance rather than at it, so rw-3 below is worth doing.
 - The Hasan-Kabir time function f(t_D) as published is NOT continuous at t_D = 1.5: the
   short-time branch gives 0.87399 and the long-time branch 0.85265, a jump of 0.02134
   (2.44%). rw-2 implements both branches exactly as published and pins the jump rather
@@ -101,6 +102,26 @@ logs and the wellhead, not from watching a fire. Inverting an observed rate to k
 sampling around it would launder that indefensible number into the answer. A rate band,
 when there is one, is applied the other way round: as a filter on forward samples, which
 says which combinations of the defensible inputs are consistent with what was seen.
+
+## Next: rw-3, finite U on the relief string
+
+rw-3: finite U on the relief string (pipe wall, annulus, cement and f(t) in series) to turn
+the Ramey bound into an estimate. Ahead of full Hasan-Kabir wellbore heat transfer, and a
+much smaller job: the relaxation length already has the right shape,
+
+    A = w c_p [ 1 / (2 pi r_to U) + f(t) / (2 pi k_e) ]
+
+and rw-2 implements only the second term, the U -> infinity limit. rw-3 adds the first:
+the overall coefficient U from the fluid film, the pipe wall, the annular fluid and the
+cement sheath in series, referred to r_to. That makes A larger, the fluid arrive cooler,
+and the answer an estimate bracketed by rw-2 above and the surface temperature below,
+instead of a 2.34% band.
+
+What it needs that rw-2 does not have: pipe OD and wall, the annulus geometry and fluid,
+the cement sheath thickness and conductivity, and a convection correlation for the inside
+film. Those are inputs a relief-well plan has. The blowing well stays adiabatic in rw-3;
+full Hasan-Kabir (the blowing well march, transient and two-phase) stays deferred below,
+and rw-3 does not depend on it.
 
 ## M4: black-oil PVT and oil IPR (gate G3)
 
