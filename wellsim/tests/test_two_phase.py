@@ -85,22 +85,31 @@ def test_gas_limit_reproduces_the_gas_march(name, examples_dir):
     out = outflow_profile(case2, pvt, r.gas_rate, 1e-6 * w_g)
     assert out.two_phase and out.profile.ok
     assert out.exit.choked == r.exit.choked
-    assert abs(out.pwf / r.pwf - 1.0) < 1e-3, (out.pwf, r.pwf)
-    assert abs(out.exit.p / r.exit.p - 1.0) < 1e-3
+    # owner's band 0.1%; M3-2b confirms pwf to 1e-6 with the slip momentum flux (measured
+    # 7.7e-7 and 7.8e-7). The exit sonic pressure moves by 1.3e-6: the liquid mass fraction
+    # of 1e-6 itself shifts the mixture density by that much, so 2e-6 there.
+    assert abs(out.pwf / r.pwf - 1.0) < 1e-6, (out.pwf, r.pwf)
+    assert abs(out.exit.p / r.exit.p - 1.0) < 2e-6
     assert out.exit.alpha_g > 0.9999 and out.exit.regime == "annular"
     assert len(out.profile.area_changes) == len(r.profile.area_changes)
 
 
 # --- 6b. liquid limit ----------------------------------------------------------------------------
 
+ROUGHNESS_IN = 0.0006  # the owner's hand calculation; the schema default for casing is 0.0018 in
+
+
 def test_liquid_limit_hydrostatic_and_friction(capsys):
-    # Gas rate zero, vertical 10,000 ft, 2.992 in, water 8.33 ppg, 1 cp, 200 gpm.
+    # Gas rate zero, vertical 10,000 ft, 2.992 in, water 8.33 ppg, 1 cp, 200 gpm, roughness
+    # 0.0006 in (M3-2b: the schema default 0.0018 in gave 432 psi; both paths read the
+    # segment roughness and call the same Colebrook routine, so the test sets the
+    # roughness the owner's hand value uses).
     # COMPUTED hand values: v = 200 gal/min / A = 9.126 ft/s, Re = rho v d / mu = 211,000,
-    # eps/D = 0.0018/2.992, Colebrook f = 0.0192 (Swamee-Jain 0.0194), friction
-    # f rho v^2 L/(2 g_c D)/144 = 432 psi, hydrostatic rho L/144 = 4,327 psi (the owner's
-    # 0.433 psi/ft gives 4,330). Exit temperature within 2 F of the sandface (friction
-    # heating 144 dp_f/(rho J cp) = 1.3 F).
-    case = _case(d_in=2.992, p_res=6000.0, t_res=150.0, liquid={**LIQUID, "sigma": 72.0})
+    # eps/D = 0.0006/2.992, Swamee-Jain f = 0.0170, Colebrook 0.0170, friction
+    # f rho v^2 L/(2 g_c D)/144 = 381 psi (owner: 382 with Swamee-Jain), hydrostatic
+    # rho L/144 = 4,327 psi (the owner's 0.433 psi/ft gives 4,330). Exit temperature within
+    # 2 F of the sandface (friction heating 144 dp_f/(rho J cp) = 1.1 F).
+    case = _case(d_in=2.992, p_res=6000.0, t_res=150.0, roughness=ROUGHNESS_IN, liquid={**LIQUID, "sigma": 72.0})
     pvt = _pvt(case)
     w_l = liquid_mass_rate_gpm(200.0, RHO_W)
     out = outflow_profile(case, pvt, 0.0, w_l)
@@ -110,22 +119,56 @@ def test_liquid_limit_hydrostatic_and_friction(capsys):
     area = math.pi / 4.0 * (2.992 / 12.0) ** 2
     v = 200.0 * 0.133680556 / 60.0 / area
     re = reynolds_number(RHO_W, v, 2.992 / 12.0, 1.0)
-    f = darcy_friction_factor(re, 0.0018 / 2.992)
+    rel = ROUGHNESS_IN / 2.992
+    f = darcy_friction_factor(re, rel)
+    f_sj = 0.25 / math.log10(rel / 3.7 + 5.74 / re**0.9) ** 2  # Swamee-Jain, MEMORY standard form
     dp_hyd = RHO_W * 10000.0 / 144.0
     dp_f_hand = f * RHO_W * v * v / (2.0 * G_C * 2.992 / 12.0) / 144.0 * 10000.0
+    dp_f_sj = f_sj * RHO_W * v * v / (2.0 * G_C * 2.992 / 12.0) / 144.0 * 10000.0
     dp_total = pr.p_end - out.exit.p
     dp_f = dp_total - dp_hyd
-    print(f"\nliquid limit: v {v:.4f} ft/s, Re {re:.0f}, f {f:.5f} (module f {pr.f[0]:.5f}), "
-          f"hydrostatic {dp_hyd:.1f} psi, friction {dp_f:.1f} psi (hand {dp_f_hand:.1f}), pwf {pr.p_end:.1f} psia, "
-          f"exit T {out.exit.t:.3f} F, sandface T {pr.t_end:.3f} F")
+    print(f"\nliquid limit (roughness {ROUGHNESS_IN} in): v {v:.4f} ft/s, Re {re:.0f}, Colebrook f {f:.5f} "
+          f"(module f {pr.f[0]:.5f}, Swamee-Jain {f_sj:.5f}), hydrostatic {dp_hyd:.1f} psi, "
+          f"friction {dp_f:.1f} psi (Colebrook hand {dp_f_hand:.1f}, Swamee-Jain hand {dp_f_sj:.1f}), "
+          f"pwf {pr.p_end:.1f} psia, exit T {out.exit.t:.3f} F, sandface T {pr.t_end:.3f} F")
     assert abs(v - 9.126) < 0.01
     assert abs(re - 211000.0) / 211000.0 < 2e-3
-    assert abs(f - 0.0192) < 3e-4  # Colebrook; Swamee-Jain start 0.0194 (COMPUTED)
+    assert abs(f_sj - 0.0170) < 1e-4  # the owner's hand value
+    assert abs(f - f_sj) / f_sj < 5e-3  # Colebrook against Swamee-Jain
     assert pr.f[0] == pytest.approx(f, rel=1e-9) and pr.re[0] == pytest.approx(re, rel=1e-6)
     assert abs(dp_hyd - 4330.0) < 5.0
     assert dp_f == pytest.approx(dp_f_hand, rel=1e-3)  # acceleration is nil for a liquid
+    assert abs(dp_f_sj - 382.0) < 2.0  # the owner's hand value
     assert abs(out.exit.t - pr.t_end) < 2.0
     assert out.exit.t > pr.t_end  # friction warms the liquid on the way up
+
+
+def test_no_slip_closure_reduces_slip_momentum_to_the_homogeneous_form():
+    # M3-2b: with the closure forced to no slip (C0 = 1, v_d = 0: alpha_g = v_sg/v_m) the
+    # drift-flux momentum-flux coefficient M equals the homogeneous rho_m v_m v_sg/(rho_g
+    # 144 g_c) to 1e-10 (COMPUTED identity; the sensitivity dalpha/drho_g is a Richardson
+    # central difference, so the identity is met to round-off).
+    from wellsim.core.vlp import two_phase as tp
+    from wellsim.core.vlp.holdup import Holdup
+
+    def no_slip(v_sg, v_sl, rho_g, rho_l, mu_l, sigma, d_o, d_i=0.0, theta=90.0):
+        v_m = v_sg + v_sl
+        return Holdup(v_sg / v_m, "homogeneous", 1.0, 0.0, v_m, v_m, sigma, 1.0, 0, ())
+
+    case = _case()
+    pvt = _pvt(case)
+    liq = LiquidProps.from_schema(case.liquid)
+    geom = tp.Geometry(math.pi / 4.0 * 0.25, 6.0, 6.0, 0.0, 1.0, 0.0018 / 6.0)
+    w_g = liquid_mass_rate_stbd(0.0, RHO_W) + outflow_profile(case, pvt, 2000.0, 0.0).w_gas
+    for w_l in (liquid_mass_rate_stbd(500.0, RHO_W), liquid_mass_rate_stbd(4000.0, RHO_W)):
+        for p, t in ((200.0, 150.0), (1500.0, 170.0), (3500.0, 180.0)):
+            ms = tp.mixture_state(pvt, liq, p, t, w_g, w_l, geom, closure=no_slip)
+            assert ms.alpha == pytest.approx(ms.v_sg / ms.v_m)
+            assert ms.v_g == pytest.approx(ms.v_m) and ms.v_l == pytest.approx(ms.v_m)
+            assert abs(ms.m_coef / ms.m_coef_homogeneous - 1.0) < 1e-10, (p, t, ms.m_coef, ms.m_coef_homogeneous)
+    # with the real closure the two differ where the closure slips
+    ms = tp.mixture_state(pvt, liq, 1500.0, 170.0, w_g, liquid_mass_rate_stbd(4000.0, RHO_W), geom)
+    assert ms.regime in ("slug", "bubbly", "churn") and abs(ms.m_coef / ms.m_coef_homogeneous - 1.0) > 1e-3
 
 
 # --- 6c. energy: the liquid pressure term ----------------------------------------------------------
@@ -153,9 +196,11 @@ def test_two_phase_exit_chokes_at_atmospheric(capsys):
     case = _case()
     out = outflow_profile(case, _pvt(case), 20000.0, liquid_mass_rate_stbd(5000.0, RHO_W))
     ex = out.exit
-    print(f"\nchoke: p_exit {ex.p:.2f} psia, T {ex.t:.1f} F, c_m {ex.c:.1f} ft/s (Wallis), alpha_g {ex.alpha_g:.4f}, "
-          f"v_m {ex.v:.1f} ft/s, mach {ex.mach:.4f} (singular point), mach_wallis {ex.mach_wallis:.4f}, "
-          f"regime {ex.regime}, pwf {out.pwf:.1f}")
+    # M3-2 (homogeneous acceleration): p_exit 25.60 psia, alpha_g 0.9978, v_m 769.3 ft/s,
+    # c_m 842.8 ft/s, mach_wallis 0.9128 at the singular point, pwf 636.4 psia (recorded).
+    print(f"\nchoke (M3-2b slip momentum): p_exit {ex.p:.2f} psia, T {ex.t:.1f} F, c_m {ex.c:.1f} ft/s (Wallis), "
+          f"alpha_g {ex.alpha_g:.4f}, v_m {ex.v:.1f} ft/s, mach {ex.mach:.4f} (singular point), "
+          f"mach_wallis {ex.mach_wallis:.4f}, regime {ex.regime}, pwf {out.pwf:.1f}")
     assert ex.choked and ex.p > 14.7
     assert abs(ex.mach - 1.0) < 1e-6
     assert 0.8 < ex.mach_wallis < 1.0
