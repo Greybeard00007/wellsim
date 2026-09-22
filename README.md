@@ -137,11 +137,25 @@ a bound, not an estimate: that A is the U to infinity limit, which drops the pip
 and cement resistance and so makes the fluid relax toward the formation as fast as it
 physically can, giving the highest arrival temperature available. The surface temperature
 is the matching lower bound. Both kill rates are reported with the gap; the reported one
-is the hotter, higher-rate, conservative end. On the shipped example that bracket is 2.34%
-wide, against the 6.94% the surface-to-geothermal bracket gives, because the Ramey bound
-(83 degF after 30 minutes of pumping) is nowhere near full equilibration (180 degF). Both
-figures are on kill rates corrected by ks-2; the 0.99% and 5.27% first reported came from
-a search that was not bracketed to its tolerance.
+is the hotter, higher-rate end. rw-3 then turns that bound into an estimate by giving the
+overall heat transfer coefficient its finite value: three resistances in series per unit
+length, the inside film from Dittus-Boelter, the pipe wall, and the cement annulus (or the
+formation itself over an uncemented interval), referred to the string OD. A carries the
+string's own resistance as well as the formation's, so
+
+    A = w c_p (k_e + r_to U f(t)) / (2 pi r_to U k_e)
+
+which is the rw-2 bound as U goes to infinity and the inlet temperature as U goes to zero.
+Three injection temperatures are reported and the middle one is the answer: on the shipped
+example the kill fluid arrives at 64.0 degF against a bound of 82.8 degF and a surface
+temperature of 60.0, giving 26.3647 bbl/min between 26.1604 and 26.7767, so 0.78% below and
+1.56% above the estimate.
+
+The cement annulus turns out to be 99% of the resistance on that string, so the estimate
+sits near the cold end of the bracket rather than in the middle, and the cement
+conductivity is the input that now carries the answer; it defaults to 0.7 Btu/(hr ft degF)
+with a warning, and sweeping it from 0.1 to 100 moves the arrival temperature from 60.7 to
+81.5 degF.
 
 Pump pressure rises monotonically with rate, so there is one rate at which the balance
 reaches atmospheric. Below it the string is on vacuum: the kill fluid free-falls and the

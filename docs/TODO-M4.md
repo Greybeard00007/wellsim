@@ -103,7 +103,7 @@ sampling around it would launder that indefensible number into the answer. A rat
 when there is one, is applied the other way round: as a filter on forward samples, which
 says which combinations of the defensible inputs are consistent with what was seen.
 
-## Next: rw-3, finite U on the relief string
+## Done: rw-3, finite U on the relief string (22 Sep 2026)
 
 rw-3: finite U on the relief string (pipe wall, annulus, cement and f(t) in series) to turn
 the Ramey bound into an estimate. Ahead of full Hasan-Kabir wellbore heat transfer, and a
@@ -122,6 +122,32 @@ the cement sheath thickness and conductivity, and a convection correlation for t
 film. Those are inputs a relief-well plan has. The blowing well stays adiabatic in rw-3;
 full Hasan-Kabir (the blowing well march, transient and two-phase) stays deferred below,
 and rw-3 does not depend on it.
+
+Done. `1/U = r_to/(r_ti h_i) + r_to ln(r_to/r_ti)/k_pipe + r_to ln(r_w/r_to)/k_cem`, with
+h_i from Dittus-Boelter and the formation f(t) term kept where rw-2 has it. Three
+injection temperatures are now reported and the MIDDLE one is the answer: on rw_wgr,
+surface 60.00 degF gives 26.1604 bbl/min, the finite-U estimate 64.03 degF gives 26.3647,
+and the U -> infinity bound 82.83 degF gives 26.7767, so 0.78% below and 1.56% above the
+estimate, 2.36% end to end.
+
+What rw-3 showed, and it is the useful result: **the cement annulus is 99.35% of the
+resistance** on this string (R_film 0.000371, R_pipe 0.001290, R_annulus 0.255409 hr ft2
+degF/Btu), so U is only 3.89 Btu/(hr ft2 degF) and A is 167,497 ft against a bound of
+26,260 ft and a string of 11,500 ft. The kill fluid gets 4.03 degF of the 120 degF
+available, 3.4%, where the rw-2 bound said 22.83 degF. So the true arrival temperature
+sits very near the COLD end of the rw-2 bracket, not in the middle of it, and the rw-2
+bound was loose by about a factor of five in heating.
+
+Open on rw-3, in the order they matter:
+
+- k_cem carries almost all of the answer, and it is a defaulted 0.7 Btu/(hr ft degF) here.
+  A sweep from 0.1 to 100 moves the arrival temperature from 60.68 to 81.49 degF. Any job
+  using this needs a real cement conductivity, or to say that the answer is a cold-end
+  estimate. On the hand-check list below.
+- The annulus resistance assumes a solid conductive sheath from r_to to r_w with no
+  convection in it. An uncemented interval is handled (k_e over the same annulus, flagged
+  in the output) but a fluid-filled annulus with natural convection is not.
+- Dittus-Boelter and the three-resistance series form are both MEMORY.
 
 ## M4: black-oil PVT and oil IPR (gate G3)
 
@@ -199,6 +225,10 @@ Timings before the pass, for the record:
 - Hasan-Kabir 1992 annulus Taylor-bubble coefficients (0.30 + 0.22 d_i/d_o).
 - Firoozabadi-Katz curve-fit attribution.
 - Cullender-Smith primary source and the SPE paper behind the UTP nine-well table.
+- rw-3: the series-resistance form 1/U = r_to/(r_ti h_i) + r_to ln(r_to/r_ti)/k_pipe +
+  r_to ln(r_w/r_to)/k_cem, and the Dittus-Boelter Nu = 0.023 Re^0.8 Pr^0.4 heating form.
+  Both MEMORY. The cement conductivity default of 0.7 Btu/(hr ft degF) matters more than
+  either, because it is 99% of the resistance on the example string.
 - Hasan-Kabir transient time function f(t_D) (rw-2): the 1.1281 and 0.3 of the short-time
   branch, and the 0.4063, 0.5 and 0.6 of the long-time branch. Both are MEMORY. The two
   branches disagree by 2.44% at the t_D = 1.5 switch, so at least one of the five

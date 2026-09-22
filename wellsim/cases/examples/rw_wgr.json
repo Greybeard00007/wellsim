@@ -48,7 +48,8 @@
     "cp_k": 1.0,
     "z_inj": null,
     "rate_bpm": null,
-    "find_min_rate": true
+    "find_min_rate": true,
+    "k_f": 0.4
   },
   "relief_well": {
     "surface_lines": [
@@ -61,7 +62,8 @@
       {
         "md": 11500.0,
         "tvd": 10000.0,
-        "id": 4.778
+        "id": 4.778,
+        "od": 5.5
       }
     ],
     "restriction": {
@@ -79,6 +81,8 @@
     "hole_radius": 0.5,
     "pumping_time_min": 30.0,
     "k_e": 1.4,
-    "alpha": 0.04
+    "alpha": 0.04,
+    "k_pipe": 25.0,
+    "k_cem": 0.7
   }
 }

@@ -479,8 +479,16 @@ def test_hasan_kabir_time_function_is_not_continuous_at_td_1p5(capsys):
 def test_rw_wgr_arrival_temperature_and_both_kill_rates(examples_dir, capsys):
     """3d on the shipped example with 30 minutes of pumping: the arrival temperature, the
     relaxation length, and the kill rate at the Ramey upper bound and at the surface
-    temperature. Slow: two kill searches."""
-    result = solve(load_case(examples_dir / "rw_wgr.json"))
+    temperature.
+
+    Pinned to the rw-2 path (``finite_u`` off), so it stays a regression test of the
+    bound-only behaviour after rw-3 made the finite-U estimate the reported run. The rw-3
+    path is covered by test_rw_wgr_three_kill_rates_and_two_gaps.
+
+    Slow: two kill searches."""
+    d = load_case(examples_dir / "rw_wgr.json").model_dump()
+    d["relief_well"]["finite_u"] = False
+    result = solve(Case(**d))
     rw = result.kill["relief_well"]
     temp = rw["temperature"]
     arrival = temp["arrival"]
@@ -501,6 +509,7 @@ def test_rw_wgr_arrival_temperature_and_both_kill_rates(examples_dir, capsys):
     assert temp["gap_relative"] == pytest.approx(
         (hi["q_k_min_bpm"] - lo["q_k_min_bpm"]) / lo["q_k_min_bpm"], rel=1e-12
     )
+    assert "estimate" not in temp  # the rw-2 path computes no finite-U estimate
 
     print(f"\n3d rw_wgr with {arrival['t_hr'] * 60:.0f} min of pumping:")
     print(f"  t_D = alpha t / r_w^2      {arrival['t_d']:14.6f} "
@@ -529,3 +538,220 @@ def test_rw_wgr_arrival_temperature_and_both_kill_rates(examples_dir, capsys):
           f"({temp['arrival_residual_degf']:+.2f} degF, not iterated)")
     print(f"  rw-1 reported this gap as 5.27% between 60 and 180 degF; rw-2 closes it to "
           f"{temp['gap_relative']:.2%}")
+
+
+# --- rw-3: finite overall heat transfer coefficient --------------------------------------------
+
+
+def _rw3_relief_well(**kw):
+    from wellsim.cases.schema import ReliefWell
+
+    block = {
+        "surface_lines": [], "string": [{"md": 11500.0, "tvd": 10000.0, "id": 4.778, "od": 5.5}],
+        "restriction": {"bit_tfa": 1.0}, "hole_radius": 0.5, "pumping_time_min": 30.0,
+        "surface_temperature": 60.0, "k_e": 1.4, "alpha": 0.04, "k_pipe": 25.0, "k_cem": 0.7,
+    }
+    block.update(kw)
+    return ReliefWell(**block)
+
+
+def test_finite_u_reduces_to_the_rw2_bound_as_u_goes_to_infinity(capsys):
+    """4a (COMPUTED). A = w c_p (k_e + r_to U f(t)) / (2 pi r_to U k_e) must become
+    w c_p f(t) / (2 pi k_e) as U grows without bound, so the rw-3 estimate becomes the rw-2
+    bound. Checked at 1e-6 on both A and the arrival temperature, and exactly at U = inf."""
+    w, cp, f_t, k_e, r_to = 791089.0, 1.0, 0.292, 1.4, 5.5 / 24.0
+    a_bound = rwm.relaxation_length(w, cp, f_t, k_e)
+
+    assert rwm.relaxation_length_finite_u(w, cp, f_t, k_e, r_to, math.inf) == a_bound  # exact
+    for u in (1e6, 1e8, 1e10):
+        a_u = rwm.relaxation_length_finite_u(w, cp, f_t, k_e, r_to, u)
+        assert a_u > a_bound  # a finite U always makes the string cooler
+    a_big = rwm.relaxation_length_finite_u(w, cp, f_t, k_e, r_to, 1e10)
+    assert a_big == pytest.approx(a_bound, rel=1e-6)
+
+    stations = [(11500.0, 10000.0)]
+    t_bound, _ = rwm.arrival_temperature(stations, 60.0, 60.0, 0.012, a_bound)
+    t_big, _ = rwm.arrival_temperature(stations, 60.0, 60.0, 0.012, a_big)
+    assert t_big == pytest.approx(t_bound, rel=1e-6)
+
+    print(f"\n4a U -> infinity: A {a_bound:,.4f} ft (bound) against {a_big:,.4f} ft at "
+          f"U = 1e10, arrival {t_bound:.6f} against {t_big:.6f} degF")
+
+
+def test_finite_u_at_zero_gives_the_surface_temperature(capsys):
+    """4b (COMPUTED). U -> 0 is a perfectly insulated string: A diverges, nothing heats, and
+    the fluid arrives at the temperature it entered at."""
+    w, cp, f_t, k_e, r_to = 791089.0, 1.0, 0.292, 1.4, 5.5 / 24.0
+    stations = [(11500.0, 10000.0)]
+
+    assert rwm.relaxation_length_finite_u(w, cp, f_t, k_e, r_to, 0.0) == math.inf
+    t_zero, _ = rwm.arrival_temperature(stations, 60.0, 60.0, 0.012, math.inf)
+    assert t_zero == pytest.approx(60.0, abs=1e-9)
+
+    prev = None
+    for u in (1e-6, 1e-4, 1e-2, 1.0, 10.0, 1e4):
+        a_u = rwm.relaxation_length_finite_u(w, cp, f_t, k_e, r_to, u)
+        t_u, _ = rwm.arrival_temperature(stations, 60.0, 60.0, 0.012, a_u)
+        assert 60.0 - 1e-9 <= t_u
+        if prev is not None:
+            assert t_u > prev, f"arrival T did not rise with U at U = {u:g}"
+        prev = t_u
+    print(f"\n4b U -> 0: arrival {t_zero:.9f} degF, the inlet exactly; rising monotonically "
+          f"with U to {prev:.4f} degF at U = 1e4")
+
+
+def test_rw3_hand_check_on_rw_wgr(examples_dir, capsys):
+    """4c hand check (COMPUTED, with MEMORY forms): every term of U and A printed for
+    rw_wgr, so the series resistance can be redone on paper. No kill search: the arrival
+    temperature is evaluated at a fixed rate."""
+    from dataclasses import replace
+
+    case = load_case(examples_dir / "rw_wgr.json")
+    kill = KillFluid.from_schema(case.dynamic_kill)
+    q_k = 26.1604  # the surface-bound kill rate, the rate the estimate is built at
+    prof = rwm.ramey_arrival_finite_u(case, kill, q_k)
+    seg = prof.segments[0]
+    r = seg["resistances"]
+
+    # re-derive each term here rather than trusting the module
+    d_i, d_o = 4.778, 5.5
+    r_ti, r_to, r_w = d_i / 24.0, d_o / 24.0, 0.5
+    pr = 1.0 * 1.0 * 2.4190883 / 0.4
+    assert seg["pr"] == pytest.approx(pr, rel=1e-12)
+    h_i = 0.023 * seg["re"] ** 0.8 * pr ** 0.4 * 0.4 / (d_i / 12.0)
+    assert seg["h_i"] == pytest.approx(h_i, rel=1e-12)
+    r_film = r_to / (r_ti * h_i)
+    r_pipe = r_to * math.log(r_to / r_ti) / 25.0
+    r_ann = r_to * math.log(r_w / r_to) / 0.7
+    assert r["film"] == pytest.approx(r_film, rel=1e-12)
+    assert r["pipe"] == pytest.approx(r_pipe, rel=1e-12)
+    assert r["annulus"] == pytest.approx(r_ann, rel=1e-12)
+    u = 1.0 / (r_film + r_pipe + r_ann)
+    assert seg["u"] == pytest.approx(u, rel=1e-12)
+    a = prof.w_lbm_hr * prof.cp * (prof.k_e + r_to * u * prof.f_t) / (2.0 * math.pi * r_to * u * prof.k_e)
+    assert seg["a_relax_ft"] == pytest.approx(a, rel=1e-12)
+
+    print(f"\n4c rw-3 hand check on rw_wgr at q_k {q_k:.4f} bbl/min:")
+    print(f"  string ID / OD          {d_i:10.4f} / {d_o:.4f} in")
+    print(f"  r_ti                    {r_ti:10.6f} ft")
+    print(f"  r_to                    {r_to:10.6f} ft")
+    print(f"  r_w (relief hole)       {r_w:10.6f} ft")
+    print(f"  velocity                {seg['v_ft_s']:10.4f} ft/s")
+    print(f"  Reynolds Re             {seg['re']:10,.0f}")
+    print(f"  Prandtl Pr              {pr:10.4f}   = cp mu / k, "
+          f"1.0 x 1.0 cp x 2.4190883 / 0.4")
+    print(f"  h_i (Dittus-Boelter)    {h_i:10.1f} Btu/(hr ft2 degF)")
+    print(f"        Nu = 0.023 Re^0.8 Pr^0.4 = {0.023 * seg['re'] ** 0.8 * pr ** 0.4:,.1f}")
+    print(f"  R_film  r_to/(r_ti h_i)      {r_film:12.6f} hr ft2 degF/Btu "
+          f"({r_film / r['total']:6.2%})")
+    print(f"  R_pipe  r_to ln(r_to/r_ti)/k {r_pipe:12.6f}                  "
+          f"({r_pipe / r['total']:6.2%})")
+    print(f"  R_ann   r_to ln(r_w/r_to)/k  {r_ann:12.6f}                  "
+          f"({r_ann / r['total']:6.2%})")
+    print(f"  total                        {r['total']:12.6f}")
+    print(f"  U = 1/total             {u:10.4f} Btu/(hr ft2 degF)")
+    print(f"  f(t_D)                  {prof.f_t:10.6f}   (t_D {prof.t_d:.6f})")
+    print(f"  w                       {prof.w_lbm_hr:10,.0f} lbm/hr")
+    print(f"  A (finite U)            {a:10,.1f} ft")
+    print(f"  A (U -> infinity)       {rwm.relaxation_length(prof.w_lbm_hr, prof.cp, prof.f_t, prof.k_e):10,.1f} ft")
+    print(f"  arrival T (estimate)    {prof.t_arrival_degf:10.2f} degF "
+          f"({prof.heating_degf:.2f} degF of {prof.t_formation_at_bottom_degf - 60.0:.0f} available, "
+          f"{prof.fraction_of_available_heating:.1%})")
+
+
+def test_arrival_temperature_rises_with_cement_conductivity(examples_dir, capsys):
+    """4d (COMPUTED). A more conductive cement is a smaller annular resistance, a larger U
+    and more heating, so the arrival temperature must rise monotonically with k_cem, and
+    stay under the U -> infinity bound at every value."""
+    from wellsim.cases.schema import Case
+
+    base = load_case(examples_dir / "rw_wgr.json")
+    kill = KillFluid.from_schema(base.dynamic_kill)
+    q_k = 26.1604
+    bound = rwm.ramey_arrival(base, kill, q_k).t_arrival_degf
+
+    rows = []
+    prev_t = prev_u = None
+    for k_cem in (0.1, 0.3, 0.7, 1.5, 4.0, 20.0, 100.0):
+        d = base.model_dump()
+        d["relief_well"]["k_cem"] = k_cem
+        prof = rwm.ramey_arrival_finite_u(Case(**d), kill, q_k)
+        u = prof.segments[0]["u"]
+        rows.append((k_cem, u, prof.segments[0]["a_relax_ft"], prof.t_arrival_degf))
+        assert 60.0 < prof.t_arrival_degf < bound, f"k_cem {k_cem}: outside the bracket"
+        if prev_t is not None:
+            assert u > prev_u and prof.t_arrival_degf > prev_t, f"not monotone at k_cem {k_cem}"
+        prev_t, prev_u = prof.t_arrival_degf, u
+
+    print(f"\n4d arrival temperature against cement conductivity "
+          f"(U -> infinity bound {bound:.2f} degF):")
+    print("     k_cem          U            A ft   arrival degF")
+    print("  " + "-" * 50)
+    for k_cem, u, a, t in rows:
+        print(f"  {k_cem:8.1f} {u:10.4f} {a:15,.0f} {t:14.2f}")
+
+
+@pytest.mark.slow
+def test_rw_wgr_three_kill_rates_and_two_gaps(examples_dir, capsys):
+    """4e (COMPUTED). The three injection temperatures and the three kill rates they give,
+    with both gaps under the project convention of dividing by the smaller value. Slow:
+    three kill searches."""
+    result = solve(load_case(examples_dir / "rw_wgr.json"))
+    t = result.kill["relief_well"]["temperature"]
+    lo, est, hi = t["lower_bound"], t["estimate_run"], t["upper_bound"]
+
+    assert est["reported"] is True and hi["reported"] is False
+    assert result.kill["q_k_min"]["q_k_min_bpm"] == est["q_k_min_bpm"]
+    # the estimate must sit strictly inside the bracket, on both temperature and rate
+    assert lo["t_inject_degf"] < est["t_inject_degf"] < hi["t_inject_degf"]
+    assert lo["q_k_min_bpm"] < est["q_k_min_bpm"] < hi["q_k_min_bpm"]
+    assert t["gap_surface_to_estimate"] == pytest.approx(
+        (est["q_k_min_bpm"] - lo["q_k_min_bpm"]) / lo["q_k_min_bpm"], rel=1e-12)
+    assert t["gap_estimate_to_bound"] == pytest.approx(
+        (hi["q_k_min_bpm"] - est["q_k_min_bpm"]) / est["q_k_min_bpm"], rel=1e-12)
+    assert "THE MIDDLE ONE IS THE ESTIMATE" in t["note"]
+
+    print("\n4e rw_wgr, three injection temperatures on corrected kill rates:")
+    print("     bound                     T degF     q_k bbl/min")
+    print("  " + "-" * 52)
+    print(f"     surface, no heating   {lo['t_inject_degf']:10.2f} {lo['q_k_min_bpm']:15.4f}")
+    print(f"     finite U, ESTIMATE    {est['t_inject_degf']:10.2f} {est['q_k_min_bpm']:15.4f}")
+    print(f"     U -> infinity, bound  {hi['t_inject_degf']:10.2f} {hi['q_k_min_bpm']:15.4f}")
+    print()
+    print(f"     gap surface -> estimate  {t['gap_surface_to_estimate']:8.2%}")
+    print(f"     gap estimate -> bound    {t['gap_estimate_to_bound']:8.2%}")
+    print(f"     gap end to end           {t['gap_relative']:8.2%}")
+    print("     (all divided by the smaller value, the project convention)")
+
+
+def test_open_hole_interval_uses_the_formation_conductivity(examples_dir, capsys):
+    """An uncemented interval has no cement: the annular resistance uses k_e over the same
+    r_w/r_to, and the result says how much of the string was treated that way."""
+    from wellsim.cases.schema import Case
+
+    base = load_case(examples_dir / "rw_wgr.json")
+    kill = KillFluid.from_schema(base.dynamic_kill)
+    d = base.model_dump()
+    d["relief_well"]["string"] = [
+        {"md": 8000.0, "tvd": 7000.0, "id": 4.778, "od": 5.5, "cemented": True},
+        {"md": 11500.0, "tvd": 10000.0, "id": 4.778, "od": 5.5, "cemented": False},
+    ]
+    prof = rwm.ramey_arrival_finite_u(Case(**d), kill, 26.1604)
+
+    cemented, open_hole = prof.segments
+    assert cemented["k_annulus"] == 0.7 and not cemented["annulus_is_formation"]
+    assert open_hole["k_annulus"] == prof.k_e and open_hole["annulus_is_formation"]
+    # k_e (1.4) beats k_cem (0.7), so the open interval is better coupled: smaller A
+    assert open_hole["a_relax_ft"] < cemented["a_relax_ft"]
+    assert any("uncemented" in w and "3,500 ft" in w for w in prof.warnings), prof.warnings
+    assert len(prof.rows) == 2 and prof.rows[0]["a_relax_ft"] != prof.rows[1]["a_relax_ft"]
+
+    print("\nopen-hole interval: 3,500 ft of the 11,500 ft string uncemented")
+    print(f"  cemented   k_annulus {cemented['k_annulus']:.2f}  U {cemented['u']:.4f}  "
+          f"A {cemented['a_relax_ft']:,.0f} ft")
+    print(f"  open hole  k_annulus {open_hole['k_annulus']:.2f}  U {open_hole['u']:.4f}  "
+          f"A {open_hole['a_relax_ft']:,.0f} ft")
+    print(f"  arrival {prof.t_arrival_degf:.2f} degF")
+    for w in prof.warnings:
+        if "uncemented" in w:
+            print(f"  warning: {w}")
