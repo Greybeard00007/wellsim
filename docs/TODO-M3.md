@@ -89,3 +89,16 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   Mach 1 checked at cd x the restriction area); the old treatment had used the throat
   static pressure as the conduit pressure. Profile mode stays pressure-continuous.
 - Hand checks listed at the end of `docs/PROVENANCE.md`.
+
+## M3 progress
+
+- M3-1 (done, 21 Sep 2026): drift-flux holdup closure as a standalone module
+  (`core/vlp/holdup.py`): Zuber-Findlay with Hasan-Kabir coefficients for bubbly,
+  dispersed bubbly, slug, churn and annular flow, pipe and annulus Taylor-bubble
+  velocities (the segment now carries d_o and d_i), inclination through the slug drift
+  term, surface tension defaulted to 30 dyne/cm with a warning. Not in the march. The
+  slug-churn line is a placeholder constant pending the owner's transition rules (see
+  PROVENANCE.md, M3-1). `Case.liquid` (rho_l in ppg, the schema's one density kind; mu_l, cp_l, sigma) is the M3 liquid input
+  until black-oil PVT fills it in M4.
+- M3-2 (next): multiphase pressure gradient (gravity from the mixture density, friction
+  on the mixture) and its march integration; G1 worked example; G2 LSU/BOEM comparison.

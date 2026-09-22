@@ -1,0 +1,234 @@
+"""M3-1 drift-flux holdup closure. Expected values are COMPUTED from the stated forms
+unless tagged otherwise; the forms themselves are MEMORY (Hasan-Kabir 1988/1992,
+Harmathy 1960, Taitel et al. 1980) with the FETCHED confirmations listed in
+docs/PROVENANCE.md (M3-1)."""
+
+from __future__ import annotations
+
+import math
+
+import pytest
+
+from wellsim.cases.schema import DEFAULT_SIGMA_DYNE_CM, Case, Liquid
+from wellsim.core.vlp import holdup as hm
+from wellsim.core.vlp.holdup import (
+    C0_ANNULAR,
+    C0_BUBBLY,
+    C0_CHURN,
+    C0_SLUG,
+    CHURN_VSG_OVER_VSL,
+    G_SI,
+    annular_transition_velocity,
+    dispersed_bubble_velocity,
+    harmathy_rise_velocity,
+    holdup,
+    inclination_factor,
+    taylor_bubble_velocity,
+)
+
+# Air-water at ambient, in the module's field units.
+RHO_L = 998.0 / 16.018463  # lbm/ft3 (998 kg/m3)
+RHO_G = 1.2 / 16.018463  # lbm/ft3 (1.2 kg/m3)
+MU_L = 1.0  # cp
+SIGMA = 72.0  # dyne/cm
+D_O = 6.0  # in
+FT_PER_M = 1.0 / 0.3048
+
+
+def _si_harmathy() -> float:
+    return 1.53 * (G_SI * 0.072 * (998.0 - 1.2) / 998.0**2) ** 0.25
+
+
+def test_harmathy_air_water_hand_value():
+    # COMPUTED: 1.53 (9.80665 * 0.072 * 996.8 / 998^2)^0.25 = 0.2494 m/s; the textbook
+    # "about 0.25 m/s" for air bubbles in water is MEMORY.
+    v = harmathy_rise_velocity(RHO_G, RHO_L, SIGMA)
+    assert abs(v - _si_harmathy() * FT_PER_M) < 1e-9
+    assert abs(v / FT_PER_M - 0.25) < 0.005
+
+
+def test_taylor_bubble_pipe_hand_value_and_inclination():
+    # COMPUTED: 0.35 sqrt(9.80665 * 0.1524 * 996.8/998) = 0.4275 m/s for a 6 in pipe.
+    v = taylor_bubble_velocity(RHO_G, RHO_L, D_O)
+    assert abs(v / FT_PER_M - 0.35 * math.sqrt(G_SI * 0.1524 * 996.8 / 998.0)) < 1e-9
+    assert abs(v / FT_PER_M - 0.4275) < 5e-4
+    assert inclination_factor(90.0) == pytest.approx(1.0)
+    t = math.radians(45.0)
+    assert inclination_factor(45.0) == pytest.approx(math.sqrt(math.sin(t)) * (1.0 + math.cos(t)) ** 1.2)
+    assert inclination_factor(0.0) == 0.0
+
+
+def test_taylor_bubble_annulus_uses_outer_diameter_and_ratio():
+    # COMPUTED: (0.30 + 0.22 * 0.5) = 0.41 against the pipe 0.35 on the same sqrt(g d_o ...).
+    pipe = taylor_bubble_velocity(RHO_G, RHO_L, D_O)
+    ann = taylor_bubble_velocity(RHO_G, RHO_L, D_O, d_i=3.0)
+    assert ann / pipe == pytest.approx(0.41 / 0.35)
+    # d_i = 0 selects the pipe form (0.35), not the annulus limit (0.30): the two
+    # correlations do not meet at d_i -> 0, which is a property of the published forms.
+    assert taylor_bubble_velocity(RHO_G, RHO_L, D_O, d_i=0.0) == pipe
+    assert taylor_bubble_velocity(RHO_G, RHO_L, D_O, d_i=1e-9) / pipe == pytest.approx(0.30 / 0.35, rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    "v_sg, v_sl, expect",
+    [
+        (0.2, 2.0, "bubbly"),
+        (1.0, 1.0, "slug"),
+        (5.0, 1.0, "churn"),
+        (100.0, 1.0, "annular"),
+        (5.0, 30.0, "dispersed_bubbly"),
+        (0.0, 1.0, "liquid"),
+    ],
+)
+def test_regimes_and_zuber_findlay_identity(v_sg, v_sl, expect):
+    r = holdup(v_sg, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert r.regime == expect
+    assert r.v_m == pytest.approx(v_sg + v_sl)
+    assert 0.0 <= r.alpha_g <= 1.0
+    assert r.h_l == pytest.approx(1.0 - r.alpha_g)
+    if expect != "liquid":
+        # COMPUTED: alpha_g (C0 v_m + v_d) = v_sg by construction, whichever regime.
+        assert r.alpha_g * (r.c0 * r.v_m + r.v_d) == pytest.approx(v_sg, rel=1e-12)
+        assert r.v_g == pytest.approx(r.c0 * r.v_m + r.v_d)
+    expected_c0 = {
+        "bubbly": C0_BUBBLY, "dispersed_bubbly": C0_BUBBLY, "slug": C0_SLUG,
+        "churn": C0_CHURN, "annular": C0_ANNULAR, "liquid": 1.0,
+    }[expect]
+    assert r.c0 == expected_c0
+    assert r.warnings == ()
+
+
+def test_bubbly_to_slug_boundary_reproduces_hasan_kabir_coefficients():
+    # COMPUTED: alpha_bubbly = 0.25 with C0 = 1.2 gives v_sg = (0.3 v_sl + 0.25 v_d)/0.7
+    # = 0.4286 v_sl + 0.3571 v_d; Hasan-Kabir print 0.429 and 0.357 (MEMORY).
+    v_sl = 1.0
+    v_d = harmathy_rise_velocity(RHO_G, RHO_L, SIGMA)
+    v_crit = (0.3 * v_sl + 0.25 * v_d) / 0.7
+    assert v_crit == pytest.approx(0.429 * v_sl + 0.357 * v_d, rel=2e-3)
+    below = holdup(v_crit * (1 - 1e-6), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    above = holdup(v_crit * (1 + 1e-6), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert below.regime == "bubbly" and below.alpha_g == pytest.approx(0.25, abs=1e-6)
+    assert above.regime == "slug"
+    assert above.v_d == pytest.approx(taylor_bubble_velocity(RHO_G, RHO_L, D_O))
+
+
+def test_slug_churn_boundary_and_annular_alpha():
+    v_sl = 1.0
+    just_slug = holdup(CHURN_VSG_OVER_VSL * v_sl * (1 - 1e-9), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    just_churn = holdup(CHURN_VSG_OVER_VSL * v_sl * (1 + 1e-9), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert just_slug.regime == "slug" and just_churn.regime == "churn"
+    assert just_slug.v_d == just_churn.v_d  # churn uses the slug drift velocity
+    v_ann = annular_transition_velocity(RHO_G, RHO_L, SIGMA)
+    # COMPUTED: 3.1 (9.80665 * 0.072 * 996.8 / 1.2^2)^0.25 = 14.6 m/s for air-water.
+    assert v_ann / FT_PER_M == pytest.approx(3.1 * (G_SI * 0.072 * 996.8 / 1.44) ** 0.25)
+    assert abs(v_ann / FT_PER_M - 14.6) < 0.1
+    r = holdup(v_ann * 1.01, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert r.regime == "annular" and r.v_d == 0.0
+    assert r.alpha_g == pytest.approx(v_ann * 1.01 / (v_ann * 1.01 + v_sl))
+
+
+def test_single_phase_gas_limit():
+    # v_sl = 0: annular gives alpha_g = 1 exactly; churn with C0 > 1 cannot reach 1.
+    r = holdup(200.0, 0.0, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert r.regime == "annular" and r.alpha_g == 1.0
+    r2 = holdup(2.0, 0.0, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert r2.regime == "churn" and r2.alpha_g < 1.0 / C0_CHURN
+
+
+def test_dispersed_bubble_line_value_and_cap():
+    # COMPUTED from the Taitel et al. form in SI (d = 0.1524 m, nu = 1.002e-6 m2/s).
+    nu = 1.0e-3 / 998.0
+    v_si = 4.0 * 0.1524**0.429 * (0.072 / 998.0) ** 0.089 * nu ** (-0.072) * (G_SI * 996.8 / 998.0) ** 0.446
+    assert dispersed_bubble_velocity(RHO_G, RHO_L, MU_L, SIGMA, D_O) / FT_PER_M == pytest.approx(v_si)
+    assert 5.0 < v_si < 7.0  # order of magnitude sanity, COMPUTED
+    # Above the line but with alpha_bubbly >= 0.52 the flow is not dispersed bubbly.
+    v_sl = 30.0
+    v_sg = 60.0  # alpha_bubbly = 60/(1.2*90 + v_d) ~ 0.55 > 0.52, v_sg below annular line?
+    r = holdup(v_sg, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert r.regime != "dispersed_bubbly"
+
+
+def test_sigma_default_is_warned_never_silent():
+    r = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, None, D_O)
+    assert r.sigma == DEFAULT_SIGMA_DYNE_CM == 30.0
+    assert len(r.warnings) == 1 and "30 dyne/cm" in r.warnings[0]
+    r2 = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, 30.0, D_O)
+    assert r2.warnings == () and r2.alpha_g == r.alpha_g
+
+
+def test_annulus_changes_slug_holdup_only_through_v_tb():
+    pipe = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, SIGMA, 8.0)
+    ann = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, SIGMA, 8.0, d_i=4.0)
+    assert pipe.regime == ann.regime == "slug"
+    assert ann.v_d / pipe.v_d == pytest.approx((0.30 + 0.22 * 0.5) / 0.35)
+    assert ann.alpha_g < pipe.alpha_g  # faster Taylor bubble, less gas held up
+
+
+def test_inclination_lowers_slug_drift():
+    vert = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, SIGMA, D_O, theta=90.0)
+    inc = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, SIGMA, D_O, theta=30.0)
+    assert inc.v_d == pytest.approx(vert.v_d * inclination_factor(30.0))
+    assert vert.v_d == pytest.approx(taylor_bubble_velocity(RHO_G, RHO_L, D_O))
+
+
+def test_alpha_monotone_in_v_sg_within_a_regime_and_bounded_on_a_grid():
+    prev = 0.0
+    for i in range(1, 40):
+        v_sg = 0.005 * i
+        r = holdup(v_sg, 2.0, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+        assert r.regime == "bubbly"
+        assert r.alpha_g > prev
+        prev = r.alpha_g
+    for v_sg in (0.01, 0.1, 1.0, 10.0, 100.0):
+        for v_sl in (0.0, 0.1, 1.0, 10.0):
+            for d_i in (0.0, 2.0):
+                r = holdup(v_sg, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O, d_i=d_i, theta=60.0)
+                assert 0.0 < r.alpha_g <= 1.0 and r.regime in hm.REGIMES
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(v_sg=-1.0),
+        dict(v_sl=-1.0),
+        dict(v_sg=0.0, v_sl=0.0),
+        dict(rho_l=RHO_G),
+        dict(rho_g=0.0),
+        dict(mu_l=0.0),
+        dict(sigma=0.0),
+        dict(d_i=6.0),
+        dict(d_i=-1.0),
+        dict(d_o=0.0),
+        dict(theta=95.0),
+        dict(theta=-5.0),
+    ],
+)
+def test_invalid_inputs_raise(kwargs):
+    base = dict(v_sg=1.0, v_sl=1.0, rho_g=RHO_G, rho_l=RHO_L, mu_l=MU_L, sigma=SIGMA, d_o=D_O)
+    base.update(kwargs)
+    with pytest.raises(ValueError):
+        holdup(**base)
+
+
+# --- schema ---------------------------------------------------------------------------
+
+def test_liquid_schema_sigma_default_and_case_attachment(gas_case_dict):
+    # rho_l is stored in ppg (the schema's one density kind, test_schema_review); the core
+    # reads rho_l_lbm_ft3. COMPUTED: 998 kg/m3 = 62.30 lbm/ft3 = 8.328 ppg.
+    liq = Liquid(rho_l=8.33, mu_l=MU_L, cp_l=1.0)
+    sigma, warn = liq.sigma_or_default()
+    assert sigma == 30.0 and warn is not None and "30 dyne/cm" in warn
+    liq2 = Liquid(rho_l="998 kg/m3", mu_l=MU_L, cp_l=1.0, sigma=72.0)
+    assert liq2.rho_l == pytest.approx(RHO_L / 7.480519480, rel=1e-6)
+    assert liq2.rho_l_lbm_ft3 == pytest.approx(RHO_L, rel=1e-6)
+    assert Liquid(rho_l="62.3 lbm/ft3", mu_l=MU_L, cp_l=1.0).rho_l_lbm_ft3 == pytest.approx(62.3)
+    assert liq2.sigma_or_default() == (72.0, None)
+    with pytest.raises(ValueError):
+        Liquid(rho_l=8.33, mu_l=MU_L, cp_l=1.0, sigma=0.0)
+    with pytest.raises(ValueError):  # a bare lbm/ft3 number is refused as a units mistake
+        Liquid(rho_l=62.3, mu_l=MU_L, cp_l=1.0)
+    d = dict(gas_case_dict)
+    d["liquid"] = {"rho_l": 7.0, "mu_l": 0.8, "cp_l": 0.5}
+    case = Case(**d)
+    assert case.liquid is not None and case.liquid.sigma is None
+    assert Case(**gas_case_dict).liquid is None

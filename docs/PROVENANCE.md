@@ -198,3 +198,51 @@ Blocked (HTTP 403 or refused): GlobalSpec Appendix E example, ScienceDirect "Cul
 - Ahmed, Reservoir Engineering Handbook, ch. 8 (gas well performance): any example with a printed rate, to give the gas IPR a FETCHED numeric check (the 1422 and D constants themselves are now VERIFIED).
 - Firoozabadi and Katz (1979) JPT: identify whose curve fit 2.6e10 k^-1.2 is (the paper itself gives a chart) and its units. Jones and Geertsma are done (Elsanoose et al. 2022, eqs. 7 and 5).
 - GPSA Data Book or McCain: ideal-gas cp of natural gas vs gravity, to check the gravity pseudo-composition mixing rule (the pure-component data are FETCHED; the mixing rule is a modelling decision).
+
+# M3-1: drift-flux holdup closure (standalone, `core/vlp/holdup.py`)
+
+The closure is Zuber-Findlay with Hasan-Kabir regime coefficients. The owner supplied the
+coefficient set and the bubbly-slug rule (alpha_g = 0.25 on the bubbly closure) with every
+line tagged MEMORY; one secondary source was FETCHED in-session and confirms part of it.
+Nothing here is a numeric gate yet: the G1 worked example and the G2 LSU comparison land
+with the multiphase gradient (M3-2 onward).
+
+## Sources consulted in M3-1
+
+| Short name | What it is | How it was read |
+|---|---|---|
+| arXiv physics/0504083 | *Flowing Bottomhole Pressure Calculation for a Pumped Well under Multiphase Flow* (pumping-well paper restating Hasan and Kabir's casing and annulus flow models; cites Hasan and Kabir SPEPE May 1988 p. 263, SPEPE Nov 1988 p. 474, Hasan, Kabir and Rahman SPEPE Feb 1988 p. 113, Harmathy AIChE J. 1960, Taitel, Barnea and Dukler AIChE J. 1980). | Fetched as PDF, text extracted with pypdf (equations partly garbled by extraction). Secondary source. Confirms: bubbly-slug transition at void fraction 0.25 expressed through the drift-flux relation; Harmathy v_s = 1.53 [g sigma (rho_l - rho_g)/rho_l^2]^0.25; slug C0 = 1.2 with v_s = 0.35 sqrt(g d (rho_l - rho_g)/rho_l) sin^0.5(theta) (1 + cos theta)^1.2; annulus slug drift (0.30 + 0.22 d_t/d_c) sqrt(g d_c (rho_l - rho_g)/rho_l) with d_c the casing ID and d_t the tubing OD. Does not give the churn or annular criteria (a pumping-well annulus never reaches them). |
+| Search snippets | Google results for the Hasan-Kabir transition constants. | Nothing usable: the churn and annular constants were not found. |
+
+## Values and forms (M3-1)
+
+| Item | Source | Tag |
+|---|---|---|
+| Zuber-Findlay v_g = C0 v_m + v_d, alpha_g = v_sg/v_g | Zuber and Findlay 1965 | MEMORY (standard form) |
+| Bubbly C0 = 1.2, v_d = 1.53 [g sigma (rho_l - rho_g)/rho_l^2]^0.25 | Hasan-Kabir 1988; Harmathy 1960 | MEMORY; FETCHED via arXiv physics/0504083 eqs. 3 and 4 (secondary) |
+| Slug C0 = 1.2, v_d = v_TB sqrt(sin theta) (1 + cos theta)^1.2, v_TB pipe = 0.35 sqrt(g d_o (rho_l - rho_g)/rho_l) | Hasan-Kabir 1988 | MEMORY; FETCHED via arXiv physics/0504083 eq. 6 (secondary) |
+| Slug v_TB annulus = (0.30 + 0.22 d_i/d_o) sqrt(g d_o (rho_l - rho_g)/rho_l), d_o casing ID, d_i string OD | Hasan-Kabir 1992 (Int. J. Multiphase Flow) | MEMORY; FETCHED via arXiv physics/0504083 annulus slug equation (secondary). Note: at d_i -> 0 the annulus form gives 0.30, not the pipe 0.35; the module uses the pipe form at d_i = 0. |
+| Churn C0 = 1.15, v_d as slug | Hasan-Kabir 1988 | MEMORY |
+| Annular C0 = 1.0, v_d = 0 | Hasan-Kabir 1988 | MEMORY |
+| Bubbly-slug transition at alpha_g = 0.25 on the bubbly closure | owner rule; Hasan et al. 1988 | FETCHED via arXiv physics/0504083 (secondary). COMPUTED: the rule reduces to v_sg = 0.4286 v_sl + 0.3571 v_d, the 0.429 / 0.357 that Hasan-Kabir print (MEMORY); tested. |
+| Dispersed-bubble line v_m = 4.0 d^0.429 (sigma/rho_l)^0.089 nu_l^-0.072 [g (rho_l - rho_g)/rho_l]^0.446 (SI), valid below alpha_g = 0.52; d is the hydraulic diameter | Taitel, Barnea and Dukler 1980, adopted by Hasan-Kabir 1988 | MEMORY (dimensionally consistent; the hydraulic-diameter choice for annuli is a modelling decision). Air-water 6 in: 5.7 m/s, COMPUTED. |
+| Annular transition v_sg = 3.1 [g sigma (rho_l - rho_g)/rho_g^2]^0.25 (SI) | Taitel, Barnea and Dukler 1980, adopted by Hasan-Kabir 1988 | MEMORY. Air-water: 14.6 m/s, COMPUTED. |
+| Slug-churn transition v_sg > 1.08 v_sl (`CHURN_VSG_OVER_VSL`) | Hasan-Kabir 1988 as recalled from Brill and Mukherjee, SPE Monograph 17 | MEMORY. **NEEDS HAND CHECK**: the owner's transition text after the bubbly-slug rule did not reach the session (message truncated); this line is a placeholder in one named constant. |
+| Transition order: liquid, annular, dispersed bubbly, bubbly, churn/slug | Taitel et al. 1980 map (annular line bounds the dispersed-bubble region) | MEMORY (modelling decision, documented in the module). |
+| Harmathy air-water 0.2494 m/s; Taylor bubble 6 in pipe 0.4275 m/s | | COMPUTED hand values from the forms above; the textbook "about 0.25 m/s" for air in water is MEMORY. |
+| Surface tension default 30 dyne/cm when none is supplied | owner rule | Modelling choice; always warned (`Liquid.sigma_or_default`, `holdup(sigma=None)`), never silent. |
+| SI conversion constants: 0.3048 m/ft, 16.018463 kg/m3 per lbm/ft3, 0.0254 m/in, g = 9.80665 m/s2 | | Exact definitions (COMPUTED). |
+
+## What a hand check needs (M3-1 additions)
+
+- Hasan and Kabir (1988), "A Study of Multiphase Flow Behavior in Vertical Wells", SPEPE
+  May 1988, 263: the slug-churn criterion (is it v_sg > 1.08 v_sl, or Taitel's entrance
+  length form?), the churn C0 = 1.15, and whether the bubbly rise velocity carries sin theta
+  in the deviated-well paper (SPEPE Nov 1988, 474); the module follows the owner's forms
+  (no sin theta on the bubbly v_d).
+- Hasan and Kabir (1992), "Two-phase flow in vertical and inclined annuli", Int. J.
+  Multiphase Flow 18(2): the (0.30 + 0.22 d_i/d_o) coefficient pair and the C0 for annuli
+  (the arXiv restatement suggests an annulus C0 that depends on d_i/d_o; the module keeps
+  1.2 per the owner's table).
+- Taitel, Barnea and Dukler (1980), AIChE J. 26, 345: the dispersed-bubble line constants
+  (4.0, 0.429, 0.089, 0.072, 0.446), the 0.52 cap and the annular 3.1.

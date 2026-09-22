@@ -33,6 +33,7 @@ OPEN_HOLE_ROUGHNESS_IN = 0.05
 MIN_KILL_FLUID_PPG = 6.0   # below diesel; anything lower is a units mistake
 MAX_KILL_FLUID_PPG = 25.0  # above the heaviest practical mud; lbm/ft3 values start at ~50
 _DEPTH_TOL_FT = 0.01
+LBM_PER_FT3_PER_PPG = 7.480519480  # 231 in3/gal x 1728 in3/ft3 inverse; matches core/units.py
 
 
 class WellsimModel(BaseModel):
@@ -128,6 +129,39 @@ class DryGas(WellsimModel):
 
 
 Fluid = Annotated[Union[BlackOil, DryGas], Field(discriminator="type")]
+
+DEFAULT_SIGMA_DYNE_CM = 30.0  # gas-liquid surface tension used when none is given; always warned (M3-1)
+
+
+class Liquid(WellsimModel):
+    """Explicit liquid-phase properties for the multiphase closure (M3). Canonical units:
+    rho_l ppg (the schema's single density kind; '998 kg/m3' or '62.3 lbm/ft3' convert),
+    mu_l cp, cp_l Btu/(lbm degF), sigma dyne/cm. Black-oil PVT will fill these from the
+    fluid model in M4; until then they are entered directly. The core reads rho_l_lbm_ft3."""
+    rho_l: Annotated[MudWeight, Field(
+        ge=MIN_KILL_FLUID_PPG, le=MAX_KILL_FLUID_PPG,
+        description="Liquid density, ppg (bare numbers outside 6 to 25 ppg are a units mistake)",
+    )]
+    mu_l: Annotated[Viscosity, Field(gt=0, description="Liquid viscosity, cp")]
+    cp_l: Annotated[float, Field(gt=0, description="Liquid heat capacity, Btu/(lbm degF)")]
+    sigma: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="Gas-liquid surface tension, dyne/cm. None means DEFAULT_SIGMA_DYNE_CM (30) with a "
+        "warning on the result; never a silent default",
+    )
+
+    @property
+    def rho_l_lbm_ft3(self) -> float:
+        """Liquid density in the core's lbm/ft3 (1 ppg = 7.480519480 lbm/ft3, exact)."""
+        return self.rho_l * LBM_PER_FT3_PER_PPG
+
+    def sigma_or_default(self) -> tuple[float, Optional[str]]:
+        """(sigma in dyne/cm, warning text or None). The warning must be attached to the result."""
+        if self.sigma is not None:
+            return float(self.sigma), None
+        return DEFAULT_SIGMA_DYNE_CM, (
+            f"liquid.sigma not supplied; gas-liquid surface tension defaulted to {DEFAULT_SIGMA_DYNE_CM:g} dyne/cm"
+        )
 
 
 # --- well -----------------------------------------------------------------------
@@ -409,6 +443,11 @@ class Case(WellsimModel):
     notes: str = Field(default="", description="Anything assumed because the source did not state it")
     reservoir: Reservoir
     fluid: Fluid
+    liquid: Optional[Liquid] = Field(
+        default=None,
+        description="M3: explicit liquid-phase properties for the multiphase closure; None means "
+        "single-phase gas (dry gas) or, from M4, values from the black-oil PVT",
+    )
     well: Well
     flow_path: FlowPath
     exit: Exit = Field(default_factory=Exit)
