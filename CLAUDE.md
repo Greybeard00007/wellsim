@@ -25,7 +25,8 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   vlp/holdup.py        drift-flux holdup closure (M3-1); vlp/two_phase.py the two-phase march (M3-2)
   nodal.py             pwf-space root of pwf_vlp(q_ipr(pwf)) - pwf; every root returned and tagged
   solver.py            solve(case) -> Result, pure; solver_two_phase.py the gas-liquid nodal (M3-3)
-  kill.py              dynamic kill with a Newtonian kill fluid (M3-4)
+  kill.py              dynamic kill with a Newtonian kill fluid (M3-4); z_inj_state for rw-1
+  relief_well.py       rw-1: pump pressure, HHP, free fall, pump schedule (relief_well block)
   inverse.py           inverse mode: kh from an observed rate, p_r from SIWHP (observed block)
   montecarlo.py        mc-1: forward Monte Carlo on rate, static-hold mud weight, kill rate (mc block)
   numerics.py          own brent()/bracket (no scipy in the solver path)
@@ -39,14 +40,15 @@ docs/                  spec, validation library, PROVENANCE.md, TODO-M4.md, vali
 ```
 .venv\Scripts\python -m pytest            # pyproject adds -q and -m "not perf and not slow"; do not add another -q
 .venv\Scripts\python -m pytest -m perf    # the wall-time budget test (1 s per solve); only meaningful on a quiet machine
-.venv\Scripts\python -m pytest -m slow    # rho_k kill sweep (75 s), mc-1 worker invariance (45 s),
-                                          #   mc_wgr full size (500 s); about 10 min in all
+.venv\Scripts\python -m pytest -m slow    # rho_k kill sweep, mc-1 worker invariance, mc_wgr full
+                                          #   size, rw-1 temperature bounds and rw-1 in mc-1
 .venv\Scripts\python -c "from wellsim.cases.loader import load_case; from wellsim.core.solver import solve; r = solve(load_case('wellsim/cases/examples/dry_gas_vertical.yaml')); print(r.gas_rate, r.pwf, r.exit.p, r.exit.choked, r.choke_md, r.warnings)"
 ```
 
 Examples: `dry_gas_vertical` (choked exit), `dry_gas_big_bore_liner`, `dry_gas_parted_tubing`
 (internal choke), `gas_water_wgr` and `gas_water_pi` (gas-liquid nodal), `black_oil_annulus_kill`
-(raises until M4), `mc_wgr.json` (Monte Carlo on the WGR case). Diagnostic scripts run with
+(raises until M4), `mc_wgr.json` (Monte Carlo on the WGR case, with a relief well),
+`rw_wgr.json` (relief-well hydraulics). Diagnostic scripts run with
 `PYTHONPATH=.` from the scratchpad, never the repo; anything calling `montecarlo.run` with
 workers > 1 needs an `if __name__ == "__main__"` guard, because the pool spawns on Windows.
 
@@ -105,11 +107,42 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "mc-1: Monte Carlo on blowout and kill rate" on top of `1e97918` (perf: warm-started
-kill search). Tests: 752 in the default run (about 170 s), 1 behind `-m perf` (wall-time
-budget), 3 behind `-m slow` (the rho_k kill sweep 75 s, the mc-1 worker-invariance kill
-pass 45 s, the mc_wgr example at full size 500 s). Perf pins in `tests/test_perf_pins.py`.
+HEAD: "rw-1: relief-well hydraulics" on top of `23d6549` (mc-1: Monte Carlo on blowout
+and kill rate). Tests: 761 in the default run, 1 behind `-m perf` (wall-time
+budget), 5 behind `-m slow` (the rho_k kill sweep, the mc-1 worker-invariance kill pass,
+the mc_wgr example at full size, the rw-1 injection-temperature bounds and rw-1 through
+mc-1). Perf pins in `tests/test_perf_pins.py`.
 Gate G1 (gas VLP) holds against the Cullender-Smith example and the nine-well table.
+
+**Timing note (22 Sep 2026), read before chasing a performance regression:** for the
+whole rw-1 session this box ran about 4x slower than it had earlier the same day. The
+12 ppg WGR kill search took 17.0 s / 240 ms per outflow call against the documented
+4.3 s / 60 ms, and `git stash` on HEAD reproduced the 17 s exactly, so it was the machine
+and not the code. Everything timed in rw-1 is on the slow box: the default suite 675 s
+for 761 tests, against 170 s for 752 tests earlier the same day (about 5 s of quiet-machine
+cost for rw-1's nine default tests). Re-measure before believing any wall-time number here.
+
+rw-1 (22 Sep 2026, `core/relief_well.py`, `relief_well` case block): one relief well.
+p_pump = p_zinj - hydrostatic(string) + friction(string) + friction(surface lines) +
+restriction loss, Newtonian kill fluid through the existing Colebrook routine. p_zinj is
+the blowing well's own pressure at z_inj at the kill condition from `kill.z_inj_state`:
+at q_k_min there are no roots, so the state taken is the one at the RESIDUAL MINIMISER
+(one warm-started minimum plus one outflow call, about 10 to 15% on top of the search,
+off unless a relief_well block is present). String sections are (md, tvd) stations, the
+survey's own pair, so a deviated string gets hydrostatic from the drop and friction from
+the measured length; surface lines are horizontal. Restriction is exactly one of bit TFA
+(dp = rho q^2 / (12031 TFA^2), MEMORY) or an intersection K (K rho v^2 / (2 g_c) at the
+string ID); no default. Hydrostatic uses the exact rho TVD / 144, the Blount-Soeiinah
+basis, not 0.052 (0.10% apart; the hand check prints both). p_pump rises monotonically
+with q, so one rate puts the balance at atmospheric: below it the string is on vacuum and
+a negative pump pressure is never reported as a number, only as a diagnostic beside the
+free-fall rate. rw_wgr: q_k_min 27.5405 bbl/min, p_zinj 4,817.1 psia, hydrostatic 6,233.8,
+string friction 1,948.2, surface 127.2, bit 1,334.5, p_pump 1,978.6 psig, HHP 1,335,
+free-fall rate 17.751 bbl/min.
+Injection temperature is the open question rw-1 exposed: entering at 60 degF gives
+26.3507 bbl/min and at the 180 degF geothermal at z_inj 27.8159, a 5.27% spread against
+the search's 1% tolerance. Hasan-Kabir wellbore heat transfer is PROMOTED on
+docs/TODO-M4.md because of it; quote both bounds until it lands.
 
 mc-1 (22 Sep 2026, `core/montecarlo.py`, `mc` case block): `run(case)` returns a
 MonteCarloResult and `write_summary` puts the report in `out/mc_summary.md`. Latin
@@ -172,6 +205,16 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
 - Inverse mode (kh from an observed rate, p_r from a shut-in wellhead pressure) was
   pulled ahead of M4 because M4 is gated on hand checks; inverse mode is a prerequisite
   for Monte Carlo. Done 22 Sep 2026.
+- rw-1: relief-well hydraulics for the dynamic kill. Done 22 Sep 2026. Two relief wells
+  are deferred (docs/TODO-M4.md).
+  Recorded from mc-1 before rw-1 started: across kh 500 to 20,000 md-ft the blowout rate
+  is reservoir-limited (kh ranks +0.989 against q_g, p_r +0.118, cd -0.040, net pay
+  +0.006), so the reported rate spread is very nearly a restatement of the kh prior, not
+  an emergent result. Per job kh needs an offset-well or log-based range, or a rate band
+  to pin it; a generic factor-40 kh range gives a factor-4 rate range that says more
+  about the analyst than about the well.
+  Test budget: the default suite is at 170 s, so rw-1's tests stay fast; only the
+  injection-temperature bounds (two kill searches) go under `-m slow`.
 - mc-1: Monte Carlo sampling p_r, net pay, open interval and exit condition (triangular),
   kh log-uniform; an observed rate band is a filter on forward samples, never an input to
   invert. Outputs: blowout rate, static-hold mud weight and kill rate at the 10/50/90th

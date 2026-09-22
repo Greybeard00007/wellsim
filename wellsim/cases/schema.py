@@ -506,6 +506,142 @@ class Observed(WellsimModel):
         return self
 
 
+# --- relief well (rw-1) -----------------------------------------------------------
+
+class SurfaceLine(WellsimModel):
+    """One run of surface iron between the pumps and the wellhead. Horizontal: length is
+    measured and contributes friction only, never hydrostatic."""
+    length: Annotated[Length, Field(gt=0)]
+    id: Annotated[Diameter, Field(gt=0)]
+    roughness: Annotated[Diameter, Field(ge=0)] = STEEL_ROUGHNESS_IN
+
+
+class ReliefStringSection(WellsimModel):
+    """One section of the relief-well injection string, given by its BOTTOM station.
+
+    ``md`` and ``tvd`` are the same pair as :class:`SurveyPoint`, which is the project's
+    only trajectory schema; the string starts at md = tvd = 0 and each section runs from
+    the previous section's bottom to this one. The vertical drop comes from tvd, so a
+    deviated relief well gets its hydrostatic right; the friction uses md.
+    """
+    md: Annotated[Length, Field(gt=0, description="Bottom MD of this section, ft")]
+    tvd: Annotated[Length, Field(gt=0, description="Bottom TVD of this section, ft")]
+    id: Annotated[Diameter, Field(gt=0, description="Inside diameter of the injection string, in")]
+    roughness: Annotated[Diameter, Field(ge=0)] = STEEL_ROUGHNESS_IN
+
+
+class ReliefRestriction(WellsimModel):
+    """The loss at the far end of the injection string. Exactly one of:
+
+    ``bit_tfa``: total flow area of the bit nozzles, in^2, giving the standard bit-nozzle
+    pressure drop dp = rho q^2 / (12031 TFA^2) with rho in ppg and q in gpm.
+
+    ``intersection_k``: a dimensionless loss coefficient applied as K rho v^2 / (2 g_c) at
+    the string ID, for an open-ended string discharging into the blowing wellbore.
+
+    There is no default: a relief-well job either has nozzles or it does not, and guessing
+    silently would put a few hundred psi of pump pressure in or out of the answer.
+    """
+    bit_tfa: Optional[Annotated[float, Field(gt=0, description="Bit total flow area, in^2")]] = None
+    intersection_k: Optional[Annotated[float, Field(
+        ge=0, description="Intersection loss coefficient K, dimensionless, at the string ID"
+    )]] = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "ReliefRestriction":
+        if (self.bit_tfa is None) == (self.intersection_k is None):
+            raise ValueError(
+                "relief_well.restriction needs exactly one of bit_tfa (in^2) or intersection_k; "
+                "there is no default loss"
+            )
+        return self
+
+    @property
+    def kind(self) -> str:
+        return "bit_tfa" if self.bit_tfa is not None else "intersection_k"
+
+
+class ReliefRatings(WellsimModel):
+    """Pressure ratings the pump pressure is checked against, gauge psi. Optional: with
+    none given nothing is flagged and the result says so."""
+    surface_iron: Optional[Annotated[DPressure, Field(gt=0, description="Surface iron working pressure, psi")]] = None
+    string_burst: Optional[Annotated[DPressure, Field(gt=0, description="Injection string burst, psi")]] = None
+
+
+class Pumps(WellsimModel):
+    """What is on location. Optional, like the ratings."""
+    max_pressure: Optional[Annotated[DPressure, Field(gt=0, description="Maximum pump pressure, psi gauge")]] = None
+    total_hhp: Optional[Annotated[Power, Field(gt=0, description="Total hydraulic horsepower available")]] = None
+
+
+class ReliefWell(WellsimModel):
+    """rw-1: one relief well injecting kill fluid into the blowing well at z_inj.
+
+    The pump balance at a rate q is
+
+        p_pump = p_zinj - hydrostatic(string, rho_k) + friction(string)
+                 + friction(surface lines) + restriction loss
+
+    with p_zinj the blowing well's own pressure at z_inj at the kill condition, taken from
+    the kill search rather than recomputed. Two or more relief wells are deferred
+    (docs/TODO-M4.md): the kill search injects one mass rate at one z_inj.
+    """
+    surface_lines: list[SurfaceLine] = Field(
+        default_factory=list, description="Surface iron runs; empty means the pumps are at the wellhead"
+    )
+    string: list[ReliefStringSection] = Field(
+        default_factory=list,
+        description="Injection string sections, bottom station each, tiling from surface to the intersection. "
+        "An empty list is the degenerate zero-length string: no friction and no hydrostatic, so the balance "
+        "reduces to p_zinj plus the restriction loss",
+    )
+    restriction: ReliefRestriction
+    surface_temperature: Optional[Temperature] = Field(
+        default=None,
+        description="Kill-fluid temperature at the pumps, degF. None defaults to 60 degF with a warning on "
+        "the result; it sets the cold end of the injection-temperature bounds",
+    )
+    temperature_bounds: bool = Field(
+        default=False,
+        description="Re-run the kill search with the kill fluid entering at the surface temperature and at the "
+        "geothermal temperature at z_inj, and report both rates. Two extra kill searches, so off by default",
+    )
+    ratings: ReliefRatings = Field(default_factory=ReliefRatings)
+    pumps: Pumps = Field(default_factory=Pumps)
+    schedule_steps: Annotated[int, Field(ge=2, le=100)] = Field(
+        default=10, description="Rows in the pump schedule from q_k_min to 1.5 q_k_min"
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "ReliefWell":
+        prev_md = prev_tvd = 0.0
+        for i, s in enumerate(self.string):
+            if s.md <= prev_md:
+                raise ValueError(f"relief_well.string section {i}: md must increase (got {s.md} after {prev_md})")
+            if s.tvd < prev_tvd - _DEPTH_TOL_FT:
+                raise ValueError(f"relief_well.string section {i}: tvd must not decrease")
+            if (s.tvd - prev_tvd) > (s.md - prev_md) + _DEPTH_TOL_FT:
+                raise ValueError(
+                    f"relief_well.string section {i}: tvd increment {s.tvd - prev_tvd:g} ft exceeds the md "
+                    f"increment {s.md - prev_md:g} ft"
+                )
+            prev_md, prev_tvd = s.md, s.tvd
+        if self.restriction.intersection_k is not None and not self.string:
+            raise ValueError(
+                "relief_well.restriction.intersection_k needs a string: the loss K rho v^2 / (2 g_c) is "
+                "evaluated at the string ID, and a zero-length string has none. Use bit_tfa instead"
+            )
+        return self
+
+    @property
+    def bottom_tvd(self) -> float:
+        return self.string[-1].tvd if self.string else 0.0
+
+    @property
+    def bottom_md(self) -> float:
+        return self.string[-1].md if self.string else 0.0
+
+
 # --- Monte Carlo (mc-1) -----------------------------------------------------------
 
 class _Triangular(WellsimModel):
@@ -753,6 +889,11 @@ class Case(WellsimModel):
         "pressure (p_r from a static gas column). The forward solve ignores it; core/inverse.py returns a "
         "case copy with the inverted value set",
     )
+    relief_well: Optional[ReliefWell] = Field(
+        default=None,
+        description="rw-1: relief-well hydraulics for the dynamic kill (surface lines, injection string, "
+        "restriction, ratings, pumps). Needs dynamic_kill; core/relief_well.py runs it",
+    )
     mc: Optional[MonteCarlo] = Field(
         default=None,
         description="mc-1: forward Monte Carlo on blowout rate, static-hold mud weight and kill rate. The "
@@ -777,6 +918,22 @@ class Case(WellsimModel):
                 raise ValueError("dynamic_kill.z_inj (TVD) cannot be below the sandface")
         if self.liquid_inflow is not None and self.liquid is None:
             raise ValueError("liquid_inflow needs the liquid block (rho_l, mu_l, cp_l, sigma, c_l)")
+        if self.relief_well is not None:
+            if self.dynamic_kill is None:
+                raise ValueError(
+                    "relief_well needs the dynamic_kill block: the pump balance starts from the blowing "
+                    "well's pressure at z_inj at the kill condition, which only the kill search knows"
+                )
+            if self.relief_well.string:
+                tvd_inj = (self.dynamic_kill.z_inj if self.dynamic_kill.z_inj is not None
+                           else self.md_to_tvd_safe(self.reservoir.depth_md))
+                bottom = self.relief_well.bottom_tvd
+                if abs(bottom - tvd_inj) > 1.0:
+                    raise ValueError(
+                        f"relief_well string reaches {bottom:g} ft TVD but the kill fluid is injected at "
+                        f"{tvd_inj:g} ft TVD: the string must intersect the blowing well at z_inj "
+                        "(tolerance 1 ft)"
+                    )
         if self.observed is not None and self.observed.rate is not None:
             # the rate inverse holds h, skin and p_r fixed: each must be an explicit input,
             # never the schema default (skin defaults to 0 for forward cases only)

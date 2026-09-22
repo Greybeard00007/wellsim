@@ -463,4 +463,10 @@ def test_mc_wgr_example_full_size(examples_dir, capsys):
     assert result.convergence["q_g"]["largest_rel_change"] < 0.10
     ranking = dict(result.ranking["q_g"])
     assert ranking["kh"] > 0.8, ranking  # kh spans a factor 40; it must dominate
+    # rw-1 rides along on the kill samples: the example carries a relief_well block
+    assert result.percentiles["p_pump"]["n"] == case.mc.kill.n_kill
+    assert result.percentiles["hhp"]["n"] == case.mc.kill.n_kill
+    assert result.vacuum_fraction is not None and result.over_limit_fraction is not None
+    assert all(r["p_pump_psig"] is not None for r in result.kill_rows if r["ok"])
+    assert not [line for line in mc.summary_markdown(result).splitlines() if len(line) > 80]
     print(mc.summary_markdown(result))

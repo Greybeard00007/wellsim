@@ -3,7 +3,7 @@
 M3 (multiphase: holdup closure, two-phase march, gas-liquid nodal, dynamic kill) closed
 22 Sep 2026. Items below are open; each names where the placeholder or gap lives.
 
-## Now: inverse mode (done 22 Sep 2026)
+## Earlier: inverse mode (done 22 Sep 2026)
 
 Pulled ahead of M4 because M4 is gated on hand checks; inverse mode is a prerequisite
 for Monte Carlo.
@@ -18,7 +18,31 @@ for Monte Carlo.
   'pi' mode is refused (J is coupled to the unknown pwf); the SIWHP inverse has no
   liquid leg and no afterflow model; inversion cost is 10 to 26 forward solves.
 
-## Next: mc-1, Monte Carlo on blowout rate and kill rate
+## Now: rw-1, relief-well hydraulics for the dynamic kill
+
+One relief well: surface lines, a string on its own trajectory, an exit restriction (bit
+TFA or an intersection loss coefficient), pump pressure and hydraulic horsepower at the
+kill rate, a free-fall check, injection-temperature bounds, a pump schedule, and the pump
+pressure carried through the mc-1 kill samples. Two relief wells (shared manifold, split
+rate, or sequential intersection) are NOT in rw-1; they go on the deferred list below.
+
+Test budget: the default suite is at 170 s (752 tests) after mc-1. rw-1's tests stay
+fast -- the pump balance is closed-form arithmetic on top of the existing Colebrook
+routine, so everything but the two kill searches (the injection-temperature bounds) is
+sub-second, and those go under `-m slow`.
+
+### Recorded from mc-1 (22 Sep 2026), before rw-1 starts
+
+Across kh 500 to 20,000 md-ft on the mc_wgr example the blowout rate is reservoir-limited:
+kh ranks +0.989 against q_g and nothing else comes near (p_r +0.118, cd -0.040, net pay
++0.006). That means the reported rate spread is very nearly a restatement of the kh prior,
+not an emergent result: widen the kh range and the rate band widens with it, almost one
+for one. Per job, kh must come from an offset-well or log-based range, or be pinned by a
+rate band; a generic factor-40 kh range produces a factor-4 rate range that says more
+about the analyst than about the well. The elasticity dlnq/dlnkh near 0.3 (core/inverse.py)
+is the same statement from the other side.
+
+## Earlier: mc-1, Monte Carlo on blowout rate and kill rate
 
 mc-1: Monte Carlo sampling p_r, net pay, open interval and exit condition (triangular),
 kh log-uniform; an observed rate band is a filter on forward samples, never an input to
@@ -74,10 +98,24 @@ Timings before the pass, for the record:
 
 ## Physics deferred
 
-- Hasan-Kabir wellbore heat transfer (the adiabatic march overstates cooling at low rates).
+- Hasan-Kabir wellbore heat transfer. PROMOTED by rw-1 (22 Sep 2026): it is no longer only
+  about the blowing well's march overstating cooling at low rates. The rw-1
+  injection-temperature bounds on the rw_wgr example move the kill rate 5.27% between the
+  kill fluid entering at the 60 degF surface temperature (26.351 bbl/min) and at the
+  180 degF geothermal temperature at z_inj (27.816 bbl/min) -- five times the kill
+  search's own 1% tolerance, and a bigger swing than anything else left in the kill path.
+  The bounds bracket the answer but do not pin it: what the fluid actually arrives at
+  depends on heat transfer along the relief-well string, which is exactly this item. Until
+  it lands, a relief-well kill rate should be quoted from the cold bound (the conservative
+  one is whichever is higher; on rw_wgr that is the warm bound, so quote both).
 - Gradual tapers: every area change is sudden (`core/vlp/area_change.py`).
-- Relief-well hydraulics, pump pressure and injection temperature for the dynamic kill
-  (the M5 `kill` block); the kill fluid now enters at the stream temperature at z_inj.
+- Two or more relief wells: a shared manifold and a split rate, or sequential
+  intersection at two depths. rw-1 does one relief well only; the kill search injects a
+  single mass rate at a single z_inj, so more than one well needs the injection point (or
+  the rate split) to become a list before the hydraulics can follow.
+- Relief-well trajectory beyond a segment list: minimum curvature, dogleg severity and
+  the string-in-hole annulus if the relief well circulates rather than injecting down the
+  open string.
 - Two-phase critical flow beyond HEM: Henry-Fauske or an equivalent (`core/vlp/two_phase.py`
   reports the Wallis frozen speed as a diagnostic; the choke is the 2x2 singular point).
 - Mud rheology in the liquid friction: the kill fluid and the formation liquid are
