@@ -17,8 +17,14 @@ DAK, rho_l constant:
     hydrostatic  rho_m sin(theta) / 144                                    psi/ft
     friction     f rho_m v_m^2 / (2 g_c D_h) / 144, Moody f at Re_m = rho_m v_m D_h / mu_m
                  (Hasan and Kabir also use the mixture density in friction; MEMORY)
-    acceleration rho_m v_m dv_m/dL / (144 g_c), dv_m/dL = -(v_sg / rho_g) drho_g/dL
-                 (rho_l constant; the homogeneous form applied to the mixture)
+    acceleration (M3-2b) the drift-flux momentum flux with the same phase velocities as the
+                 energy equation,
+                     (1/(144 g_c)) d/dL [alpha_g rho_g v_g^2 + (1 - alpha_g) rho_l v_l^2]
+                     = (1/(144 g_c)) [G_g dv_g/dL + G_l dv_l/dL],   G_g = w_g/A, G_l = w_l/A
+                 with dv_g/dL = -v_g (1/rho_g + alpha'/alpha_g) drho_g/dL and
+                 dv_l/dL = v_l alpha'/(1 - alpha_g) drho_g/dL (rho_l constant, alpha' =
+                 dalpha_g/drho_g). Forced to no slip (alpha_g = v_sg/v_m) this is exactly the
+                 homogeneous rho_m v_m dv_m/dL (tested to 1e-10).
 
 Energy: adiabatic total-enthalpy balance per lbm of mixture, mass-flow weighted,
 
@@ -26,13 +32,15 @@ Energy: adiabatic total-enthalpy balance per lbm of mixture, mass-flow weighted,
     h_l = cp_l (T - T_ref) + 144 (p - p_ref) / (rho_l J)      (incompressible liquid)
 
 with h_g from the DAK departures (real_gas_thermo). The march keeps the 2x2 system in
-(p', T') along the flow direction L: the kinetic term is linearised with
+(p', T') along the flow direction L: the kinetic and momentum terms are linearised with
 drho_g/dL = rho_p p' + rho_T T' and dalpha_g/dL = (dalpha_g/drho_g) drho_g/dL, the holdup
-sensitivity taken by a one-sided difference of the closure in rho_g (the closure has
-no p or T dependence other than through rho_g and v_sg at fixed mass rates). No third
-unknown.
+sensitivity taken by a Richardson-extrapolated central difference of the closure in
+rho_g (the closure has no p or T dependence other than through rho_g and v_sg at fixed
+mass rates). No third unknown.
 
-    momentum  (1 - a) p' - b T' = -(grav + fric),  a = rho_m v_m v_sg rho_p / (rho_g 144 g_c), b likewise with rho_T
+    momentum  (1 - a) p' - b T' = -(grav + fric),
+              a = M rho_p, b = M rho_T,
+              M = [G_g v_g (1/rho_g + alpha'/alpha_g) - G_l v_l alpha'/(1 - alpha_g)] / (144 g_c)
     energy    -e_p p' + e_t T' = -sin(theta) / J
               e_p = x_g cp_g mu_JT - x_l 144 / (rho_l J) - K rho_p
               e_t = x_g cp_g + x_l cp_l + K rho_T
@@ -51,19 +59,24 @@ the exit.
 
 The choke itself is applied exactly as the gas march does it: at the point where the
 2x2 system above becomes singular (det = 0), which for the gas is the identity
-det = 1 - v^2/c_s^2. For the mixture that identity does not hold: the momentum
-acceleration is the homogeneous form rho_m v_m dv_m while the kinetic energy is
-mass-weighted by phase, so the system's singular speed lies below the Wallis frozen
-speed wherever the closure slips (COMPUTED; at the 6 in choke check Mach_wallis is
-about 0.9 at the singular point). A march started at Mach_wallis = 1 would begin inside
-its own supersonic region, so the exit and restriction solves find det = 0 instead, the
-reported ``mach`` is sqrt(1 - det) (1 at the choke), and Mach_wallis is carried
-alongside. The march's Mach > 1 check on a downward step raises SupersonicError as for
-the gas; nothing is clamped.
+det = 1 - v^2/c_s^2. For the mixture the singular speed lies below the Wallis frozen
+speed (COMPUTED; at the 6 in choke check Mach_wallis is 0.91 at the singular point).
+The main reason is thermal equilibrium: the 2x2 system carries one temperature, so
+when the liquid heat capacity dominates the gas expands nearly isothermally and the
+mixture's characteristic speed tends to the isothermal-gas value, whereas Wallis
+assumes a frozen, adiabatic gas (1/sqrt(k) = 0.88 for this gas; the 6d exit is
+annular with no slip in the closure, and the M3-2b slip momentum flux left its
+numbers unchanged to four figures). Slip adds a smaller shift in the slug and bubbly
+regimes. A march started at Mach_wallis = 1 would begin inside its own supersonic
+region, so the exit and restriction solves find det = 0 instead, the reported ``mach``
+is sqrt(1 - det) (1 at the choke), and Mach_wallis is carried alongside. The march's
+Mach > 1 check on a downward step raises SupersonicError as for the gas; nothing is
+clamped.
 
 Sudden area changes use the mixture forms of the gas treatment (COMPUTED): flow-direction
-expansion by the Borda-Carnot momentum balance with the mixture momentum flux W v_m and
-the mixture total enthalpy, choked at Mach_m = 1 when no subsonic root exists; flow-
+expansion by the Borda-Carnot momentum balance with the same slip momentum flux
+w_g v_g + w_l v_l on both sides of the step (M3-2b) and the mixture total enthalpy,
+choked at the singular point when no subsonic root exists; flow-
 direction contraction by the Crane loss K_c rho_m v_m^2 / 2 on the mixture velocity head
 followed by an isentropic deceleration on the mixture entropy
 s = x_g s_g(p, T) + x_l cp_l ln(T / T_ref).
@@ -110,6 +123,7 @@ __all__ = [
 NAME = "two_phase_drift_flux"
 DEFAULT_C_L_FT_S = 4900.0  # owner's default; water at ambient is about 4,860 ft/s (MEMORY)
 _ALPHA_FD_REL = 1.0e-4  # relative rho_g step for the holdup sensitivity dalpha_g/drho_g
+CLOSURE = holdup  # the holdup closure; tests swap in a no-slip closure to check the momentum identity
 _FT3_PER_GAL = 0.133680556
 _FT3_PER_BBL = 5.614583
 
@@ -201,8 +215,10 @@ class MixtureState:
     alpha_rho: float  # dalpha_g/drho_g at fixed mass rates, ft3/lbm
     k_kin: float  # K in the energy equation, Btu/lbm per lbm/ft3
     iterations: int
-    a: float  # momentum acceleration coefficient of p'
-    b: float  # momentum acceleration coefficient of T'
+    m_coef: float  # M: slip momentum-flux derivative coefficient, ft3 psi/lbm per (lbm/ft3 per ft)... see docstring
+    m_coef_homogeneous: float  # rho_m v_m v_sg/(rho_g 144 g_c): the pre-M3-2b homogeneous form (diagnostic)
+    a: float  # momentum acceleration coefficient of p' (M rho_p)
+    b: float  # momentum acceleration coefficient of T' (M rho_T)
     e_p: float  # energy coefficient of p' (negated)
     e_t: float  # energy coefficient of T'
     det: float  # 2x2 determinant / cp_mix: the march's singular point is det = 0
@@ -213,9 +229,24 @@ def _gas_state(pvt, p, t):
     return pvt.state(p, t, True) if isinstance(pvt, DryGasPVT) else pvt.state(p, t)
 
 
+def _alpha_sensitivity(closure, w_g, v_sl, rho_g, liq, geom, theta, area) -> float:
+    """dalpha_g/drho_g at fixed mass rates: central differences at h and h/2 with Richardson
+    extrapolation (error O(h^4)), so the no-slip momentum identity holds to 1e-10."""
+
+    def alpha_at(r):
+        return closure(w_g / (r * area), v_sl, r, liq.rho_l, liq.mu_l, liq.sigma, geom.d_o, geom.d_i, theta).alpha_g
+
+    h = _ALPHA_FD_REL * rho_g
+    d1 = (alpha_at(rho_g + h) - alpha_at(rho_g - h)) / (2.0 * h)
+    d2 = (alpha_at(rho_g + 0.5 * h) - alpha_at(rho_g - 0.5 * h)) / h
+    return (4.0 * d2 - d1) / 3.0
+
+
 def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: float, geom: Geometry,
-                  sensitivity: bool = True) -> MixtureState:
-    """All mixture properties at (p, t) for the mass rates in ``geom``."""
+                  sensitivity: bool = True, closure=None) -> MixtureState:
+    """All mixture properties at (p, t) for the mass rates in ``geom``. ``closure`` defaults
+    to the module's CLOSURE (the drift-flux holdup)."""
+    closure = CLOSURE if closure is None else closure
     st = _gas_state(pvt, p, t)
     th = thermo_from_state(pvt, st)
     rho_g, mu_g = st.rho_g, st.mu_g
@@ -223,7 +254,7 @@ def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: fl
     v_sg = w_g / (rho_g * area)
     v_sl = w_l / (liq.rho_l * area)
     theta = geom.theta_deg
-    hd = holdup(v_sg, v_sl, rho_g, liq.rho_l, liq.mu_l, liq.sigma, geom.d_o, geom.d_i, theta)
+    hd = closure(v_sg, v_sl, rho_g, liq.rho_l, liq.mu_l, liq.sigma, geom.d_o, geom.d_i, theta)
     alpha = hd.alpha_g
     rho_m = alpha * rho_g + (1.0 - alpha) * liq.rho_l
     mu_m = alpha * mu_g + (1.0 - alpha) * liq.mu_l
@@ -242,19 +273,24 @@ def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: fl
     ke = (x_g * v_g * v_g + (1.0 - x_g) * v_l * v_l) / (2.0 * G_C * J)
     alpha_rho = 0.0
     if sensitivity and w_g > 0.0 and w_l > 0.0:
-        rho2 = rho_g * (1.0 + _ALPHA_FD_REL)
-        a2 = holdup(w_g / (rho2 * area), v_sl, rho2, liq.rho_l, liq.mu_l, liq.sigma, geom.d_o, geom.d_i, theta).alpha_g
-        alpha_rho = (a2 - alpha) / (rho2 - rho_g)
-    k_kin = 0.0
+        alpha_rho = _alpha_sensitivity(closure, w_g, v_sl, rho_g, liq, geom, theta, area)
+    # phase-velocity derivatives per unit drho_g: dv_g = -v_g (1/rho_g + alpha'/alpha) drho_g,
+    # dv_l = v_l alpha'/(1 - alpha) drho_g (rho_l constant)
     if 0.0 < alpha < 1.0:
-        k_kin = (-x_g * v_g * v_g * (1.0 / rho_g + alpha_rho / alpha)
-                 + (1.0 - x_g) * v_l * v_l * alpha_rho / (1.0 - alpha)) / (G_C * J)
+        dvg = -v_g * (1.0 / rho_g + alpha_rho / alpha)
+        dvl = v_l * alpha_rho / (1.0 - alpha)
     elif alpha >= 1.0:
-        k_kin = -x_g * v_g * v_g / rho_g / (G_C * J)
-    # the 2x2 momentum-energy coefficients and the determinant (no gravity or friction in it)
-    coef = rho_m * v_m * v_sg / (rho_g * 144.0 * G_C)
-    a = coef * th.rho_p
-    b = coef * th.rho_t
+        dvg, dvl = -v_g / rho_g, 0.0
+    else:
+        dvg, dvl = 0.0, 0.0
+    k_kin = (x_g * v_g * dvg + (1.0 - x_g) * v_l * dvl) / (G_C * J)
+    # the 2x2 momentum-energy coefficients and the determinant (no gravity or friction in it);
+    # M3-2b: slip momentum flux G_g v_g + G_l v_l, derivative per unit drho_g
+    g_g, g_l = w_g / area, w_l / area
+    m_coef = -(g_g * dvg + g_l * dvl) / (144.0 * G_C)
+    m_coef_homogeneous = rho_m * v_m * v_sg / (rho_g * 144.0 * G_C)
+    a = m_coef * th.rho_p
+    b = m_coef * th.rho_t
     x_l = 1.0 - x_g
     e_p = x_g * cp_g * th.mu_jt - x_l * 144.0 / (liq.rho_l * J) - k_kin * th.rho_p
     e_t = x_g * cp_g + x_l * liq.cp_l + k_kin * th.rho_t
@@ -264,7 +300,8 @@ def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: fl
         p=p, t=t, st=st, th=th, rho_g=rho_g, mu_g=mu_g, v_sg=v_sg, v_sl=v_sl, v_m=v_m, alpha=alpha,
         regime=hd.regime, rho_m=rho_m, mu_m=mu_m, v_g=v_g, v_l=v_l, c_g=c_g, c_m=c_m, mach=v_m / c_m,
         x_g=x_g, cp_g=cp_g, cp_mix=cp_mix, h_mix=h_mix, ke=ke, h_total=h_mix + ke, alpha_rho=alpha_rho,
-        k_kin=k_kin, iterations=hd.iterations, a=a, b=b, e_p=e_p, e_t=e_t, det=det, mach_ode=mach_ode,
+        k_kin=k_kin, iterations=hd.iterations, m_coef=m_coef, m_coef_homogeneous=m_coef_homogeneous,
+        a=a, b=b, e_p=e_p, e_t=e_t, det=det, mach_ode=mach_ode,
     )
 
 
@@ -475,17 +512,17 @@ def _state_energy(pvt, liq, p, w_g, w_l, geom, h_total, t0):
 
 def expansion_mix(pvt, liq, w_g, w_l, geom_large, geom_small, p_large, t_large, h_total, p_max):
     """Small-pipe mixture state (p_s, T_s, Mach_s, choked, residual) below a flow-direction
-    expansion: Borda-Carnot on the mixture momentum flux W v_m (COMPUTED)."""
-    w = w_g + w_l
+    expansion: Borda-Carnot with the slip momentum flux w_g v_g + w_l v_l on both sides
+    (COMPUTED, M3-2b)."""
     ms_l = mixture_state(pvt, liq, p_large, t_large, w_g, w_l, geom_large, sensitivity=False)
-    rhs = p_large * geom_large.area * 144.0 + w * ms_l.v_m / G_C
+    rhs = p_large * geom_large.area * 144.0 + (w_g * ms_l.v_g + w_l * ms_l.v_l) / G_C
 
     def residual(p_s):
         try:
             ms = _state_energy(pvt, liq, p_s, w_g, w_l, geom_small, h_total, t_large)
         except (RuntimeError, ValueError, OverflowError, ZeroDivisionError):
             raise ValueError("state outside the gas region")
-        return p_s * geom_large.area * 144.0 + w * ms.v_m / G_C - rhs, ms
+        return p_s * geom_large.area * 144.0 + (w_g * ms.v_g + w_l * ms.v_l) / G_C - rhs, ms
 
     p_star, t_star = _sonic_or_floor_mix(pvt, liq, w_g, w_l, geom_small, h_total, t_large, p_max)
     f_star, ms_star = residual(p_star)

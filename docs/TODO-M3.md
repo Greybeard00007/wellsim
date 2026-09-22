@@ -128,6 +128,10 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   single-phase gas path (byte-identical) when case.liquid is absent or the liquid rate is
   zero. Choke at the singular point of the 2x2 system; the Wallis frozen sound speed is
   reported alongside (see PROVENANCE.md, M3-2, for why the two differ).
+- M3-2b (21 Sep 2026): acceleration is the drift-flux momentum flux with the phase
+  velocities of the energy equation (no-slip limit reproduces the homogeneous form to
+  1e-10); area changes use the same flux; the 432 vs 382 psi liquid-limit friction gap
+  was the schema default roughness (0.0018 in) against the hand value's 0.0006 in.
 - Two-phase critical flow: HEM only; Henry-Fauske or an equivalent later.
 - M3-3: inflow and nodal solve with the two-phase outflow; the solver's ``pwf_vlp``
   closure becomes ``outflow_profile``.
