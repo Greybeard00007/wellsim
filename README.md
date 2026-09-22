@@ -137,9 +137,11 @@ a bound, not an estimate: that A is the U to infinity limit, which drops the pip
 and cement resistance and so makes the fluid relax toward the formation as fast as it
 physically can, giving the highest arrival temperature available. The surface temperature
 is the matching lower bound. Both kill rates are reported with the gap; the reported one
-is the hotter, higher-rate, conservative end. On the shipped example that bracket is 0.99%
-wide, against the 5.27% the rw-1 surface-to-geothermal bracket gave, because the Ramey
-bound (83 degF after 30 minutes of pumping) is nowhere near full equilibration (180 degF).
+is the hotter, higher-rate, conservative end. On the shipped example that bracket is 2.34%
+wide, against the 6.94% the surface-to-geothermal bracket gives, because the Ramey bound
+(83 degF after 30 minutes of pumping) is nowhere near full equilibration (180 degF). Both
+figures are on kill rates corrected by ks-2; the 0.99% and 5.27% first reported came from
+a search that was not bracketed to its tolerance.
 
 Pump pressure rises monotonically with rate, so there is one rate at which the balance
 reaches atmospheric. Below it the string is on vacuum: the kill fluid free-falls and the
@@ -155,9 +157,11 @@ fraction of samples on vacuum or over a limit, with no extra kill searches. Exam
 Two things the relief-well work turned up are recorded in `docs/TODO-M4.md` rather than
 papered over: the published Hasan-Kabir time function f(t_D) is not continuous at
 t_D = 1.5 (the two branches differ by 2.44%, and the coefficients are left as published
-with the jump pinned by a test), and `min_kill_rate` is not start-independent to its
-stated 1% tolerance -- it converges cleanly from a warm start below the root and lands
-about 3% high from one above it.
+with the jump pinned by a test), and `min_kill_rate` was not start-independent to its
+stated 1% tolerance. The second is fixed (ks-2): the scan gate that could certify a
+still-flowing rate as killed is gone, the Brent tolerance is relative to the root rather
+than to the bracket, and an always-on check proves the returned rate kills while one
+tolerance step below it does not. Four warm starts now agree to 0.44%.
 
 ```python
 from wellsim.cases.loader import load_case
