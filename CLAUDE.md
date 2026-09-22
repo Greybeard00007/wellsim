@@ -136,14 +136,20 @@ Known biases and rules:
   Tpr < 1.05 at Ppr > 1, or Tpr < 0.7 or Z < 0.3 at Ppr <= 1, is refused and treated as
   Mach > 1, never interpolated. The DAK warm start is used only at Tpr >= 1.
 - Wellbore heat transfer is not modelled: cooling is overstated at low rates.
+- Dense-phase gas-region refusal (known limitation): cold dense exits with Tpr 1.0 to 1.05
+  at high pressure are refused rather than computed; a dense-phase EOS would be needed.
 - Every table for the owner fits 80 columns; every summary also goes to out/last_summary.md.
 
 - M2.5-5 default non-Darcy beta decided: `auto` = Jones with permeability only, Geertsma
   when porosity is supplied, named on the result notes (spec open question 2 closed).
 
+Next: M3 multiphase, gates G1/G2. M3-1 (drift-flux holdup closure, standalone in
+`core/vlp/holdup.py`, not yet in the march) is built; M3-2 onward is the multiphase
+gradient and its march integration.
+
 Still open (details in `docs/TODO-M3.md` and the hand-check list in `docs/PROVENANCE.md`):
-Firoozabadi-Katz curve-fit attribution; black-oil hand checks (Standing, Vasquez-Beggs)
-before M4; performance pass before Monte Carlo (the parted-tubing case runs 0.7 s quiet,
-over 1 s loaded); Hasan-Kabir heat transfer; gradual tapers (every area change is
-sudden); inverse mode (back out kh from an observed rate or shut-in pressure with only a
-schematic, survey and DDRs); then M3 multiphase, gates G1/G2.
+Firoozabadi-Katz curve-fit attribution; Hasan-Kabir heat transfer; gradual tapers (every
+area change is sudden); inverse mode (back out kh from an observed rate or shut-in pressure
+with only a schematic, survey and DDRs). Gating M4, not M3: the black-oil hand checks
+(Standing, Vasquez-Beggs). Gating Monte Carlo (M7), not M3: the performance pass (the
+parted-tubing case runs 0.7 s quiet, over 1 s loaded).

@@ -7,7 +7,9 @@ survey station. Within a segment the hydraulic diameter, flow area, roughness an
 sin(theta) = dTVD/dMD are constant, so the marching integrator only needs to evaluate
 fluid properties.
 
-Annular flow uses the hydraulic diameter (ID_hole - OD_string). Spec 4.3 flags this
+Annular flow uses the hydraulic diameter (ID_hole - OD_string) for friction; the
+segment also carries d_o and d_i (M3-1) so the multiphase closure can use the
+annulus-specific Taylor-bubble velocity. Spec 4.3 flags the hydraulic diameter as
 as a known weak point for multiphase flow.
 """
 
@@ -34,6 +36,20 @@ class FlowSegment:
     roughness: float  # absolute roughness, in
     sin_theta: float  # dTVD/dMD (1 = vertical, 0 = horizontal)
     conduit: str  # human-readable description
+    d_o: float = 0.0  # outer (casing / hole) diameter, in; 0 means "same as d_hyd" (pipe)
+    d_i: float = 0.0  # inner (string OD) diameter, in; 0 means a pipe, > 0 an annulus
+
+    def __post_init__(self) -> None:
+        if self.d_o <= 0.0:
+            object.__setattr__(self, "d_o", float(self.d_hyd))
+        if self.d_i < 0.0:
+            raise ValueError(f"d_i must be >= 0 (0 = pipe), got {self.d_i}")
+        if self.d_i >= self.d_o:
+            raise ValueError(f"d_i {self.d_i} in must be smaller than d_o {self.d_o} in")
+
+    @property
+    def is_annulus(self) -> bool:
+        return self.d_i > 0.0
 
     @property
     def length(self) -> float:
@@ -85,10 +101,12 @@ def flow_path_segments(well: "Well", flow_path: str, bottom_md: float) -> list[F
         if hole is None:
             raise ValueError(f"no hole section covers md {mid} ft")
         string = _section_at(well.string, mid) if well.string else None
+        d_o, d_i = 0.0, 0.0
         if flow_path == "no_string" or string is None:
             d_hyd, area, rough = hole.id, circular_area(hole.id), hole.roughness
             conduit = f"{hole.kind} {hole.id:g} in"
         elif flow_path == "annulus":
+            d_o, d_i = hole.id, string.od
             d_hyd = hole.id - string.od
             area = circular_area(hole.id) - circular_area(string.od)
             rough = max(hole.roughness, string.roughness)
@@ -102,7 +120,8 @@ def flow_path_segments(well: "Well", flow_path: str, bottom_md: float) -> list[F
         sin_theta = min(1.0, max(0.0, sin_theta))
         segments.append(
             FlowSegment(
-                top_md=a, bottom_md=b, d_hyd=d_hyd, area=area, roughness=rough, sin_theta=sin_theta, conduit=conduit
+                top_md=a, bottom_md=b, d_hyd=d_hyd, area=area, roughness=rough, sin_theta=sin_theta, conduit=conduit,
+                d_o=d_o, d_i=d_i,
             )
         )
     return segments

@@ -76,3 +76,25 @@ def test_linear_temperature_explicit_exit(gas_case_dict):
     case = case_from_dict(gas_case_dict)
     t = make_temperature(case)
     assert abs(t.at(0.0) - 104.0) < 1e-9
+
+
+def test_segments_carry_outer_and_inner_diameter(oil_case_dict, gas_case_dict):
+    # M3-1: annulus segments expose d_o (hole ID) and d_i (string OD); pipes have d_i = 0.
+    from wellsim.core.geometry import FlowSegment, circular_area
+
+    case = case_from_dict(oil_case_dict)
+    ann = flow_path_segments(case.well, "annulus", case.reservoir.depth_md)
+    assert ann[0].d_o == 8.535 and ann[0].d_i == 5.0 and ann[0].is_annulus
+    assert ann[0].d_hyd == pytest.approx(ann[0].d_o - ann[0].d_i)
+    ds = flow_path_segments(case.well, "drillstring", case.reservoir.depth_md)
+    assert ds[0].d_o == ds[0].d_hyd == 4.276 and ds[0].d_i == 0.0 and not ds[0].is_annulus
+    gas = case_from_dict(gas_case_dict)
+    seg = flow_path_segments(gas.well, "no_string", gas.reservoir.depth_md)[0]
+    assert seg.d_o == seg.d_hyd and seg.d_i == 0.0
+    # Positional construction without d_o/d_i (the tests' style) still works.
+    s = FlowSegment(0.0, 100.0, 2.992, circular_area(2.992), 0.0018, 1.0, "tubing")
+    assert s.d_o == 2.992 and s.d_i == 0.0
+    with pytest.raises(ValueError):
+        FlowSegment(0.0, 100.0, 3.0, circular_area(3.0), 0.0018, 1.0, "x", d_o=8.0, d_i=8.0)
+    with pytest.raises(ValueError):
+        FlowSegment(0.0, 100.0, 3.0, circular_area(3.0), 0.0018, 1.0, "x", d_o=8.0, d_i=-1.0)
