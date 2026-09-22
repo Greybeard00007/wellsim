@@ -105,7 +105,7 @@ def test_regimes_and_zuber_findlay_identity(v_sg, v_sl, expect):
         # tolerance where v_d depends on alpha_g).
         assert r.alpha_g * (r.c0 * r.v_m + r.v_d) == pytest.approx(v_sg, rel=1e-7)
         assert r.v_g == pytest.approx(r.c0 * r.v_m + r.v_d)
-        assert 1 <= r.iterations <= 50
+        assert 0 <= r.iterations <= 50  # 0 with the closed-form solve (perf step 3)
     expected_c0 = {
         "bubbly": C0_BUBBLY, "dispersed_bubbly": C0_BUBBLY, "slug": C0_SLUG,
         "churn": C0_CHURN, "annular": C0_ANNULAR, "liquid": 1.0, "gas": 1.0,

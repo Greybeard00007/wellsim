@@ -316,6 +316,96 @@ class _Ctx:
 
 # --- the closure ---------------------------------------------------------------------
 
+FALLBACKS = {"count": 0}  # perf step 3: how often the closed form failed and the fixed point ran
+_RAMP_REGIMES = ("bubbly", "slug", "churn")
+
+
+def _closed_form_alpha(ctx: "_Ctx", v_sg: float, v_m: float, w_logistic: list, regimes: list) -> float | None:
+    """alpha_g on the ramp piece that holds it, or None (perf step 3, COMPUTED)."""
+    bounds = [1.0] + list(w_logistic) + [0.0]
+    w_ramp = w_disp = w_ann = c0 = 0.0
+    for j, reg in enumerate(regimes):
+        s = bounds[j] - bounds[j + 1]
+        if reg in _RAMP_REGIMES:
+            w_ramp += s
+            c0 += s * (C0_BUBBLY if reg == "bubbly" else C0_SLUG if reg == "slug" else C0_CHURN)
+        elif reg == "dispersed_bubbly":
+            w_disp += s
+            c0 += s * C0_BUBBLY
+        else:
+            w_ann += s
+            c0 += s * C0_ANNULAR
+    v_h, v_tb = ctx.v_d_bubbly, ctx.v_tb
+    cv = c0 * v_m
+    # piece 1: alpha <= 0.25, v_d = (w_ramp + w_disp) v_H
+    a1 = v_sg / (cv + (w_ramp + w_disp) * v_h)
+    if a1 <= RAMP_ALPHA_LO:
+        return a1
+    # piece 2: 0.25 < alpha < 0.52, v_d = A + B alpha
+    k = (v_tb - v_h) / (RAMP_ALPHA_HI - RAMP_ALPHA_LO)
+    b_lin = w_ramp * k
+    a_lin = (w_ramp + w_disp) * v_h - b_lin * RAMP_ALPHA_LO
+    b = cv + a_lin
+    if abs(b_lin) < 1e-14 * max(1.0, abs(b)):
+        a2 = v_sg / b
+    else:
+        disc = b * b + 4.0 * b_lin * v_sg
+        if disc < 0.0:
+            a2 = None
+        else:
+            a2 = 2.0 * v_sg / (b + math.sqrt(disc))  # the root continuous with piece 1, either sign of B
+    if a2 is not None and RAMP_ALPHA_LO < a2 < RAMP_ALPHA_HI:
+        return a2
+    # piece 3: alpha >= 0.52, v_d = w_ramp v_TB + w_disp v_H
+    a3 = v_sg / (cv + w_ramp * v_tb + w_disp * v_h)
+    if a3 >= RAMP_ALPHA_HI:
+        return a3
+    return None
+
+
+def _fixed_point_alpha(ctx: "_Ctx", v_sg: float, v_sl: float, v_m: float, blended) -> tuple[float, int]:
+    """The M3-1d damped, bracketed fixed point with the Newton polish (now the fallback).
+    The residual alpha - g(alpha) is increasing in alpha (v_d is non-decreasing in alpha),
+    so its sign brackets the root; a damped step that leaves the bracket is replaced by
+    the bracket midpoint (the ramp kinks at 0.25 and 0.52 can make the plain damped map
+    cycle). One polish step after the stopping rule takes the error to round-off."""
+    alpha = v_sg / (C0_BUBBLY * v_m + ctx.v_d_bubbly)
+    lo, hi = 0.0, 1.0
+    iterations = 0
+    converged = False
+    step = 0.0
+    for iterations in range(1, FIXED_POINT_MAX_ITER + 1):
+        c0, v_d, dvd = blended(alpha)
+        den = c0 * v_m + v_d
+        g = v_sg / den
+        if abs(g - alpha) < FIXED_POINT_TOL:
+            converged = True
+            break
+        if g < alpha:
+            hi = alpha
+        else:
+            lo = alpha
+        g_slope = -v_sg * dvd / (den * den)
+        omega = 1.0 / (1.0 + abs(g_slope))
+        new = alpha + omega * (g - alpha)
+        if new < lo or new > hi:
+            new = 0.5 * (lo + hi)
+        step = abs(new - alpha)
+        alpha = new
+        if step < FIXED_POINT_TOL:
+            converged = True
+            break
+    if not converged:
+        raise HoldupConvergenceError(
+            f"alpha_g fixed point did not converge in {FIXED_POINT_MAX_ITER} iterations at "
+            f"v_sg {v_sg}, v_sl {v_sl} ft/s (last step {step:.2e})"
+        )
+    c0, v_d, dvd = blended(alpha)
+    den = c0 * v_m + v_d
+    alpha += (v_sg / den - alpha) / (1.0 + v_sg * dvd / (den * den))
+    return alpha, iterations + 1
+
+
 def holdup(
     v_sg: float,
     v_sl: float,
@@ -326,6 +416,7 @@ def holdup(
     d_o: float,
     d_i: float = 0.0,
     theta: float = 90.0,
+    solver: str = "closed_form",
 ) -> Holdup:
     """Gas fraction and regime from the continuous drift-flux closure.
 
@@ -335,7 +426,11 @@ def holdup(
     sigma  gas-liquid surface tension, dyne/cm; None -> 30 with a warning
     d_o, d_i  outer and inner conduit diameters, in (d_i = 0 for a pipe; d_i < d_o)
     theta  inclination from horizontal, degrees, 0 <= theta <= 90
+    solver  "closed_form" (default, perf step 3) or "fixed_point" (the M3-1d iteration, kept
+            as the fallback and for the tests)
     """
+    if solver not in ("closed_form", "fixed_point"):
+        raise ValueError(f"solver must be 'closed_form' or 'fixed_point', got {solver!r}")
     if v_sg < 0.0 or v_sl < 0.0:
         raise ValueError(f"superficial velocities must be >= 0, got v_sg {v_sg}, v_sl {v_sl}")
     if v_sg == 0.0 and v_sl == 0.0:
@@ -420,49 +515,21 @@ def holdup(
         da_dr_explicit = -alpha * (dc0_dr * v_m + dvd_r) / d
         return da_dv, da_dv * (-v_sg / rho_g) + da_dr_explicit
 
-    # Implicit alpha_g (M3-1d): damped fixed point from the bubbly value. The residual
-    # alpha - g(alpha) is increasing in alpha (v_d is non-decreasing in alpha), so its
-    # sign brackets the root; a damped step that leaves the bracket is replaced by the
-    # bracket midpoint (the ramp has kinks at 0.25 and 0.52 where the slope-based
-    # damping alone can cycle).
-    alpha = v_sg / (C0_BUBBLY * v_m + ctx.v_d_bubbly)
-    lo, hi = 0.0, 1.0
+    # Closed-form solve (perf step 3, COMPUTED). The blend is a convex combination of the
+    # pure regimes with segment weights s_j = w_j - w_(j+1); the ramp regimes (bubbly,
+    # slug, churn) share v_d = ramp(alpha), dispersed has v_H, annular 0, so on each ramp
+    # piece the blended v_d is constant or linear in alpha and alpha (C0 v_m + v_d) = v_sg
+    # is explicit or a quadratic. Exactly one piece holds the root (the residual is
+    # increasing in alpha); if none does (round-off at a piece boundary) the bracketed
+    # fixed point below runs instead and FALLBACKS is incremented.
+    alpha = None
     iterations = 0
-    converged = False
-    for iterations in range(1, FIXED_POINT_MAX_ITER + 1):
-        c0, v_d, dvd = blended(alpha)
-        den = c0 * v_m + v_d
-        g = v_sg / den
-        if abs(g - alpha) < FIXED_POINT_TOL:
-            converged = True
-            break
-        if g < alpha:
-            hi = alpha
-        else:
-            lo = alpha
-        g_slope = -v_sg * dvd / (den * den)
-        omega = 1.0 / (1.0 + abs(g_slope))
-        new = alpha + omega * (g - alpha)
-        if new < lo or new > hi:
-            new = 0.5 * (lo + hi)
-        step = abs(new - alpha)
-        alpha = new
-        if step < FIXED_POINT_TOL:
-            converged = True
-            break
-    if not converged:
-        raise HoldupConvergenceError(
-            f"alpha_g fixed point did not converge in {FIXED_POINT_MAX_ITER} iterations at "
-            f"v_sg {v_sg}, v_sl {v_sl} ft/s (last step {step:.2e})"
-        )
-    # One polish step after the stopping rule: the damped step is Newton on the residual
-    # alpha - g(alpha), so the error falls from at most 1e-8 to round-off on the smooth
-    # parts of the ramp, and v_d (slope up to 7 ft/s per unit alpha) is continuous across
-    # the switches to 1e-9 end to end. Counted in ``iterations``.
-    c0, v_d, dvd = blended(alpha)
-    den = c0 * v_m + v_d
-    alpha += (v_sg / den - alpha) / (1.0 + v_sg * dvd / (den * den))
-    iterations += 1
+    if solver == "closed_form":
+        alpha = _closed_form_alpha(ctx, v_sg, v_m, w_logistic, regimes)
+        if alpha is None:
+            FALLBACKS["count"] += 1
+    if alpha is None:
+        alpha, iterations = _fixed_point_alpha(ctx, v_sg, v_sl, v_m, blended)
     c0, v_d, _ = blended(alpha)
     v_g = c0 * v_m + v_d
 
