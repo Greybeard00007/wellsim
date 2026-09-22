@@ -148,22 +148,37 @@ resistance, so it is the most heating available and the highest arrival temperat
 reachable; the surface temperature is the lower bound. Both kill rates reported with the
 gap; the reported one is the hotter, higher-rate end. Schema adds hole_radius and
 pumping_time_min (required) and k_e / alpha (defaults 1.4 and 0.04, warned).
-rw_wgr at 30 min: t_D 0.080, f 0.2920, w 782,532 lbm/hr, A 25,976 ft against an 11,500 ft
-string, arrival 83.04 degF (19.2% of the available heating), kill rate 25.8774 bbl/min at
-60 degF and 26.1361 at 83.04, a 0.99% gap where rw-1 reported 5.27%. Hasan-Kabir is
-DEMOTED back to deferred: the 5.27% was the width of a bracket, not a heat-transfer result.
+rw_wgr at 30 min: t_D 0.080, f 0.2920, A about 26,000 ft against an 11,500 ft string,
+arrival 82.83 degF (19% of the available heating). Hasan-Kabir is DEMOTED back to deferred:
+the gap it was promoted for was the width of a bracket, not a heat-transfer result.
+NOTE: the gaps rw-2 first reported (0.99% arrival, 5.27% geothermal) were measured with
+the pre-ks-2 search and are superseded. With the fixed search: surface 60 degF 26.1604
+bbl/min, arrival 82.83 degF 26.7735 (2.34%), geothermal 180 degF 27.9771 (6.94%).
+
+ks-2 (22 Sep 2026, `core/kill.py`): the kill search bracketed to its own tolerance.
+Diagnosis first, read-only, in `out/ks-diagnosis.md`. Two faults, both gone:
+- the confirmation scan certified a still-flowing rate as killed. On rw_wgr it accepted
+  25.8774 bbl/min where the continuous residual minimum is -37.52 psi, because the
+  still-flowing window is 90.4 psi wide against a 332.4 psi scan step, 0.27 of one step.
+  The scan gate and the 1% bump are DELETED; the continuous minimum is the only verdict,
+  which was already the CLAUDE.md rule.
+- Brent stopped at `xtol = rel_tol * bracket_top`, so the answer moved with the warm
+  start: 25.6230 from [20, 40], 26.6198 from [15, 30], true root 26.1555. The tolerance is
+  now set relative to the root by iteration, then finished by bisection until
+  `lo >= hi (1 - rel_tol)`, and `hi` is returned: the smallest rate PROVEN to kill.
+An always-on proving check (`_prove_kill_rate`, not a test) raises KillSearchError unless
+the residual minimum is >= 0 at q_k and < 0 at q_k (1 - rel_tol). Four starts now agree to
+0.44% inside the 1% tolerance, against 2.90% before. The 1e-6 evaluation pin g(27.0) is
+UNCHANGED (1.1e-12), which is what shows ks-2 moved the search and not the physics. Every
+re-pin is in docs/PROVENANCE.md; the old 12 ppg pins sat about -54 psi, still flowing.
+Cost: 71 to 148 outflow calls, 4.3 to 7.1 s on this (slow) box.
 
 Two defects rw-2 recorded rather than hid (both in docs/TODO-M4.md):
 - the published Hasan-Kabir f(t_D) is NOT continuous at t_D = 1.5: 0.873990 against
   0.852646, a 2.44% jump. The step asked for 1e-3. Both branches are left exactly as
   published and the jump is pinned by a test; it is on the hand-check list. It does not
   make the search jagged, because t_D does not depend on rate.
-- `min_kill_rate` is NOT start-independent to its 1% tolerance: on rw_wgr it returns
-  25.8774 bbl/min from a warm start below the root (three starts agreeing to 0.005%) and
-  26.6278 from one above, a 2.90% spread, wider than the whole rw-2 bracket. Suspect the
-  confirmation loop that steps q_k up by 1% until the full scan finds no root. Fix this
-  before comparing any kill rates to better than about 3%; the mc-1 chains warm-start from
-  the previous sample, which can be either side.
+- `min_kill_rate` was NOT start-independent to its 1% tolerance. FIXED by ks-2, below.
 
 mc-1 (22 Sep 2026, `core/montecarlo.py`, `mc` case block): `run(case)` returns a
 MonteCarloResult and `write_summary` puts the report in `out/mc_summary.md`. Latin
@@ -228,8 +243,8 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   for Monte Carlo. Done 22 Sep 2026.
 - rw-1: relief-well hydraulics for the dynamic kill. Done 22 Sep 2026. Two relief wells
   are deferred (docs/TODO-M4.md).
-- rw-2: kill-fluid arrival temperature on the relief string. Done 22 Sep 2026. Next is the
-  kill-search start dependence above, which is now the largest term in the kill path.
+- rw-2: kill-fluid arrival temperature on the relief string. Done 22 Sep 2026.
+- ks-2: the kill search bracketed to its own tolerance. Done 22 Sep 2026.
   Recorded from mc-1 before rw-1 started: across kh 500 to 20,000 md-ft the blowout rate
   is reservoir-limited (kh ranks +0.989 against q_g, p_r +0.118, cd -0.040, net pay
   +0.006), so the reported rate spread is very nearly a restatement of the kh prior, not
