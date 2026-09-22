@@ -347,3 +347,11 @@ byte-identical (test_gas_handoff_is_byte_identical_to_the_solver, three examples
 | Item | Source | Tag |
 |---|---|---|
 | Static hold: p_exit + 0.052 rho_k TVD_res against p_r (psia), p_exit the case exit pressure; margin in psi | owner's rule | COMPUTED. Replaces the gauge-basis line of M3-4. On the WGR example at 9.6 ppg the hold now passes by 6.7 psi and the Blount-Soeiinah rate is 0: the verdicts agree in sign (the column at rest is the same quantity). Subsea-exit test: p_exit 680 psia, 9 ppg, 10,000 ft, p_r 5,000: passes by 360 psi where the gauge basis failed by 320. |
+
+## Performance pass (step 2)
+
+| Item | Source | Tag |
+|---|---|---|
+| Injection junction closed algebraically: one march from a guess, a temperature-only iteration at the arrival pressure (total-enthalpy inversion of the mixed stream against the mixing rule, converged to 1e-6 F), one final march; the residual at the final arrival (0.002 to 0.15 F on the WGR example at 12 ppg) is recorded, not iterated | | COMPUTED. The re-marching junction it replaces was under-converged at its 0.2 F / 0.5 psi stopping rule by 2e-4 to 6.5e-4 on pwf; the same junction converged to 1e-7 F agrees with the algebraic closure to 1e-5 to 3e-5 (out/perf.md). |
+| Pinning rule: evaluations at 1e-6 relative, searched results at their own stopping rule; the kill path is pinned as g(q_k = 27.0 bbl/min) at 1e-6 and the searched q_k_min at 1e-2 | owner's rule | The previous kill pin (searched rate, 27.458672) was under-converged by 1.1e-3 and is superseded (tests/test_perf_pins.py). |
+| Analytic holdup sensitivity: dalpha/dv_sg = [1 - alpha C0 - alpha (v_m dC0/dv_sg + dv_d/dv_sg)] / [C0 v_m + v_d + alpha dv_d/dalpha] with the ramp slope on the slug and churn pieces and the logistic weight derivatives where C0 and v_d blend; explicit rho_g part through v_H ~ (rho_l - rho_g)^0.25, v_TB ~ (rho_l - rho_g)^0.5, v_ms ~ (rho_l - rho_g)^0.446, v_annular ~ ((rho_l - rho_g)/rho_g^2)^0.25 and the blend centres they set; chained through v_sg = w_g/(rho_g A) | owner's form | COMPUTED. Equals the Richardson central difference (now tests only) to 2.2e-9 worst over 28,799 sweep points (24 sweeps, three gas densities), away from the ramp kinks. |

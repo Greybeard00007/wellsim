@@ -34,9 +34,9 @@ Energy: adiabatic total-enthalpy balance per lbm of mixture, mass-flow weighted,
 with h_g from the DAK departures (real_gas_thermo). The march keeps the 2x2 system in
 (p', T') along the flow direction L: the kinetic and momentum terms are linearised with
 drho_g/dL = rho_p p' + rho_T T' and dalpha_g/dL = (dalpha_g/drho_g) drho_g/dL, the holdup
-sensitivity taken by a Richardson-extrapolated central difference of the closure in
-rho_g (the closure has no p or T dependence other than through rho_g and v_sg at fixed
-mass rates). No third unknown.
+sensitivity being the closure's own analytic derivative at fixed mass rates (implicit
+differentiation, perf step 2; the closure has no p or T dependence other than through
+rho_g and v_sg). No third unknown.
 
     momentum  (1 - a) p' - b T' = -(grav + fric),
               a = M rho_p, b = M rho_T,
@@ -122,7 +122,6 @@ __all__ = [
 
 NAME = "two_phase_drift_flux"
 DEFAULT_C_L_FT_S = 4900.0  # owner's default; water at ambient is about 4,860 ft/s (MEMORY)
-_ALPHA_FD_REL = 1.0e-4  # relative rho_g step for the holdup sensitivity dalpha_g/drho_g
 CLOSURE = holdup  # the holdup closure; tests swap in a no-slip closure to check the momentum identity
 _FT3_PER_GAL = 0.133680556
 _FT3_PER_BBL = 5.614583
@@ -229,19 +228,6 @@ def _gas_state(pvt, p, t):
     return pvt.state(p, t, True) if isinstance(pvt, DryGasPVT) else pvt.state(p, t)
 
 
-def _alpha_sensitivity(closure, w_g, v_sl, rho_g, liq, geom, theta, area) -> float:
-    """dalpha_g/drho_g at fixed mass rates: central differences at h and h/2 with Richardson
-    extrapolation (error O(h^4)), so the no-slip momentum identity holds to 1e-10."""
-
-    def alpha_at(r):
-        return closure(w_g / (r * area), v_sl, r, liq.rho_l, liq.mu_l, liq.sigma, geom.d_o, geom.d_i, theta).alpha_g
-
-    h = _ALPHA_FD_REL * rho_g
-    d1 = (alpha_at(rho_g + h) - alpha_at(rho_g - h)) / (2.0 * h)
-    d2 = (alpha_at(rho_g + 0.5 * h) - alpha_at(rho_g - 0.5 * h)) / h
-    return (4.0 * d2 - d1) / 3.0
-
-
 def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: float, geom: Geometry,
                   sensitivity: bool = True, closure=None) -> MixtureState:
     """All mixture properties at (p, t) for the mass rates in ``geom``. ``closure`` defaults
@@ -271,9 +257,9 @@ def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: fl
     cp_mix = x_g * cp_g + (1.0 - x_g) * liq.cp_l
     h_mix = x_g * th.h / m + (1.0 - x_g) * liq.h_l(p, t)
     ke = (x_g * v_g * v_g + (1.0 - x_g) * v_l * v_l) / (2.0 * G_C * J)
-    alpha_rho = 0.0
-    if sensitivity and w_g > 0.0 and w_l > 0.0:
-        alpha_rho = _alpha_sensitivity(closure, w_g, v_sl, rho_g, liq, geom, theta, area)
+    # perf step 2: the closure's analytic dalpha_g/drho_g at fixed mass rates (implicit
+    # differentiation, COMPUTED); the Richardson difference it replaces lives in the tests
+    alpha_rho = hd.dalpha_drho_g if (sensitivity and w_g > 0.0 and w_l > 0.0) else 0.0
     # phase-velocity derivatives per unit drho_g: dv_g = -v_g (1/rho_g + alpha'/alpha) drho_g,
     # dv_l = v_l alpha'/(1 - alpha) drho_g (rho_l constant)
     if 0.0 < alpha < 1.0:
