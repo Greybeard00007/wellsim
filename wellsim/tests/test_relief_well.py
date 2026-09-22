@@ -1,10 +1,15 @@
-"""rw-1: relief-well hydraulics for the dynamic kill.
+"""rw-1 and rw-2: relief-well hydraulics and the kill-fluid arrival temperature.
 
 Provenance: the bit-nozzle constant 12031 and the HHP constant 1714 are MEMORY (the
 standard oilfield forms; no primary source consulted in-session). Everything else is
 COMPUTED: the friction is the project's own Colebrook routine, the hydrostatic is
 rho TVD / 144, and the intersection loss is K rho v^2 / (2 g_c) written out. The hand
 check below prints v, Re, f and every term so the whole balance can be redone on paper.
+
+rw-2 adds Ramey (1962), MEMORY, and the Hasan-Kabir time function f(t_D), MEMORY and on
+the hand-check list. Note what test 3c records: the two published f(t_D) branches do NOT
+meet at t_D = 1.5, they differ by 2.44%, so the continuity the step asked for at 1e-3 does
+not hold. The coefficients are left exactly as published and the jump is pinned.
 """
 
 from __future__ import annotations
@@ -32,7 +37,8 @@ def relief_well(**kw) -> "rwm.ReliefWell":
     """A ReliefWell built straight from the schema, with no case around it."""
     from wellsim.cases.schema import ReliefWell
 
-    block = {"surface_lines": [], "string": [], "restriction": {"bit_tfa": 1.0}}
+    block = {"surface_lines": [], "string": [], "restriction": {"bit_tfa": 1.0},
+             "hole_radius": 0.5, "pumping_time_min": 30.0}
     block.update(kw)
     return ReliefWell(**block)
 
@@ -175,7 +181,7 @@ def test_free_fall_is_reported_with_the_rate_where_the_balance_reaches_atmospher
 
     # a case that is never on vacuum returns None rather than a rate
     shallow = relief_well(string=[{"md": 500.0, "tvd": 500.0, "id": 4.778}],
-                          restriction={"bit_tfa": 1.0})
+                          restriction={"bit_tfa": 1.0}, hole_radius=0.5, pumping_time_min=30.0)
     assert rwm.free_fall_rate(shallow, kill, 4000.0) is None
 
     print(f"\n8d free fall: 12 ppg, 10,000 ft of 6 in, TFA 3.0 in2, p_zinj {p_zinj:.0f} psia")
@@ -228,7 +234,8 @@ def test_restriction_must_be_given_exactly_once():
     with pytest.raises(ValueError, match="exactly one of bit_tfa"):
         ReliefRestriction(bit_tfa=1.0, intersection_k=1.0)
     with pytest.raises(ValueError, match="needs a string"):
-        ReliefWell(string=[], restriction={"intersection_k": 1.0})
+        ReliefWell(string=[], restriction={"intersection_k": 1.0}, hole_radius=0.5,
+                   pumping_time_min=30.0)
     assert ReliefRestriction(bit_tfa=1.0).kind == "bit_tfa"
     assert ReliefRestriction(intersection_k=0.0).kind == "intersection_k"
 
@@ -240,19 +247,19 @@ def test_string_trajectory_rules_match_the_survey_rules():
 
     ok = ReliefWell(string=[{"md": 5000.0, "tvd": 5000.0, "id": 4.778},
                             {"md": 11500.0, "tvd": 10000.0, "id": 4.0}],
-                    restriction={"bit_tfa": 1.0})
+                    restriction={"bit_tfa": 1.0}, hole_radius=0.5, pumping_time_min=30.0)
     assert ok.bottom_md == 11500.0 and ok.bottom_tvd == 10000.0
     with pytest.raises(ValueError, match="md must increase"):
         ReliefWell(string=[{"md": 5000.0, "tvd": 4000.0, "id": 4.778},
                            {"md": 5000.0, "tvd": 4500.0, "id": 4.778}],
-                   restriction={"bit_tfa": 1.0})
+                   restriction={"bit_tfa": 1.0}, hole_radius=0.5, pumping_time_min=30.0)
     with pytest.raises(ValueError, match="tvd must not decrease"):
         ReliefWell(string=[{"md": 5000.0, "tvd": 5000.0, "id": 4.778},
                            {"md": 9000.0, "tvd": 4000.0, "id": 4.778}],
-                   restriction={"bit_tfa": 1.0})
+                   restriction={"bit_tfa": 1.0}, hole_radius=0.5, pumping_time_min=30.0)
     with pytest.raises(ValueError, match="exceeds the md increment"):
         ReliefWell(string=[{"md": 5000.0, "tvd": 6000.0, "id": 4.778}],
-                   restriction={"bit_tfa": 1.0})
+                   restriction={"bit_tfa": 1.0}, hole_radius=0.5, pumping_time_min=30.0)
 
 
 def test_relief_well_needs_the_kill_block_and_must_intersect_at_z_inj(examples_dir):
@@ -311,7 +318,7 @@ def test_monte_carlo_carries_the_pump_balance_through_the_kill_samples(examples_
 
     base = load_case(examples_dir / "rw_wgr.json")
     d = base.model_dump()
-    d["relief_well"]["temperature_bounds"] = True  # on for the case, must be off per sample
+    d["relief_well"]["temperature_runs"] = True  # on for the case, must be off per sample
     d["mc"] = {
         "seed": 5, "n_samples": 4, "workers": 1,
         "p_res": {"min": 4800.0, "mode": 5000.0, "max": 5200.0},
@@ -321,7 +328,7 @@ def test_monte_carlo_carries_the_pump_balance_through_the_kill_samples(examples_
     case = Case(**d)
     # the sample case the kill pass builds must have the bounds switched off
     sample_case = mc.apply_sample(case, mc.sample_inputs(case)[0], for_kill=True)
-    assert sample_case.relief_well.temperature_bounds is False
+    assert sample_case.relief_well.temperature_runs is False
 
     result = mc.run(case)
     assert len(result.kill_rows) == 2
@@ -347,34 +354,172 @@ def test_monte_carlo_carries_the_pump_balance_through_the_kill_samples(examples_
               f"{row['p_zinj_psia']:12,.1f} {row['p_pump_psig']:12,.1f} {row['hhp']:7,.0f}")
 
 
+# --- rw-2: the Ramey arrival temperature ------------------------------------------------------
+
+
+def test_ramey_hand_check_against_the_closed_form(capsys):
+    """3a hand check (COMPUTED): vertical 10,000 ft, T_s 60 degF, a 0.012 degF/ft, w c_p and
+    f given directly. The segment solver must reproduce the Ramey closed form
+
+        T = T_s + a (z - A (1 - exp(-z/A)))
+
+    which holds when the fluid enters at the surface geothermal temperature. An independent
+    RK4 integration of dT/dz = (T_g - T)/A is run alongside, so the closed form is checked
+    against the differential equation and not only against itself."""
+    t_s, a_grad, z = 60.0, 0.012, 10000.0
+    w_cp = 800000.0  # w c_p, Btu/(hr degF), given directly
+    f_t = 0.30       # fixed f, given directly
+    k_e = 1.4
+    a_relax = rwm.relaxation_length(w_cp, 1.0, f_t, k_e)
+
+    t_arr, rows = rwm.arrival_temperature([(z, z)], t_s, t_s, a_grad, a_relax)
+    closed = t_s + a_grad * (z - a_relax * (1.0 - math.exp(-z / a_relax)))
+    assert t_arr == pytest.approx(closed, rel=1e-12, abs=1e-12)
+
+    # independent RK4 on dT/dz = (T_g(z) - T)/A, 20,000 steps
+    n = 20000
+    h = z / n
+    t = t_s
+
+    def slope(tt, zz):
+        return (t_s + a_grad * zz - tt) / a_relax
+
+    for i in range(n):
+        zz = i * h
+        k1 = slope(t, zz)
+        k2 = slope(t + 0.5 * h * k1, zz + 0.5 * h)
+        k3 = slope(t + 0.5 * h * k2, zz + 0.5 * h)
+        k4 = slope(t + h * k3, zz + h)
+        t += h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0
+    assert t_arr == pytest.approx(t, abs=1e-6)
+
+    assert len(rows) == 1
+    assert rows[0]["t_in_degf"] == t_s
+    assert rows[0]["t_formation_bottom_degf"] == pytest.approx(t_s + a_grad * z)
+
+    print("\n3a Ramey hand check: vertical 10,000 ft, T_s 60 degF, a 0.012 degF/ft,")
+    print(f"                     w c_p {w_cp:,.0f} Btu/(hr degF), f(t) {f_t:g}, k_e {k_e:g}")
+    print(f"  A = w c_p f / (2 pi k_e)   {a_relax:14,.4f} ft")
+    print(f"  z / A                      {z / a_relax:14.6f}")
+    print(f"  formation T at 10,000 ft   {t_s + a_grad * z:14.6f} degF")
+    print(f"  closed form T_arrival      {closed:14.6f} degF")
+    print(f"  segment solver T_arrival   {t_arr:14.6f} degF  (difference "
+          f"{abs(t_arr - closed):.2e})")
+    print(f"  RK4, 20,000 steps          {t:14.6f} degF  (difference "
+          f"{abs(t_arr - t):.2e})")
+    print(f"  heating                    {t_arr - t_s:14.6f} degF of the "
+          f"{a_grad * z:.1f} degF available")
+
+
+def test_ramey_limits_are_the_inlet_and_the_formation(capsys):
+    """3b limits (COMPUTED): A -> infinity is a string so fast and so poorly coupled that
+    nothing heats, arrival T = T_s; A -> 0 is a string so slow and so well coupled that the
+    fluid sits on the geothermal profile, arrival T = T_g at the bottom."""
+    t_s, a_grad, z = 60.0, 0.012, 10000.0
+    t_g_bottom = t_s + a_grad * z
+
+    hot, _ = rwm.arrival_temperature([(z, z)], t_s, t_s, a_grad, 1e12)
+    assert hot == pytest.approx(t_s, abs=1e-4)
+    # and the approach is monotone from above in A
+    prev = None
+    for a_relax in (1e12, 1e9, 1e6, 1e5, 1e4, 1e3, 1e2, 1e1, 1e-1):
+        t_arr, _ = rwm.arrival_temperature([(z, z)], t_s, t_s, a_grad, a_relax)
+        assert t_s - 1e-6 <= t_arr <= t_g_bottom + 1e-6
+        if prev is not None:
+            assert t_arr > prev, f"arrival T did not rise as A fell to {a_relax:g}"
+        prev = t_arr
+    cold, _ = rwm.arrival_temperature([(z, z)], t_s, t_s, a_grad, 1e-6)
+    assert cold == pytest.approx(t_g_bottom, abs=1e-6)
+    assert rwm.arrival_temperature([(z, z)], t_s, t_s, a_grad, 0.0)[0] == pytest.approx(t_g_bottom)
+
+    print(f"\n3b limits, T_s {t_s:.0f} degF, formation at bottom {t_g_bottom:.0f} degF:")
+    print(f"  A = 1e12 ft (no coupling)   arrival {hot:10.6f} degF")
+    print(f"  A = 1e-6 ft (full coupling) arrival {cold:10.6f} degF")
+
+
+def test_hasan_kabir_time_function_is_not_continuous_at_td_1p5(capsys):
+    """3c (MEMORY, NEEDS HAND CHECK). The step asked for continuity at t_D = 1.5 to 1e-3.
+    It does not hold: the two published branches disagree by 0.021344 absolute, 2.44%
+    relative. The coefficients are written exactly as published and the jump is PINNED here
+    rather than closed by tuning one of them, per the working convention that a value which
+    cannot be confirmed keeps its stated assumption and the gap is recorded.
+
+    The jump does not make the kill search jagged: t_D = alpha t / r_w^2 does not depend on
+    rate, so f is a constant for a given case."""
+    short = rwm.time_function(1.5)
+    long_ = rwm.time_function(1.5 + 1e-12)
+    jump = long_ - short
+
+    assert short == pytest.approx(0.8739896894, abs=1e-9)
+    assert long_ == pytest.approx(0.8526455757, abs=1e-9)
+    assert jump == pytest.approx(-0.0213441137, abs=1e-9)
+    assert abs(jump) > 1e-3, "the published branches now agree; the pin needs revisiting"
+    # the line-source solution the long-time branch approximates, for the hand check
+    line_source = 0.5 * (math.log(1.5) + 0.80907) * (1.0 + 0.6 / 1.5)
+    assert line_source == pytest.approx(0.8501745757, abs=1e-9)
+
+    # each branch is well behaved on its own side
+    assert rwm.time_function(0.0) == 0.0
+    for t_d in (0.01, 0.1, 0.5, 1.0, 1.4):
+        assert 0.0 < rwm.time_function(t_d) < 1.0
+    for a, b in zip((2.0, 5.0, 20.0, 100.0), (5.0, 20.0, 100.0, 1000.0)):
+        assert rwm.time_function(b) > rwm.time_function(a)
+
+    print("\n3c Hasan-Kabir f(t_D) at the t_D = 1.5 switch:")
+    print(f"  short-time branch 1.1281 sqrt(tD) (1 - 0.3 sqrt(tD))   {short:.10f}")
+    print(f"  long-time  branch (0.4063 + 0.5 ln tD)(1 + 0.6/tD)     {long_:.10f}")
+    print(f"  jump                                                   {jump:+.10f}"
+          f"  ({jump / short:+.4%})")
+    print(f"  line source 0.5(ln tD + 0.80907) x (1 + 0.6/tD)        {line_source:.10f}")
+    print("  NOT continuous to 1e-3. Both branches are as published; at least one of the")
+    print("  five constants is wrong. On the hand-check list in docs/PROVENANCE.md.")
+
+
 @pytest.mark.slow
-def test_injection_temperature_bounds_on_the_wgr_example(examples_dir, capsys):
-    """Two extra kill searches: the kill fluid entering at the surface temperature (cold
-    bound, no warming down the relief-well string) and at the geothermal temperature at
-    z_inj (warm bound, full equilibration). Slow, about 40 s."""
-    base = load_case(examples_dir / "rw_wgr.json")
-    d = base.model_dump()
-    d["relief_well"]["temperature_bounds"] = True
-    result = solve(Case(**d))
-    tb = result.kill["relief_well"]["temperature_bounds"]
+def test_rw_wgr_arrival_temperature_and_both_kill_rates(examples_dir, capsys):
+    """3d on the shipped example with 30 minutes of pumping: the arrival temperature, the
+    relaxation length, and the kill rate at the Ramey upper bound and at the surface
+    temperature. Slow: two kill searches."""
+    result = solve(load_case(examples_dir / "rw_wgr.json"))
+    rw = result.kill["relief_well"]
+    temp = rw["temperature"]
+    arrival = temp["arrival"]
+    lo, hi = temp["lower_bound"], temp["upper_bound"]
 
-    cold = tb["runs"]["surface"]
-    warm = tb["runs"]["geothermal_at_z_inj"]
-    assert cold["t_inject_degf"] == pytest.approx(60.0)
-    assert warm["t_inject_degf"] == pytest.approx(180.0, abs=1.0)  # z_inj is the datum here
-    assert cold["q_k_min_bpm"] is not None and warm["q_k_min_bpm"] is not None
-    assert tb["relative_difference"] is not None
-    assert tb["search_tolerance"] == 0.01
-    # a colder kill fluid is denser in effect on the mixed column only through enthalpy;
-    # whichever way it goes, the two must bracket the reported rate to within a few percent
-    assert abs(cold["q_k_min_bpm"] - warm["q_k_min_bpm"]) / warm["q_k_min_bpm"] < 0.25
+    assert arrival["bound"] == "upper"
+    assert arrival["t_inlet_degf"] == pytest.approx(60.0)
+    assert arrival["t_formation_at_bottom_degf"] == pytest.approx(180.0, abs=0.01)
+    # the bound must sit between the two it brackets, and well below the geothermal one
+    assert 60.0 < arrival["t_arrival_degf"] < 180.0
+    assert hi["q_k_min_bpm"] > lo["q_k_min_bpm"]  # hotter kill fluid needs a higher rate
+    assert hi["reported"] is True
+    assert result.kill["q_k_min"]["q_k_min_bpm"] == hi["q_k_min_bpm"]
+    assert temp["gap_relative"] < 0.0527  # tighter than the rw-1 surface-to-geothermal gap
 
-    print(f"\n8f injection-temperature bounds on rw_wgr (z_inj {tb['tvd_inj_ft']:,.0f} ft TVD):")
-    print(f"  entering at surface {tb['t_surface_degf']:.1f} degF:          "
-          f"q_k_min {cold['q_k_min_bpm']:.4f} bbl/min ({cold['evaluations']} calls)")
-    print(f"  entering at geothermal {tb['t_geothermal_at_z_inj_degf']:.1f} degF at z_inj: "
-          f"q_k_min {warm['q_k_min_bpm']:.4f} bbl/min ({warm['evaluations']} calls)")
-    print(f"  relative difference {tb['relative_difference']:.3%}; exceeds the "
-          f"{tb['search_tolerance']:.0%} search tolerance: {tb['exceeds_search_tolerance']}")
-    for w in tb["warnings"]:
-        print(f"  warning: {w}")
+    print(f"\n3d rw_wgr with {arrival['t_hr'] * 60:.0f} min of pumping:")
+    print(f"  t_D = alpha t / r_w^2      {arrival['t_d']:14.6f} "
+          f"(alpha {arrival['alpha_ft2_hr']:g} ft2/hr, r_w {arrival['r_w_ft']:g} ft)")
+    print(f"  f(t_D)                     {arrival['f_t']:14.6f}")
+    print(f"  mass rate w                {arrival['w_lbm_hr']:14,.0f} lbm/hr")
+    print(f"  A = w cp f / (2 pi k_e)    {arrival['a_relax_ft']:14,.1f} ft "
+          f"(k_e {arrival['k_e']:g})")
+    print(f"  string bottom              {11500.0:14,.1f} ft MD, "
+          f"{10000.0:,.1f} ft TVD")
+    print(f"  inlet T                    {arrival['t_inlet_degf']:14.2f} degF")
+    print(f"  ARRIVAL T (upper bound)    {arrival['t_arrival_degf']:14.2f} degF")
+    print(f"  formation T at z_inj       {arrival['t_formation_at_bottom_degf']:14.2f} degF")
+    print(f"  heating achieved           {arrival['heating_degf']:14.2f} degF of "
+          f"{arrival['t_formation_at_bottom_degf'] - arrival['t_inlet_degf']:.1f} available "
+          f"({arrival['fraction_of_available_heating']:.1%})")
+    print()
+    print(f"  kill rate at surface T {lo['t_inject_degf']:.1f} degF   "
+          f"{lo['q_k_min_bpm']:10.4f} bbl/min  (lower bound)")
+    print(f"  kill rate at arrival T {hi['t_inject_degf']:.1f} degF   "
+          f"{hi['q_k_min_bpm']:10.4f} bbl/min  (REPORTED, upper bound)")
+    print(f"  gap                                    {temp['gap_relative']:10.2%}  "
+          f"({temp['gap_bpm']:+.4f} bbl/min)")
+    print(f"  arrival T recomputed at the reported rate "
+          f"{temp['arrival_at_reported_rate_degf']:.2f} degF "
+          f"({temp['arrival_residual_degf']:+.2f} degF, not iterated)")
+    print(f"  rw-1 reported this gap as 5.27% between 60 and 180 degF; rw-2 closes it to "
+          f"{temp['gap_relative']:.2%}")

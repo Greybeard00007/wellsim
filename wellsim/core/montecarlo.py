@@ -57,12 +57,14 @@ Reporting
     q_k_min. Convergence as the percentiles at n/2 against n. Failures by reason,
     resample count, survivor count.
 
-    rw-1: when the case carries a ``relief_well`` block the kill samples also report the
-    pump pressure and hydraulic horsepower at their own kill rate and their own
+    rw-1 and rw-2: when the case carries a ``relief_well`` block the kill samples also
+    report the pump pressure and hydraulic horsepower at their own kill rate and their own
     blowing-well pressure at z_inj, with the fraction of samples on vacuum or over a pump
-    or rating limit. No extra kill searches: the balance is arithmetic on a state the
-    search already produced. The injection-temperature bounds (two more searches per
-    sample) are forced off inside the Monte Carlo.
+    or rating limit, and the Ramey arrival temperature at that rate. No extra kill
+    searches: all of it is arithmetic on a state the search already produced. The rw-2
+    surface and arrival kill runs (a second search per sample) are forced off inside the
+    Monte Carlo, so the reported kill rates are at the M3-4 injection temperature while the
+    arrival temperature beside them is the Ramey bound at that rate; the report says so.
 
 All COMPUTED: the tests are a degenerate reproduction of the deterministic solve,
 reproducibility across worker counts, a one-input ranking check, a filter check and
@@ -106,7 +108,7 @@ _DEPTH_TOL_FT = 0.01
 UNITS = {
     "p_res": "psia", "net_pay": "ft", "h_p": "ft", "kh": "md-ft", "cd": "-", "exit_id": "in",
     "q_g": "Mscf/d", "rho_static": "ppg", "q_k_min": "bbl/min",
-    "p_pump": "psig", "hhp": "hhp",
+    "p_pump": "psig", "hhp": "hhp", "t_arrival": "degF",
 }
 QUANTITY_WORDS = {
     "q_g": "blowout gas rate",
@@ -114,6 +116,7 @@ QUANTITY_WORDS = {
     "q_k_min": "minimum dynamic kill rate",
     "p_pump": "relief-well pump pressure at the kill rate",
     "hhp": "relief-well hydraulic horsepower at the kill rate",
+    "t_arrival": "kill-fluid arrival temperature at z_inj (Ramey upper bound)",
 }
 
 
@@ -170,6 +173,9 @@ class KillOutcome:
     hhp: float | None = None
     on_vacuum: bool | None = None
     over_limit: bool | None = None
+    # rw-2: the Ramey arrival temperature at this sample own kill rate
+    t_arrival_degf: float | None = None
+    a_relax_ft: float | None = None
 
 
 # --- inverse CDFs -------------------------------------------------------------------------------
@@ -340,9 +346,12 @@ def apply_sample(case: Case, s: Sample, *, for_kill: bool = False) -> Case:
     d["mc"] = None
     if d.get("relief_well") is not None:
         if for_kill:
-            # rw-1: the pump balance rides along, but the injection-temperature bounds are
-            # two extra kill searches per sample and are never run inside the Monte Carlo
-            d["relief_well"]["temperature_bounds"] = False
+            # rw-2: the pump balance and the Ramey arrival temperature ride along, but the
+            # surface / arrival kill runs are a second search per sample and are never run
+            # inside the Monte Carlo; the arrival temperature is reported from the one
+            # search each sample does do
+            d["relief_well"]["temperature_runs"] = False
+            d["relief_well"]["geothermal_bound"] = False
         else:
             # the rate pass has no kill and so no pump balance; the relief-well block goes
             # with the dynamic_kill block it depends on (the schema requires them together)
@@ -451,6 +460,8 @@ def _kill_chain(chain: list[dict[str, Any]]) -> list[KillOutcome]:
             hhp=at_kill.get("hhp"),
             on_vacuum=at_kill.get("on_vacuum"),
             over_limit=(any(v is True for v in at_kill["limits"].values()) if at_kill else None),
+            t_arrival_degf=(rw.get("arrival") or {}).get("t_arrival_degf"),
+            a_relax_ft=(rw.get("arrival") or {}).get("a_relax_ft"),
         ))
         if q_k is not None and math.isfinite(q_k) and q_k > 0.0:
             q_prev = q_k
@@ -693,6 +704,7 @@ def run(case: Case, *, workers: int | None = None, kill: bool = True,
                     "blount_soeiinah_bpm": k.blount_soeiinah_bpm, "evaluations": k.evaluations,
                     "seconds": k.seconds, "p_zinj_psia": k.p_zinj_psia, "p_pump_psig": k.p_pump_psig,
                     "hhp": k.hhp, "on_vacuum": k.on_vacuum, "over_limit": k.over_limit,
+                    "t_arrival_degf": k.t_arrival_degf, "a_relax_ft": k.a_relax_ft,
                 })
         krows.sort(key=lambda r: r["index"])
         result.kill_rows = krows
@@ -738,6 +750,17 @@ def run(case: Case, *, workers: int | None = None, kill: bool = True,
                     f"{n_over} of {len(pumped)} kill samples ({result.over_limit_fraction:.1%}) exceed a pump "
                     "or rating limit at the kill rate"
                 )
+        # rw-2: the Ramey arrival temperature at each sample own kill rate, no new search
+        warmed = [r for r in good if r["t_arrival_degf"] is not None]
+        if warmed:
+            result.percentiles["t_arrival"] = _percentiles([r["t_arrival_degf"] for r in warmed])
+            result.notes.append(
+                f"kill-fluid arrival temperature at z_inj on {len(warmed)} kill samples, each from the "
+                "Ramey upper bound at its own kill rate (A goes as the mass rate, so every sample gets "
+                "its own relaxation length). It is an upper bound, and the kill rates themselves were "
+                "found at the M3-4 injection temperature, not at the arrival temperature: the surface "
+                "and arrival kill runs are a second search per sample and the Monte Carlo does not run them"
+            )
         decided = [r for r in krows if r["static_ok"] is not None]
         if decided:
             fails = sum(1 for r in decided if not r["static_ok"])
@@ -804,11 +827,13 @@ def summary_markdown(result: MonteCarloResult) -> str:
     L.append("")
     L.append("## Percentiles")
     L.append("")
-    for q in ("q_g", "rho_static", "q_k_min", "p_pump", "hhp"):
+    for q in ("q_g", "rho_static", "q_k_min", "p_pump", "hhp", "t_arrival"):
         d = result.percentiles.get(q)
         if d is None:
             continue
         digits = 0 if q in ("q_g", "p_pump", "hhp") else 2
+        if q == "t_arrival":
+            digits = 1
         L.append(f"{QUANTITY_WORDS[q]}, {UNITS[q]} (n = {d['n']})")
         L.append("")
         L.append("  value          meaning")

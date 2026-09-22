@@ -601,10 +601,36 @@ class ReliefWell(WellsimModel):
         description="Kill-fluid temperature at the pumps, degF. None defaults to 60 degF with a warning on "
         "the result; it sets the cold end of the injection-temperature bounds",
     )
-    temperature_bounds: bool = Field(
+    hole_radius: Annotated[Length, Field(
+        gt=0, description="rw-2: RELIEF hole radius, ft (not the blowing well). Sets t_D = alpha t / r_w^2"
+    )]
+    pumping_time_min: Annotated[float, Field(
+        gt=0,
+        description="rw-2: time the relief well has been pumping when the arrival temperature is wanted, "
+        "MINUTES (named in the unit because the schema Time kind is days and a 1,440x slip here is silent). "
+        "It enters only through t_D",
+    )]
+    k_e: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="rw-2: formation thermal conductivity, Btu/(hr ft degF). None means 1.4 with a warning; "
+        "the Ramey relaxation length goes as 1/k_e",
+    )
+    alpha: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="rw-2: formation thermal diffusivity, ft2/hr. None means 0.04 with a warning; it enters "
+        "only through t_D",
+    )
+    temperature_runs: bool = Field(
+        default=True,
+        description="rw-2: run the kill search at the surface temperature (the lower bound on arrival) and "
+        "at the Ramey arrival temperature (the upper bound), and report both rates with the gap. Two kill "
+        "searches; the Monte Carlo forces this off and reports the arrival temperature from its single search",
+    )
+    geothermal_bound: bool = Field(
         default=False,
-        description="Re-run the kill search with the kill fluid entering at the surface temperature and at the "
-        "geothermal temperature at z_inj, and report both rates. Two extra kill searches, so off by default",
+        description="rw-2: also run the kill search with the kill fluid fully equilibrated with the formation "
+        "at z_inj. This was the rw-1 upper bound; the Ramey arrival temperature replaced it and is far tighter, "
+        "so it is off by default and kept only for comparison. A third kill search",
     )
     ratings: ReliefRatings = Field(default_factory=ReliefRatings)
     pumps: Pumps = Field(default_factory=Pumps)
