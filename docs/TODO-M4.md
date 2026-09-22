@@ -30,9 +30,13 @@ for Monte Carlo.
 
 Done (perf-2, commits ec80c9e, 08cccd9, 6d1e0e9): injection junction without
 re-marching, analytic holdup sensitivity, closed-form closure solve. After: dry gas
-0.30 s, WGR nodal 0.55 s, kill search 5.6 s, 19-row sweep 75 s (out/perf.md). Monte Carlo
-on blowout rate is unblocked; on kill rate needs the warm-start lever first (a kill
-search seeded from the previous sample's q_k_min and residual minimiser).
+0.30 s, WGR nodal 0.55 s, kill search 5.6 s, 19-row sweep 75 s (out/perf.md).
+Done (perf step 4, 22 Sep 2026): warm-started kill search, each residual-minimum
+evaluation after the first bracketed +/- 15% of the pwf span around the previous
+minimiser; 12 ppg search 96 -> 71 outflow calls (4.3 s), 19-row sweep 1,184 -> 923
+calls (60.5 s). Monte Carlo on blowout rate and on kill rate are both unblocked. Remaining
+lever: carry the minimiser across sweep rows or Monte Carlo samples (each row's first
+evaluation still runs the cold scan, 16 of its 49 calls).
 
 Timings before the pass, for the record:
 

@@ -29,7 +29,10 @@ every sandface pressure between ambient and reservoir pressure). q_k_min is the 
 such rate, found by bracketing (doubling or halving from the Blount-Soeiinah rate) and
 bisection to 1% relative on q_k. The search uses a coarser sandface-pressure scan than
 the reported solve; the final q_k_min is confirmed with the full scan and the bisection
-continues upward if the full scan finds a root.
+continues upward if the full scan finds a root. Within a search each residual-minimum
+evaluation after the first is warm-started from the previous minimiser (perf pass,
+step 4): a +/- 15% bracket around it, doubled while the minimum is not interior, then
+the same golden section; the first evaluation runs the coarse scan as before.
 
 Reported with every kill rate:
 
@@ -395,24 +398,60 @@ def _residual_fn(case: "Case", pvt, ipr, kill: KillFluid, w_k: float, md_inj: fl
     return f
 
 
+WARM_START_HALF_WIDTH = 0.15  # of the pwf span, either side of the previous minimiser
+
+
+def _warm_bracket(f, p_start: float, p_amb: float, p_res: float, half_frac: float) -> tuple | None:
+    """Bracket [a, b] around ``p_start`` with the residual minimum interior (f(p_start) at or
+    below both ends), starting at +/- half_frac of the span and doubling the half-width while
+    the minimum sits on an end. None when the bracket has grown to the whole span without an
+    interior minimum, or f(p_start) is not evaluable: the caller falls back to the cold scan."""
+    span = p_res - p_amb
+    fm = f(p_start)
+    if not math.isfinite(fm):
+        return None
+    half = half_frac * span
+    while True:
+        a, b = max(p_amb, p_start - half), min(p_res, p_start + half)
+        fa, fb = f(a), f(b)
+        if fm <= fa and fm <= fb:
+            return a, b, fm
+        if a <= p_amb and b >= p_res:
+            return None
+        half *= 2.0
+
+
 def residual_minimum(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
                      liq_form: tp.LiquidProps | None, *, n_scan: int = 8, counter: list | None = None,
-                     golden_iters: int = 6) -> tuple[float, float]:
+                     golden_iters: int = 6, p_start: float | None = None) -> tuple[float, float]:
     """g(q_k) = min over pwf of the outflow-minus-inflow residual, and the pwf where it sits:
     a coarse scan then golden-section refinement in the bracket around the scan minimum.
-    g > 0 means no root (killed); g < 0 means the well still flows (COMPUTED)."""
+    g > 0 means no root (killed); g < 0 means the well still flows (COMPUTED).
+
+    ``p_start`` (perf, warm start): the pwf that minimised the previous evaluation. The
+    golden section then starts from a bracket of +/- 15% of the pwf span around it, doubled
+    while the minimum is not interior; the coarse scan is skipped. Falls back to the scan
+    when no interior bracket is found. The criterion (the continuous minimum) is unchanged;
+    the golden bracket is the same size as the scan's (0.30 against 0.29 of the span)."""
     res = case.reservoir
     p_amb = case.exit.ambient_pressure
     counter = counter if counter is not None else [0]
     f = _residual_fn(case, pvt, ipr, kill, kill_mass_rate(q_k_bpm, kill.rho), md_inj, liq_form, counter)
-    grid = [p_amb + (res.pressure - p_amb) * i / (n_scan - 1) for i in range(n_scan)]
-    vals = [f(p) for p in grid]
-    i = min(range(n_scan), key=lambda k: vals[k])
-    a = grid[max(i - 1, 0)]
-    b = grid[min(i + 1, n_scan - 1)]
-    best_p, best = grid[i], vals[i]
-    if not math.isfinite(best):
-        return best, best_p
+    warm = None
+    if p_start is not None and p_amb < p_start < res.pressure:
+        warm = _warm_bracket(f, p_start, p_amb, res.pressure, WARM_START_HALF_WIDTH)
+    if warm is not None:
+        a, b, best = warm
+        best_p = p_start
+    else:
+        grid = [p_amb + (res.pressure - p_amb) * i / (n_scan - 1) for i in range(n_scan)]
+        vals = [f(p) for p in grid]
+        i = min(range(n_scan), key=lambda k: vals[k])
+        a = grid[max(i - 1, 0)]
+        b = grid[min(i + 1, n_scan - 1)]
+        best_p, best = grid[i], vals[i]
+        if not math.isfinite(best):
+            return best, best_p
     gr = (math.sqrt(5.0) - 1.0) / 2.0
     c = b - gr * (b - a)
     d = a + gr * (b - a)
@@ -445,10 +484,14 @@ def min_kill_rate(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_fo
     counter = [0]
     t0 = time.perf_counter()
     gcache: dict[float, float] = {}
+    p_prev: list[float | None] = [None]  # minimiser of the previous evaluation: warm start of the next
 
     def g(q):
         if q not in gcache:
-            gcache[q] = residual_minimum(case, pvt, ipr, kill, q, md_inj, liq_form, n_scan=n_scan_search, counter=counter)[0]
+            gcache[q], p_min = residual_minimum(case, pvt, ipr, kill, q, md_inj, liq_form, n_scan=n_scan_search,
+                                                counter=counter, p_start=p_prev[0])
+            if math.isfinite(gcache[q]):
+                p_prev[0] = p_min
         return gcache[q]
 
     def result(q, lo, hi, note=None):

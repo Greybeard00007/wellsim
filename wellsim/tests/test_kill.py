@@ -14,6 +14,7 @@ from wellsim.core import kill as km
 from wellsim.core.ipr.gas import GasIPR
 from wellsim.core.pvt import make_pvt
 from wellsim.core.solver import solve
+from wellsim.core.vlp import two_phase as tp
 
 KILL = {"mu_k": 1.5, "cp_k": 1.0, "sigma": 60.0, "c_k": 4900.0}
 
@@ -171,6 +172,34 @@ def test_half_depth_injection_needs_more_kill_fluid(wgr_case):
     assert a_half["z_inj_tvd_ft"] == pytest.approx(5000.0) and a_sand["z_inj_tvd_ft"] == pytest.approx(10000.0)
     assert q_half > q_sand  # COMPUTED: 61.3 vs 27.5 bbl/min
     assert a_half["blount_soeiinah"]["q_bpm"] > a_sand["blount_soeiinah"]["q_bpm"]
+
+
+# --- perf: warm-started residual minimum ---------------------------------------------------------------------
+
+def test_warm_start_matches_cold_minimum_with_fewer_calls(wgr_case, capsys):
+    # COMPUTED: the warm start changes how the golden bracket is found, not the criterion. Started
+    # from a pwf 4% of the span off the cold minimiser at 27.0 bbl/min on the 12 ppg WGR case, the
+    # warm evaluation lands within the golden resolution (0.30 span x 0.618^6 = 1.7% of the span,
+    # 83 psi) and the residual within 1 psi, with fewer outflow calls (11 against 16).
+    case = with_kill(wgr_case, 12.0)
+    pvt = make_pvt(case.fluid, case.options.correlations)
+    ipr = ipr_of(case, pvt)
+    kill = km.KillFluid.from_schema(case.dynamic_kill)
+    md_inj = km.injection_md(case, None)
+    liq = tp.LiquidProps.from_schema(case.liquid)
+    span = case.reservoir.pressure - case.exit.ambient_pressure
+    cold_n, warm_n = [0], [0]
+    g_cold, p_cold = km.residual_minimum(case, pvt, ipr, kill, 27.0, md_inj, liq, counter=cold_n)
+    g_warm, p_warm = km.residual_minimum(case, pvt, ipr, kill, 27.0, md_inj, liq, counter=warm_n,
+                                         p_start=p_cold - 0.04 * span)
+    print(f"\ncold: g {g_cold:.3f} psi at {p_cold:.1f} psia, {cold_n[0]} calls; "
+          f"warm: g {g_warm:.3f} psi at {p_warm:.1f} psia, {warm_n[0]} calls")
+    assert abs(p_warm - p_cold) < 0.017 * span
+    assert abs(g_warm - g_cold) < 1.0
+    assert warm_n[0] < cold_n[0]
+    # a start with no interior minimum inside the whole span falls back to the cold scan exactly
+    g_fb, p_fb = km.residual_minimum(case, pvt, ipr, kill, 27.0, md_inj, liq, p_start=case.reservoir.pressure - 1.0)
+    assert g_fb == g_cold or abs(p_fb - p_cold) < 0.017 * span
 
 
 # --- 5c, 5d. the rho_k sweep (slow) -------------------------------------------------------------------------

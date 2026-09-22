@@ -101,9 +101,10 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "Inverse mode: kh from rate, p_r from SIWHP" on top of `a50c364` (Perf pass closed).
-Tests: 736 in the default run (about 130 s), 1 behind `-m perf` (wall-time budget),
-1 behind `-m slow` (the rho_k kill sweep, 75 s). Perf pins in `tests/test_perf_pins.py`.
+HEAD: "perf: warm-started kill search" on top of `e4fafcc` (Inverse mode: kh from rate,
+p_r from SIWHP). Tests: 737 in the default run (about 130 s), 1 behind `-m perf`
+(wall-time budget), 1 behind `-m slow` (the rho_k kill sweep, 60 s). Perf pins in
+`tests/test_perf_pins.py`.
 Gate G1 (gas VLP) holds against the Cullender-Smith example and the nine-well table.
 
 Inverse mode (22 Sep 2026, `core/inverse.py`, `observed` case block): `invert(case)` returns
@@ -156,8 +157,9 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   (`docs/validation/G2-lsu-boem.md` lists the fields needed).
 - Black-oil hand checks (Standing, Vasquez-Beggs) gate M4.
 - Performance pass done (22 Sep 2026): dry gas 0.30 s, WGR nodal 0.55 s, kill search
-  5.6 s, 19-row sweep 75 s. One lever open: a warm-started kill search for kill-rate
-  Monte Carlo.
+  4.3 s (warm-started residual minimum, 71 outflow calls), 19-row sweep 60 s. Remaining
+  lever: carry the minimiser across sweep rows or Monte Carlo samples (each row's first
+  evaluation still runs the cold scan).
 - Hasan-Kabir heat transfer; gradual tapers; relief-well hydraulics and injection
   temperature; two-phase critical flow beyond HEM (Henry-Fauske); mud rheology in the
   liquid friction.
