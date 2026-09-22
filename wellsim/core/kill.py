@@ -69,7 +69,7 @@ if TYPE_CHECKING:
 
 __all__ = ["KillFluid", "kill_mass_rate", "mixed_liquid", "injection_md", "static_hold", "blount_soeiinah",
            "outflow_with_kill", "kill_nodal", "min_kill_rate", "kill_analysis", "kill_sweep", "PSI_PER_PPG_FT",
-           "z_inj_state", "residual_minimum", "injection_temperature_bounds", "geothermal_at"]
+           "z_inj_state", "residual_minimum", "geothermal_at"]
 
 PSI_PER_PPG_FT = 0.052  # owner's hydrostatic constant (0.0519 exact from 7.4805 lbm/ft3 per ppg / 144)
 _FT3_PER_BBL = 5.614583
@@ -609,13 +609,26 @@ def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float
         "rho_k_ppg": kill.rho_ppg, "mu_k_cp": kill.mu, "z_inj_tvd_ft": case.well.md_to_tvd(md_inj), "md_inj_ft": md_inj,
         "static_hold": st, "blount_soeiinah": bs, "warnings": warnings,
     }
+    temperature: dict[str, Any] | None = None
     if search and dk.find_min_rate:
         q_bs = bs["q_bpm"] if math.isfinite(bs["q_bpm"]) else None
+        q_seed = q_start if q_start is not None else (q_bs if q_bs else None)
+        rw_block = case.relief_well
+        if rw_block is not None and rw_block.temperature_runs:
+            # rw-2: the headline kill rate is the one at the Ramey arrival temperature (the
+            # upper bound on how warm the kill fluid can reach z_inj, and so the higher,
+            # conservative kill rate). Getting there costs one search at the surface
+            # temperature first, because the arrival temperature needs a mass rate.
+            temperature, kill, q_seed = _arrival_temperature_runs(
+                case, pvt, ipr, kill, md_inj, liq_form, q_seed, warnings
+            )
         out["q_k_min"] = min_kill_rate(case, pvt, ipr, kill, md_inj, liq_form,
-                                       q_start=q_start if q_start is not None else (q_bs if q_bs else None),
+                                       q_start=q_seed,
                                        want_z_inj_state=case.relief_well is not None)
         if out["q_k_min"]["q_k_min_bpm"] is None:
             warnings.append(out["q_k_min"]["note"])
+        if temperature is not None:
+            _close_arrival_runs(case, pvt, ipr, kill, md_inj, liq_form, out, temperature, warnings)
     if dk.rate_bpm is not None:
         nodal = kill_nodal(case, pvt, ipr, kill, dk.rate_bpm, md_inj, liq_form, derivatives=True)
         out["at_rate"] = {"q_k_bpm": dk.rate_bpm, "killed": killed(nodal), "nodal": nodal.as_dict()}
@@ -625,13 +638,118 @@ def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float
         q_k = out.get("q_k_min", {}).get("q_k_min_bpm")
         state = out.get("q_k_min", {}).get("z_inj_state")
         rw = relief_well_analysis(case, kill, q_k, state)
-        if case.relief_well.temperature_bounds:
-            rw["temperature_bounds"] = injection_temperature_bounds(
-                case, pvt, ipr, kill, md_inj, liq_form, q_start=q_k
+        if temperature is not None:
+            rw["temperature"] = temperature
+        elif q_k is not None:
+            # the Monte Carlo path: one search at the M3-4 default injection temperature,
+            # and the Ramey arrival temperature reported from that rate without a re-run
+            from wellsim.core.relief_well import ramey_arrival
+
+            arrival = ramey_arrival(case, kill, q_k)
+            rw["arrival"] = arrival.as_dict()
+            rw["notes"].append(
+                f"arrival temperature {arrival.t_arrival_degf:.2f} degF is the Ramey upper bound at this "
+                f"kill rate, but the rate itself was found with the kill fluid entering at the blowing "
+                f"stream temperature at z_inj (the M3-4 default), not at the arrival temperature: "
+                f"relief_well.temperature_runs is off"
             )
+            warnings.extend(w for w in arrival.warnings if w not in warnings)
         out["relief_well"] = rw
         warnings.extend(w for w in rw["warnings"] if w not in warnings)
     return out
+
+
+def _arrival_temperature_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
+                              liq_form: tp.LiquidProps | None, q_seed: float | None,
+                              warnings: list[str]):
+    """rw-2 first half: the surface-temperature (lower-bound) kill run, then the Ramey
+    arrival temperature it implies. Returns (report, the KillFluid to search with, q_seed).
+
+    The arrival temperature needs a mass rate and the kill rate needs an injection
+    temperature, so the two are coupled. rw-2 does not iterate: it takes the arrival
+    temperature at the lower-bound rate, searches once at that temperature, and reports how
+    far the arrival temperature moves when recomputed at the answer (``_close_arrival_runs``).
+    """
+    from dataclasses import replace as _replace
+
+    from wellsim.core.relief_well import ramey_arrival
+
+    rw = case.relief_well
+    t_surface = rw.surface_temperature
+    if t_surface is None:
+        from wellsim.core.relief_well import DEFAULT_SURFACE_T_DEGF
+
+        t_surface = DEFAULT_SURFACE_T_DEGF
+    cold = min_kill_rate(case, pvt, ipr, _replace(kill, t_inject=t_surface), md_inj, liq_form,
+                         q_start=q_seed)
+    q_cold = cold["q_k_min_bpm"]
+    if q_cold is None:
+        warnings.append(
+            "the surface-temperature kill run returned no rate, so the Ramey arrival temperature has no "
+            "mass rate to work from; the search falls back to the M3-4 injection temperature"
+        )
+        return None, kill, q_seed
+    arrival = ramey_arrival(case, kill, q_cold)
+    warnings.extend(w for w in arrival.warnings if w not in warnings)
+    report: dict[str, Any] = {
+        "lower_bound": {"label": "kill fluid enters z_inj at the surface temperature (no heating)",
+                        "t_inject_degf": t_surface, "q_k_min_bpm": q_cold,
+                        "evaluations": cold["evaluations"], "seconds": cold["seconds"]},
+        "arrival": arrival.as_dict(),
+    }
+    return report, _replace(kill, t_inject=arrival.t_arrival_degf), q_cold
+
+
+def _close_arrival_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
+                        liq_form: tp.LiquidProps | None, out: dict[str, Any],
+                        temperature: dict[str, Any], warnings: list[str]) -> None:
+    """rw-2 second half: label the headline run, recompute the arrival temperature at the
+    rate that came out, and add the optional geothermal comparison run."""
+    from dataclasses import replace as _replace
+
+    from wellsim.core.relief_well import ramey_arrival
+
+    q_hot = out["q_k_min"]["q_k_min_bpm"]
+    t_arr = temperature["arrival"]["t_arrival_degf"]
+    temperature["upper_bound"] = {
+        "label": "kill fluid enters z_inj at the Ramey arrival temperature (maximum heating)",
+        "t_inject_degf": t_arr, "q_k_min_bpm": q_hot,
+        "evaluations": out["q_k_min"]["evaluations"], "seconds": out["q_k_min"]["seconds"],
+        "reported": True,
+    }
+    q_cold = temperature["lower_bound"]["q_k_min_bpm"]
+    if q_hot is not None and q_cold:
+        gap = abs(q_hot - q_cold) / max(q_hot, q_cold)
+        temperature["gap_relative"] = gap
+        temperature["gap_bpm"] = q_hot - q_cold
+        temperature["note"] = (
+            f"the kill rate sits between {q_cold:.4f} bbl/min (kill fluid arriving at the surface "
+            f"temperature {temperature['lower_bound']['t_inject_degf']:.1f} degF, no heating) and "
+            f"{q_hot:.4f} bbl/min (arriving at the Ramey upper bound {t_arr:.1f} degF, maximum heating), "
+            f"a {gap:.2%} gap. The reported rate is the upper-bound one, which is the conservative end"
+        )
+        # self-consistency: A goes as the mass rate, so the arrival temperature moves when
+        # recomputed at the answer. Reported, not iterated (the same treatment as the
+        # injection junction residual in M3-4).
+        again = ramey_arrival(case, kill, q_hot)
+        temperature["arrival_at_reported_rate_degf"] = again.t_arrival_degf
+        temperature["arrival_residual_degf"] = again.t_arrival_degf - t_arr
+        if abs(again.t_arrival_degf - t_arr) > 1.0:
+            warnings.append(
+                f"the Ramey arrival temperature moves {again.t_arrival_degf - t_arr:+.2f} degF when "
+                f"recomputed at the reported kill rate ({t_arr:.2f} to {again.t_arrival_degf:.2f} degF): "
+                "the arrival temperature and the kill rate are coupled and rw-2 does not iterate them"
+            )
+    if case.relief_well.geothermal_bound:
+        t_geo = geothermal_at(case, temperature["lower_bound"]["t_inject_degf"],
+                              case.well.md_to_tvd(md_inj))
+        geo = min_kill_rate(case, pvt, ipr, _replace(kill, t_inject=t_geo), md_inj, liq_form,
+                            q_start=q_hot)
+        temperature["geothermal_bound"] = {
+            "label": "kill fluid fully equilibrated with the formation at z_inj (the rw-1 upper bound)",
+            "t_inject_degf": t_geo, "q_k_min_bpm": geo["q_k_min_bpm"],
+            "evaluations": geo["evaluations"], "seconds": geo["seconds"],
+        }
 
 
 def geothermal_at(case: "Case", t_surface: float, tvd: float) -> float:
@@ -639,59 +757,6 @@ def geothermal_at(case: "Case", t_surface: float, tvd: float) -> float:
     reservoir temperature at the datum: the same profile `core/inverse.geothermal` uses."""
     datum = case.reservoir.datum_tvd
     return t_surface + (case.reservoir.temperature - t_surface) * tvd / datum
-
-
-def injection_temperature_bounds(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
-                                 liq_form: tp.LiquidProps | None, *, q_start: float | None = None,
-                                 rel_tol: float = 0.01) -> dict[str, Any]:
-    """The kill rate with the kill fluid entering at the surface temperature and at the
-    geothermal temperature at z_inj (rw-1).
-
-    Neither is the truth: the fluid warms on the way down the relief-well string by an
-    amount only wellbore heat transfer can give (Hasan-Kabir, docs/TODO-M4.md). The two
-    runs bracket it -- surface temperature is the cold bound (no warming at all),
-    geothermal at z_inj the warm bound (full equilibration with the formation). If they
-    differ by more than the search's own tolerance the bracket matters and the result
-    says so.
-
-    Two extra kill searches, about 9 s; only run when relief_well.temperature_bounds is set.
-    """
-    from dataclasses import replace as _replace
-
-    rw = case.relief_well
-    warnings: list[str] = []
-    t_surface = rw.surface_temperature if rw is not None and rw.surface_temperature is not None else None
-    if t_surface is None:
-        from wellsim.core.relief_well import DEFAULT_SURFACE_T_DEGF
-
-        t_surface = DEFAULT_SURFACE_T_DEGF
-        warnings.append(
-            f"relief_well.surface_temperature not supplied; the cold bound uses {DEFAULT_SURFACE_T_DEGF:g} degF"
-        )
-    tvd_inj = case.well.md_to_tvd(md_inj)
-    t_geo = geothermal_at(case, t_surface, tvd_inj)
-    rows: dict[str, Any] = {}
-    for label, t_in in (("surface", t_surface), ("geothermal_at_z_inj", t_geo)):
-        k = _replace(kill, t_inject=t_in)
-        r = min_kill_rate(case, pvt, ipr, k, md_inj, liq_form, q_start=q_start)
-        rows[label] = {"t_inject_degf": t_in, "q_k_min_bpm": r["q_k_min_bpm"],
-                       "evaluations": r["evaluations"], "seconds": r["seconds"],
-                       "z_inj_state": r.get("z_inj_state")}
-    a = rows["surface"]["q_k_min_bpm"]
-    b = rows["geothermal_at_z_inj"]["q_k_min_bpm"]
-    diff = None if (a is None or b is None) else abs(b - a) / max(a, b)
-    matters = diff is not None and diff > rel_tol
-    if matters:
-        warnings.append(
-            f"injection temperature matters: the kill rate moves {diff:.2%} between entering at "
-            f"{t_surface:.1f} degF ({a:.3f} bbl/min) and at the geothermal {t_geo:.1f} degF at z_inj "
-            f"({b:.3f} bbl/min), more than the search's own {rel_tol:.0%} tolerance. Pinning it needs "
-            "wellbore heat transfer along the relief-well string (Hasan-Kabir, docs/TODO-M4.md)"
-        )
-    return {"t_surface_degf": t_surface, "t_geothermal_at_z_inj_degf": t_geo,
-            "tvd_inj_ft": tvd_inj, "runs": rows, "relative_difference": diff,
-            "exceeds_search_tolerance": matters, "search_tolerance": rel_tol,
-            "warnings": warnings}
 
 
 def kill_sweep(case: "Case", pvt, ipr, rho_values, **kw) -> list[dict[str, Any]]:

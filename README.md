@@ -127,19 +127,37 @@ The end restriction is exactly one of a bit total flow area (dp = rho q^2 / (120
 or an intersection loss coefficient (dp = K rho v^2 / (2 g_c) at the string ID) -- there is
 no default, because a missing loss spec is worth hundreds of psi of pump pressure.
 
+The kill fluid warms on the way down the relief string, and how warm it arrives at the
+injection point moves the kill rate by a few percent. rw-2 computes that arrival
+temperature rather than bracketing it: Ramey (1962) for downward single-phase flow,
+dT/dL = (T_g - T)/A with A = w c_p f(t) / (2 pi k_e), integrated along the string in
+measured depth (heat transfer is per unit of pipe) with the formation temperature taken
+from TVD, so a deviated string works, and solved in closed form segment by segment. It is
+a bound, not an estimate: that A is the U to infinity limit, which drops the pipe, annulus
+and cement resistance and so makes the fluid relax toward the formation as fast as it
+physically can, giving the highest arrival temperature available. The surface temperature
+is the matching lower bound. Both kill rates are reported with the gap; the reported one
+is the hotter, higher-rate, conservative end. On the shipped example that bracket is 0.99%
+wide, against the 5.27% the rw-1 surface-to-geothermal bracket gave, because the Ramey
+bound (83 degF after 30 minutes of pumping) is nowhere near full equilibration (180 degF).
+
 Pump pressure rises monotonically with rate, so there is one rate at which the balance
 reaches atmospheric. Below it the string is on vacuum: the kill fluid free-falls and the
 surface pressure does not control the rate. That rate is reported, and a negative pump
 pressure is never presented as a number to size a pump against -- the balance value is
 kept as a diagnostic and the reported pump pressure is zero gauge with the sentence
 attached. A pump schedule runs from the kill rate to 1.5 times it, each row flagged
-against the pump and rating limits. `relief_well.temperature_bounds` re-runs the kill
-search with the kill fluid entering at the surface temperature and at the geothermal
-temperature at the injection depth; on the shipped example those bracket the kill rate by
-5.3%, five times the search's own tolerance, which is why wellbore heat transfer is the
-promoted item in `docs/TODO-M4.md`. With a `mc` block as well, every Monte Carlo kill
-sample also reports its pump pressure and horsepower, and the fraction of samples on
-vacuum or over a limit, with no extra kill searches. Example: `rw_wgr.json`.
+against the pump and rating limits. With a `mc` block as well, every Monte Carlo kill
+sample also reports its pump pressure, horsepower and arrival temperature, and the
+fraction of samples on vacuum or over a limit, with no extra kill searches. Example:
+`rw_wgr.json`.
+
+Two things the relief-well work turned up are recorded in `docs/TODO-M4.md` rather than
+papered over: the published Hasan-Kabir time function f(t_D) is not continuous at
+t_D = 1.5 (the two branches differ by 2.44%, and the coefficients are left as published
+with the jump pinned by a test), and `min_kill_rate` is not start-independent to its
+stated 1% tolerance -- it converges cleanly from a warm start below the root and lands
+about 3% high from one above it.
 
 ```python
 from wellsim.cases.loader import load_case

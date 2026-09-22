@@ -26,7 +26,7 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   nodal.py             pwf-space root of pwf_vlp(q_ipr(pwf)) - pwf; every root returned and tagged
   solver.py            solve(case) -> Result, pure; solver_two_phase.py the gas-liquid nodal (M3-3)
   kill.py              dynamic kill with a Newtonian kill fluid (M3-4); z_inj_state for rw-1
-  relief_well.py       rw-1: pump pressure, HHP, free fall, pump schedule (relief_well block)
+  relief_well.py       rw-1 pump pressure, HHP, free fall, schedule; rw-2 Ramey arrival T
   inverse.py           inverse mode: kh from an observed rate, p_r from SIWHP (observed block)
   montecarlo.py        mc-1: forward Monte Carlo on rate, static-hold mud weight, kill rate (mc block)
   numerics.py          own brent()/bracket (no scipy in the solver path)
@@ -41,7 +41,7 @@ docs/                  spec, validation library, PROVENANCE.md, TODO-M4.md, vali
 .venv\Scripts\python -m pytest            # pyproject adds -q and -m "not perf and not slow"; do not add another -q
 .venv\Scripts\python -m pytest -m perf    # the wall-time budget test (1 s per solve); only meaningful on a quiet machine
 .venv\Scripts\python -m pytest -m slow    # rho_k kill sweep, mc-1 worker invariance, mc_wgr full
-                                          #   size, rw-1 temperature bounds and rw-1 in mc-1
+                                          #   size, rw-2 arrival temperature and rw-1 in mc-1
 .venv\Scripts\python -c "from wellsim.cases.loader import load_case; from wellsim.core.solver import solve; r = solve(load_case('wellsim/cases/examples/dry_gas_vertical.yaml')); print(r.gas_rate, r.pwf, r.exit.p, r.exit.choked, r.choke_md, r.warnings)"
 ```
 
@@ -139,10 +139,31 @@ a negative pump pressure is never reported as a number, only as a diagnostic bes
 free-fall rate. rw_wgr: q_k_min 27.5405 bbl/min, p_zinj 4,817.1 psia, hydrostatic 6,233.8,
 string friction 1,948.2, surface 127.2, bit 1,334.5, p_pump 1,978.6 psig, HHP 1,335,
 free-fall rate 17.751 bbl/min.
-Injection temperature is the open question rw-1 exposed: entering at 60 degF gives
-26.3507 bbl/min and at the 180 degF geothermal at z_inj 27.8159, a 5.27% spread against
-the search's 1% tolerance. Hasan-Kabir wellbore heat transfer is PROMOTED on
-docs/TODO-M4.md because of it; quote both bounds until it lands.
+rw-2 (22 Sep 2026, same module, `relief_well` block): the kill-fluid arrival temperature
+at z_inj, replacing the rw-1 two-bound report. Ramey (1962) downward, dT/dL = (T_g - T)/A
+with A = w c_p f(t)/(2 pi k_e), integrated along the string in MD (heat transfer is per
+unit of pipe) with T_g from TVD so a deviated string works, closed form per segment. A
+BOUND, not an estimate: the U -> infinity limit drops the pipe, annulus and cement
+resistance, so it is the most heating available and the highest arrival temperature
+reachable; the surface temperature is the lower bound. Both kill rates reported with the
+gap; the reported one is the hotter, higher-rate end. Schema adds hole_radius and
+pumping_time_min (required) and k_e / alpha (defaults 1.4 and 0.04, warned).
+rw_wgr at 30 min: t_D 0.080, f 0.2920, w 782,532 lbm/hr, A 25,976 ft against an 11,500 ft
+string, arrival 83.04 degF (19.2% of the available heating), kill rate 25.8774 bbl/min at
+60 degF and 26.1361 at 83.04, a 0.99% gap where rw-1 reported 5.27%. Hasan-Kabir is
+DEMOTED back to deferred: the 5.27% was the width of a bracket, not a heat-transfer result.
+
+Two defects rw-2 recorded rather than hid (both in docs/TODO-M4.md):
+- the published Hasan-Kabir f(t_D) is NOT continuous at t_D = 1.5: 0.873990 against
+  0.852646, a 2.44% jump. The step asked for 1e-3. Both branches are left exactly as
+  published and the jump is pinned by a test; it is on the hand-check list. It does not
+  make the search jagged, because t_D does not depend on rate.
+- `min_kill_rate` is NOT start-independent to its 1% tolerance: on rw_wgr it returns
+  25.8774 bbl/min from a warm start below the root (three starts agreeing to 0.005%) and
+  26.6278 from one above, a 2.90% spread, wider than the whole rw-2 bracket. Suspect the
+  confirmation loop that steps q_k up by 1% until the full scan finds no root. Fix this
+  before comparing any kill rates to better than about 3%; the mc-1 chains warm-start from
+  the previous sample, which can be either side.
 
 mc-1 (22 Sep 2026, `core/montecarlo.py`, `mc` case block): `run(case)` returns a
 MonteCarloResult and `write_summary` puts the report in `out/mc_summary.md`. Latin
@@ -207,6 +228,8 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   for Monte Carlo. Done 22 Sep 2026.
 - rw-1: relief-well hydraulics for the dynamic kill. Done 22 Sep 2026. Two relief wells
   are deferred (docs/TODO-M4.md).
+- rw-2: kill-fluid arrival temperature on the relief string. Done 22 Sep 2026. Next is the
+  kill-search start dependence above, which is now the largest term in the kill path.
   Recorded from mc-1 before rw-1 started: across kh 500 to 20,000 md-ft the blowout rate
   is reservoir-limited (kh ranks +0.989 against q_g, p_r +0.118, cd -0.040, net pay
   +0.006), so the reported rate spread is very nearly a restatement of the kh prior, not

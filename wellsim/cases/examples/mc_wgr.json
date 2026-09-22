@@ -68,7 +68,6 @@
       "bit_tfa": 1.0
     },
     "surface_temperature": 60.0,
-    "temperature_bounds": false,
     "ratings": {
       "surface_iron": 10000.0
     },
@@ -76,7 +75,12 @@
       "max_pressure": 10000.0,
       "total_hhp": 8000.0
     },
-    "schedule_steps": 10
+    "schedule_steps": 10,
+    "hole_radius": 0.5,
+    "pumping_time_min": 30.0,
+    "k_e": 1.4,
+    "alpha": 0.04,
+    "temperature_runs": false
   },
   "mc": {
     "seed": 20260922,

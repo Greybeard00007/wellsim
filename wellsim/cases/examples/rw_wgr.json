@@ -30,7 +30,12 @@
   "well": {
     "total_depth_md": 10000,
     "hole": [
-      {"top_md": 0, "bottom_md": 10000, "id": 6.0, "kind": "casing"}
+      {
+        "top_md": 0,
+        "bottom_md": 10000,
+        "id": 6.0,
+        "kind": "casing"
+      }
     ]
   },
   "flow_path": "no_string",
@@ -47,16 +52,33 @@
   },
   "relief_well": {
     "surface_lines": [
-      {"length": 300.0, "id": 4.0}
+      {
+        "length": 300.0,
+        "id": 4.0
+      }
     ],
     "string": [
-      {"md": 11500.0, "tvd": 10000.0, "id": 4.778}
+      {
+        "md": 11500.0,
+        "tvd": 10000.0,
+        "id": 4.778
+      }
     ],
-    "restriction": {"bit_tfa": 1.0},
+    "restriction": {
+      "bit_tfa": 1.0
+    },
     "surface_temperature": 60.0,
-    "temperature_bounds": false,
-    "ratings": {"surface_iron": 10000.0},
-    "pumps": {"max_pressure": 10000.0, "total_hhp": 8000.0},
-    "schedule_steps": 10
+    "ratings": {
+      "surface_iron": 10000.0
+    },
+    "pumps": {
+      "max_pressure": 10000.0,
+      "total_hhp": 8000.0
+    },
+    "schedule_steps": 10,
+    "hole_radius": 0.5,
+    "pumping_time_min": 30.0,
+    "k_e": 1.4,
+    "alpha": 0.04
   }
 }

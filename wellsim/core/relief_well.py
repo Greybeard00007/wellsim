@@ -1,4 +1,4 @@
-"""rw-1: relief-well hydraulics for the dynamic kill. One relief well.
+"""rw-1 and rw-2: relief-well hydraulics for the dynamic kill. One relief well.
 
 The balance
     At a kill rate q the pumps must supply
@@ -32,12 +32,32 @@ Free fall
     against: the balance value is kept as a diagnostic and the reported pump pressure is
     zero gauge with that sentence attached.
 
-Injection temperature
-    ``relief_well.temperature_bounds`` re-runs the kill search twice, with the kill fluid
-    entering at the surface temperature and at the geothermal temperature at z_inj
-    (``KillFluid.t_inject``), and reports both kill rates and the difference. The two
-    bracket the real injection temperature, which needs wellbore heat transfer along the
-    relief-well string to pin down (Hasan-Kabir, docs/TODO-M4.md).
+Arrival temperature (rw-2)
+    The kill fluid warms on the way down the relief string, and how warm it arrives at
+    z_inj moves the kill rate by several percent. rw-2 computes it instead of bracketing
+    it: Ramey (1962) for downward single-phase flow,
+
+        dT/dL = (T_g - T) / A,   A = w c_p f(t) / (2 pi k_e)
+
+    integrated along the string in MEASURED depth (heat transfer is per unit of pipe) with
+    the formation temperature T_g = T_s + a TVD taken from TVD, so a deviated string works.
+    Each segment is solved in closed form, so there is no integration error.
+
+    It is a BOUND, NOT AN ESTIMATE. That A is the U -> infinity limit, which drops the
+    pipe, annulus and cement resistance; the full A is w c_p [1/(2 pi r_to U) + f(t)/(2 pi
+    k_e)], so dropping the first term makes A as small as it can be and the fluid relax
+    toward the formation as fast as it can. For downward flow into hotter rock that is the
+    most heating available, so the arrival temperature is the highest the fluid can reach.
+    The surface temperature is the matching lower bound. Both kill rates are reported with
+    the gap between them; the reported one is the upper-bound (hotter, higher-rate,
+    conservative) run. Tag MEMORY for Ramey and for the Hasan-Kabir f(t).
+
+    The arrival temperature and the kill rate are coupled (A goes as the mass rate). rw-2
+    does not iterate them: it takes the arrival temperature at the lower-bound rate,
+    searches once there, and reports how far the arrival temperature moves when recomputed
+    at the answer, the same treatment the M3-4 injection junction gets.
+
+    The blowing well stays adiabatic; rw-2 touched the relief string only.
 
 Deferred: two or more relief wells (shared manifold, split rate, sequential
 intersection); the kill search injects one mass rate at one z_inj. Mud rheology: the kill
@@ -48,7 +68,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Sequence
 
 from wellsim.core.exit import G_C
 from wellsim.core.friction import darcy_friction_factor, reynolds_number
@@ -62,6 +82,9 @@ __all__ = [
     "Leg", "PumpPoint", "bit_nozzle_loss", "intersection_loss", "pump_pressure",
     "free_fall_rate", "pump_schedule", "relief_well_analysis",
     "GAL_PER_BBL", "BIT_LOSS_CONSTANT", "HHP_CONSTANT", "DEFAULT_SURFACE_T_DEGF",
+    "ArrivalProfile", "dimensionless_time", "time_function", "relaxation_length",
+    "kill_mass_rate_lbm_hr", "arrival_temperature", "ramey_arrival",
+    "RAMEY_K_E_DEFAULT", "RAMEY_ALPHA_DEFAULT",
 ]
 
 GAL_PER_BBL = 42.0
@@ -355,3 +378,204 @@ def relief_well_analysis(case: "Case", kill: KillFluid, q_k_min: float | None,
         "zero-length string: no hydrostatic and no friction, so the balance is p_zinj plus the restriction loss"
     )
     return out
+
+
+# --- rw-2: Ramey arrival temperature on the relief string -------------------------------------------
+
+RAMEY_K_E_DEFAULT = 1.4  # Btu/(hr ft degF), formation thermal conductivity
+RAMEY_ALPHA_DEFAULT = 0.04  # ft2/hr, formation thermal diffusivity
+_MIN_PER_HR = 60.0
+_SERIES_X = 1e-4  # below this, x + expm1(-x) is evaluated as a series
+
+
+def dimensionless_time(alpha_ft2_hr: float, t_hr: float, r_w_ft: float) -> float:
+    """t_D = alpha t / r_w^2, with r_w the RELIEF hole radius, not the blowing well's."""
+    return alpha_ft2_hr * t_hr / (r_w_ft * r_w_ft)
+
+
+def time_function(t_d: float) -> float:
+    """Hasan-Kabir transient heat-conduction time function f(t_D).
+
+        t_D <= 1.5:  f = 1.1281 sqrt(t_D) (1 - 0.3 sqrt(t_D))
+        t_D >  1.5:  f = (0.4063 + 0.5 ln t_D) (1 + 0.6 / t_D)
+
+    MEMORY, NEEDS HAND CHECK (docs/PROVENANCE.md). Both branches are written exactly as
+    published, and they do NOT meet: at t_D = 1.5 the short-time branch gives 0.873990 and
+    the long-time branch 0.852646, a jump of 0.021344, 2.44%. That is measured and pinned
+    by the tests rather than closed by tuning a coefficient. The jump does not make the
+    kill search jagged: t_D does not depend on rate, so f is a constant for a given case
+    and the relaxation length varies only through the mass rate.
+    """
+    if t_d <= 0.0:
+        return 0.0
+    if t_d <= 1.5:
+        s = math.sqrt(t_d)
+        return 1.1281 * s * (1.0 - 0.3 * s)
+    return (0.4063 + 0.5 * math.log(t_d)) * (1.0 + 0.6 / t_d)
+
+
+def relaxation_length(w_lbm_hr: float, cp: float, f_t: float, k_e: float) -> float:
+    """Ramey A = w c_p f(t) / (2 pi k_e), ft: the length over which the fluid relaxes toward
+    the formation temperature. Large A is a fast, poorly coupled string that arrives near
+    its inlet temperature; small A is a slow, well coupled one that arrives near the
+    formation temperature."""
+    return w_lbm_hr * cp * f_t / (2.0 * math.pi * k_e)
+
+
+def kill_mass_rate_lbm_hr(q_bpm: float, rho_lbm_ft3: float) -> float:
+    return q_bpm * _FT3_PER_BBL * rho_lbm_ft3 * _MIN_PER_HR
+
+
+def _segment_outlet(t_in: float, t_g_in: float, b: float, length: float, a_relax: float) -> float:
+    """Exact solution of dT/dL = (T_g - T)/A over one segment with T_g linear in L:
+
+        T(u) = T0 + b u + (T0 - Tg0 + b A) (exp(-u/A) - 1)
+             = T0 + (T0 - Tg0) expm1(-x) + b A (x + expm1(-x)),   x = u / A
+
+    The second form is the one used, because x + expm1(-x) is x^2/2 - x^3/6 + ... and
+    cancels to nothing for a long, weakly coupled string (A much larger than the length);
+    below x = 1e-4 it is summed as that series instead of by subtraction.
+    """
+    if a_relax <= 0.0:
+        return t_g_in + b * length  # perfectly coupled: the fluid sits at the formation temperature
+    x = length / a_relax
+    if x < _SERIES_X:
+        corr = 0.5 * x * x * (1.0 - x / 3.0 + x * x / 12.0)
+    else:
+        corr = x + math.expm1(-x)
+    return t_in + (t_in - t_g_in) * math.expm1(-x) + b * a_relax * corr
+
+
+@dataclass
+class ArrivalProfile:
+    """The kill fluid temperature at the bottom of the relief string, and how it got there."""
+    t_arrival_degf: float
+    t_inlet_degf: float
+    t_formation_at_bottom_degf: float
+    a_relax_ft: float
+    t_d: float
+    f_t: float
+    w_lbm_hr: float
+    cp: float
+    k_e: float
+    alpha: float
+    r_w_ft: float
+    t_hr: float
+    gradient_degf_per_ft: float
+    t_surface_degf: float
+    q_k_bpm: float = 0.0
+    bound: str = "upper"
+    rows: list[dict[str, Any]] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def heating_degf(self) -> float:
+        return self.t_arrival_degf - self.t_inlet_degf
+
+    @property
+    def fraction_of_available_heating(self) -> float:
+        """How far the fluid got from its inlet toward the formation temperature at z_inj."""
+        span = self.t_formation_at_bottom_degf - self.t_inlet_degf
+        return self.heating_degf / span if span != 0.0 else 0.0
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "t_arrival_degf": self.t_arrival_degf, "t_inlet_degf": self.t_inlet_degf,
+            "t_formation_at_bottom_degf": self.t_formation_at_bottom_degf,
+            "heating_degf": self.heating_degf,
+            "fraction_of_available_heating": self.fraction_of_available_heating,
+            "a_relax_ft": self.a_relax_ft, "t_d": self.t_d, "f_t": self.f_t,
+            "w_lbm_hr": self.w_lbm_hr, "cp_btu_lbm_degf": self.cp, "k_e": self.k_e,
+            "alpha_ft2_hr": self.alpha, "r_w_ft": self.r_w_ft, "t_hr": self.t_hr,
+            "gradient_degf_per_ft": self.gradient_degf_per_ft,
+            "t_surface_degf": self.t_surface_degf, "q_k_bpm": self.q_k_bpm, "bound": self.bound,
+            "rows": list(self.rows), "warnings": list(self.warnings),
+        }
+
+
+def arrival_temperature(stations: Sequence[tuple[float, float]], t_inlet: float, t_surface: float,
+                        gradient: float, a_relax: float) -> tuple[float, list[dict[str, Any]]]:
+    """Arrival temperature degF and the per-segment rows, for downward flow down the string.
+
+    ``stations`` are the string (md, tvd) bottom stations from (0, 0), the same pair the
+    well survey uses, so a deviated string works: the ODE is integrated in MEASURED depth,
+    because the heat transfer is per unit of pipe, while the formation temperature comes
+    from TVD, T_g = t_surface + gradient x TVD. Each segment is solved in closed form, so
+    the result carries no integration error.
+    """
+    t = t_inlet
+    md_prev = tvd_prev = 0.0
+    rows: list[dict[str, Any]] = []
+    for md, tvd in stations:
+        length = md - md_prev
+        if length <= 0.0:
+            continue
+        t_g_in = t_surface + gradient * tvd_prev
+        t_g_out = t_surface + gradient * tvd
+        b = (t_g_out - t_g_in) / length  # degF per ft of MD along this segment
+        t_out = _segment_outlet(t, t_g_in, b, length, a_relax)
+        rows.append({
+            "md_top_ft": md_prev, "md_bottom_ft": md, "tvd_top_ft": tvd_prev, "tvd_bottom_ft": tvd,
+            "length_ft": length, "t_in_degf": t, "t_out_degf": t_out,
+            "t_formation_top_degf": t_g_in, "t_formation_bottom_degf": t_g_out,
+        })
+        t = t_out
+        md_prev, tvd_prev = md, tvd
+    return t, rows
+
+
+def ramey_arrival(case: "Case", kill: KillFluid, q_k_bpm: float) -> ArrivalProfile:
+    """The Ramey upper bound on the kill fluid arrival temperature at z_inj, at ``q_k_bpm``.
+
+    A BOUND, NOT AN ESTIMATE. A = w c_p f(t) / (2 pi k_e) is the U -> infinity limit of the
+    Ramey relaxation length, which drops the pipe, annulus and cement resistance. The full
+    form is A = w c_p [1 / (2 pi r_to U) + f(t) / (2 pi k_e)], so dropping the first term
+    makes A as small as it can be, and a smaller A means the fluid relaxes toward the
+    formation faster. For downward flow into hotter rock that is the most heating physically
+    available, so the arrival temperature is the highest the fluid can reach. The surface
+    temperature is the matching lower bound, the fluid arriving with no heating at all.
+    """
+    rw = case.relief_well
+    warnings: list[str] = []
+    k_e = rw.k_e
+    if k_e is None:
+        k_e = RAMEY_K_E_DEFAULT
+        warnings.append(
+            f"relief_well.k_e not supplied; formation conductivity defaulted to {RAMEY_K_E_DEFAULT:g} "
+            "Btu/(hr ft degF). A goes as 1/k_e, so this moves the arrival temperature"
+        )
+    alpha = rw.alpha
+    if alpha is None:
+        alpha = RAMEY_ALPHA_DEFAULT
+        warnings.append(
+            f"relief_well.alpha not supplied; formation diffusivity defaulted to {RAMEY_ALPHA_DEFAULT:g} "
+            "ft2/hr; it enters only through t_D = alpha t / r_w^2, and so through f(t)"
+        )
+    t_surface = rw.surface_temperature
+    if t_surface is None:
+        t_surface = DEFAULT_SURFACE_T_DEGF
+        warnings.append(
+            f"relief_well.surface_temperature not supplied; the kill fluid is taken to enter the string "
+            f"at {DEFAULT_SURFACE_T_DEGF:g} degF, which is also the lower bound on arrival"
+        )
+    t_hr = rw.pumping_time_min / _MIN_PER_HR
+    t_d = dimensionless_time(alpha, t_hr, rw.hole_radius)
+    f_t = time_function(t_d)
+    cp = case.dynamic_kill.cp_k
+    w = kill_mass_rate_lbm_hr(q_k_bpm, kill.rho)
+    a_relax = relaxation_length(w, cp, f_t, k_e)
+    gradient = (case.reservoir.temperature - t_surface) / case.reservoir.datum_tvd
+    stations = [(s.md, s.tvd) for s in rw.string]
+    t_arr, rows = arrival_temperature(stations, t_surface, t_surface, gradient, a_relax)
+    t_form = t_surface + gradient * rw.bottom_tvd
+    if abs(t_d - 1.5) < 0.15:
+        warnings.append(
+            f"t_D = {t_d:.4f} is within 10% of the t_D = 1.5 switch in f(t), where the two published "
+            f"Hasan-Kabir branches disagree by 2.44%; f = {f_t:.6f} here"
+        )
+    return ArrivalProfile(
+        t_arrival_degf=t_arr, t_inlet_degf=t_surface, t_formation_at_bottom_degf=t_form,
+        a_relax_ft=a_relax, t_d=t_d, f_t=f_t, w_lbm_hr=w, cp=cp, k_e=k_e, alpha=alpha,
+        r_w_ft=rw.hole_radius, t_hr=t_hr, gradient_degf_per_ft=gradient, t_surface_degf=t_surface,
+        q_k_bpm=q_k_bpm, rows=rows, warnings=warnings,
+    )

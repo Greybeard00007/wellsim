@@ -31,6 +31,41 @@ fast -- the pump balance is closed-form arithmetic on top of the existing Colebr
 routine, so everything but the two kill searches (the injection-temperature bounds) is
 sub-second, and those go under `-m slow`.
 
+### rw-2 (22 Sep 2026): the relief-string arrival temperature
+
+Done. The kill fluid's arrival temperature at z_inj now comes from Ramey (1962) for
+downward single-phase flow, integrated along the relief string's own survey, instead of
+being bracketed between the surface and geothermal temperatures. The U -> infinity limit
+(no pipe, annulus or cement resistance) makes it an upper bound on arrival temperature,
+not an estimate; the surface temperature is the lower bound, and both kill rates are
+reported with the gap between them.
+
+Open on rw-2, carried forward:
+
+- The Hasan-Kabir time function f(t_D) as published is NOT continuous at t_D = 1.5: the
+  short-time branch gives 0.87399 and the long-time branch 0.85265, a jump of 0.02134
+  (2.44%). rw-2 implements both branches exactly as published and pins the jump rather
+  than tuning a coefficient to close it. It is on the hand-check list below. The jump does
+  not make the kill search jagged: t_D = alpha t / r_w^2 does not depend on rate, so f is a
+  constant for a given case and A varies only through the mass rate.
+- A finite U (pipe, annulus, cement) would turn the bound into an estimate.
+- The blowing well stays adiabatic; rw-2 touched the relief string only.
+- NEW AND MORE IMPORTANT THAN EITHER (measured 22 Sep 2026 while checking the rw-2 gap):
+  `min_kill_rate` is not start-independent to its stated 1% tolerance. On rw_wgr at 12 ppg
+  the same search at the same injection temperature returns 25.8774 bbl/min from a warm
+  start below the root (q_start of none, 0 or 20 bbl/min, three runs agreeing to 0.005%)
+  and 26.6278 bbl/min from a start above it (q_start 30), a 2.90% spread. The pattern
+  repeats at the other injection temperature (2.67%). So the search converges cleanly from
+  below and lands about 3% high from above, which is larger than the whole 0.99% arrival
+  temperature bracket rw-2 just closed, and larger than the 1% tolerance the result is
+  pinned at. Two consequences: the rw-2 bound gap is only meaningful because both runs
+  approach from below (the arrival run warm-starts from the surface run), and the mc-1 kill
+  chains warm-start from the previous sample q_k_min, which can be above or below the next
+  sample answer. The likely cause is the confirmation loop at the end of `min_kill_rate`,
+  which steps q_k up by 1% until the full scan finds no root and so inherits wherever the
+  bracket left it. Fix before any further work that compares kill rates to better than
+  about 3%.
+
 ### Recorded from mc-1 (22 Sep 2026), before rw-1 starts
 
 Across kh 500 to 20,000 md-ft on the mc_wgr example the blowout rate is reservoir-limited:
@@ -98,16 +133,18 @@ Timings before the pass, for the record:
 
 ## Physics deferred
 
-- Hasan-Kabir wellbore heat transfer. PROMOTED by rw-1 (22 Sep 2026): it is no longer only
-  about the blowing well's march overstating cooling at low rates. The rw-1
-  injection-temperature bounds on the rw_wgr example move the kill rate 5.27% between the
-  kill fluid entering at the 60 degF surface temperature (26.351 bbl/min) and at the
-  180 degF geothermal temperature at z_inj (27.816 bbl/min) -- five times the kill
-  search's own 1% tolerance, and a bigger swing than anything else left in the kill path.
-  The bounds bracket the answer but do not pin it: what the fluid actually arrives at
-  depends on heat transfer along the relief-well string, which is exactly this item. Until
-  it lands, a relief-well kill rate should be quoted from the cold bound (the conservative
-  one is whichever is higher; on rw_wgr that is the warm bound, so quote both).
+- Hasan-Kabir wellbore heat transfer. DEMOTED back to deferred by rw-2 (22 Sep 2026),
+  having been promoted by rw-1 the same day. The 5.27% swing that promoted it was not a
+  heat-transfer result: it was the width of a bracket, the gap between assuming the kill
+  fluid arrives at z_inj at the surface temperature and assuming it arrives fully
+  equilibrated with the formation. rw-2 computes the relief-string arrival temperature
+  directly (Ramey 1962 in the U -> infinity limit, `core/relief_well.py`), which closes
+  most of that gap from above, so the bracket is no longer the dominant uncertainty in the
+  kill path. What is still deferred is the real thing: the blowing well's march is still
+  adiabatic, and the relief-string arrival temperature is an upper bound rather than an
+  estimate because the U -> infinity limit drops the pipe, annulus and cement resistance.
+  Adding those resistances (the full Ramey A with a finite U, or Hasan-Kabir directly)
+  turns the bound into an estimate; nothing in rw-2 depends on it first.
 - Gradual tapers: every area change is sudden (`core/vlp/area_change.py`).
 - Two or more relief wells: a shared manifold and a split rate, or sequential
   intersection at two depths. rw-1 does one relief well only; the kill search injects a
@@ -131,3 +168,11 @@ Timings before the pass, for the record:
 - Hasan-Kabir 1992 annulus Taylor-bubble coefficients (0.30 + 0.22 d_i/d_o).
 - Firoozabadi-Katz curve-fit attribution.
 - Cullender-Smith primary source and the SPE paper behind the UTP nine-well table.
+- Hasan-Kabir transient time function f(t_D) (rw-2): the 1.1281 and 0.3 of the short-time
+  branch, and the 0.4063, 0.5 and 0.6 of the long-time branch. Both are MEMORY. The two
+  branches disagree by 2.44% at the t_D = 1.5 switch, so at least one of the five
+  constants is not what rw-2 has. The long-time branch is close to the line-source
+  solution 0.5 (ln t_D + 0.80907) times the same (1 + 0.6/t_D) factor, which gives 0.85017
+  at t_D = 1.5, so the short-time branch is the more suspect of the two.
+- Ramey (1962) relaxation length A = w c_p f(t) / (2 pi k_e) and the claim that the
+  U -> infinity limit is an upper bound on arrival temperature for downward flow.
