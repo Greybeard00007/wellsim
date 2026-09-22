@@ -102,3 +102,12 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   until black-oil PVT fills it in M4.
 - M3-2 (next): multiphase pressure gradient (gravity from the mixture density, friction
   on the mixture) and its march integration; G1 worked example; G2 LSU/BOEM comparison.
+- M3-1b (done, 21 Sep 2026): Beggs-Brill 1973 cross-check in the tests (MEMORY, never in
+  the model path) and the step-5 limit tests. Open from it, owner's call: (a) the closure
+  is discontinuous at every regime switch (up to 21% in alpha_g) and non-monotone at
+  bubbly to slug, so a blending scheme or a flow-pattern-independent closure (Bhagwat and
+  Ghajar 2014, validation library 1.6) is needed before the march; (b) with C0 > 1 the
+  slug and churn closures cannot reach alpha_g = 1 at v_sl = 0, so the march needs a
+  single-phase-gas hand-off; (c) Beggs-Brill sits 25 to 42% above drift-flux on gas
+  fraction at the bubbly and slug points; (d) the bubbly drift now carries sin theta
+  (hand check pending).
