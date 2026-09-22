@@ -107,3 +107,45 @@ if __name__ == "__main__":  # the pool spawns on Windows
     r = mc.run(load_case("wellsim/cases/examples/mc_wgr.json"))
     print(mc.write_summary(r))
 ```
+
+
+rw-1: relief-well hydraulics for the dynamic kill (`wellsim/core/relief_well.py`, the
+optional `relief_well` case block, one relief well). At a kill rate q the pumps must
+supply
+
+    p_pump = p_zinj - hydrostatic(string) + friction(string) + friction(surface lines)
+             + restriction loss
+
+with p_zinj the blowing well's own pressure at the injection depth at the kill condition.
+That pressure comes from the kill search rather than from a second model of the blowing
+well: at the minimum kill rate the well has no roots, so there is no operating point, and
+the state taken is the one at the residual minimiser, where the outflow curve touches the
+inflow curve. The injection string is given as (MD, TVD) stations, the same pair the well
+survey uses, so a deviated relief well gets its hydrostatic from the vertical drop and its
+friction from the measured length; surface lines are horizontal and carry friction only.
+The end restriction is exactly one of a bit total flow area (dp = rho q^2 / (12031 TFA^2))
+or an intersection loss coefficient (dp = K rho v^2 / (2 g_c) at the string ID) -- there is
+no default, because a missing loss spec is worth hundreds of psi of pump pressure.
+
+Pump pressure rises monotonically with rate, so there is one rate at which the balance
+reaches atmospheric. Below it the string is on vacuum: the kill fluid free-falls and the
+surface pressure does not control the rate. That rate is reported, and a negative pump
+pressure is never presented as a number to size a pump against -- the balance value is
+kept as a diagnostic and the reported pump pressure is zero gauge with the sentence
+attached. A pump schedule runs from the kill rate to 1.5 times it, each row flagged
+against the pump and rating limits. `relief_well.temperature_bounds` re-runs the kill
+search with the kill fluid entering at the surface temperature and at the geothermal
+temperature at the injection depth; on the shipped example those bracket the kill rate by
+5.3%, five times the search's own tolerance, which is why wellbore heat transfer is the
+promoted item in `docs/TODO-M4.md`. With a `mc` block as well, every Monte Carlo kill
+sample also reports its pump pressure and horsepower, and the fraction of samples on
+vacuum or over a limit, with no extra kill searches. Example: `rw_wgr.json`.
+
+```python
+from wellsim.cases.loader import load_case
+from wellsim.core.solver import solve
+
+r = solve(load_case("wellsim/cases/examples/rw_wgr.json"))
+rw = r.kill["relief_well"]
+print(rw["p_zinj_psia"], rw["at_kill"]["p_pump_psig"], rw["at_kill"]["hhp"])
+```

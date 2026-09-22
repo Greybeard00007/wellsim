@@ -68,7 +68,8 @@ if TYPE_CHECKING:
     from wellsim.cases.schema import Case, DynamicKill
 
 __all__ = ["KillFluid", "kill_mass_rate", "mixed_liquid", "injection_md", "static_hold", "blount_soeiinah",
-           "outflow_with_kill", "kill_nodal", "min_kill_rate", "kill_analysis", "kill_sweep", "PSI_PER_PPG_FT"]
+           "outflow_with_kill", "kill_nodal", "min_kill_rate", "kill_analysis", "kill_sweep", "PSI_PER_PPG_FT",
+           "z_inj_state", "residual_minimum", "injection_temperature_bounds", "geothermal_at"]
 
 PSI_PER_PPG_FT = 0.052  # owner's hydrostatic constant (0.0519 exact from 7.4805 lbm/ft3 per ppg / 144)
 _FT3_PER_BBL = 5.614583
@@ -83,6 +84,11 @@ class KillFluid:
     sigma: float  # dyne/cm
     c: float  # ft/s
     warnings: tuple[str, ...] = ()
+    t_inject: float | None = None
+    """degF the kill fluid enters at, when it is imposed (rw-1). None is the M3-4 behaviour:
+    the fluid enters at the blowing stream's own temperature at z_inj. Setting it is how the
+    injection-temperature bounds are run, and it changes only the enthalpy the kill fluid
+    carries into the mixing balance, not the column or the friction."""
 
     @classmethod
     def from_schema(cls, dk: "DynamicKill") -> "KillFluid":
@@ -273,7 +279,9 @@ def outflow_with_kill(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, ki
     p_inj, t_inj = (res.pressure if p_inj_guess is None else p_inj_guess), res.temperature
 
     def h_above_of(p, t):
-        h_k = kill.h(p, t) - tvd_inj / J
+        # rw-1: with kill.t_inject set the kill fluid enters at that temperature instead of
+        # the blowing stream's temperature at z_inj; everything else is unchanged
+        h_k = kill.h(p, t if kill.t_inject is None else kill.t_inject) - tvd_inj / J
         return (w_f * h_form + w_k * h_k) / w_total if w_f > 0.0 else h_k
 
     def leg1_march(h_above):
@@ -473,7 +481,7 @@ def residual_minimum(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md
 
 def min_kill_rate(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_form: tp.LiquidProps | None, *,
                   q_start: float | None = None, q_max: float = 200.0, rel_tol: float = 0.01,
-                  n_scan_search: int = 8) -> dict[str, Any]:
+                  n_scan_search: int = 8, want_z_inj_state: bool = False) -> dict[str, Any]:
     """Smallest injection rate (bbl/min) at which the nodal solve returns no roots: the root
     in q_k of g(q_k) = min_pwf [pwf_vlp - pwf] (g is continuous and rises with q_k). Bracket
     by doubling / halving from ``q_start`` (the Blount-Soeiinah rate, or 5 bbl/min when the
@@ -535,7 +543,50 @@ def min_kill_rate(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_fo
             break
         counter[0] += num.nodal_scan_points
         q_k *= 1.0 + rel_tol
-    return result(q_k, lo, hi)
+    out = result(q_k, lo, hi)
+    if want_z_inj_state:
+        # rw-1 only: a warm-started residual minimum plus one outflow call at the converged
+        # rate, about 10 to 15% on top of the search. Off by default so a kill search with
+        # no relief well behind it does not pay for a state nothing reads.
+        out["z_inj_state"] = z_inj_state(case, pvt, ipr, kill, q_k, md_inj, liq_form, p_start=p_prev[0],
+                                         counter=counter)
+    return out
+
+
+def z_inj_state(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
+                liq_form: tp.LiquidProps | None, *, p_start: float | None = None,
+                counter: list | None = None) -> dict[str, Any] | None:
+    """The blowing well's own state (p, T) at z_inj at the kill condition (rw-1).
+
+    At q_k_min the well has no roots, so there is no operating point; the state that means
+    something is the one at the RESIDUAL MINIMISER, the sandface pressure where the outflow
+    curve touches the inflow curve. ``residual_minimum`` already returns that pwf and
+    ``outflow_with_kill`` already records p_inj / t_inj on every evaluation, so this is one
+    outflow call at the converged (q_k_min, minimiser), not a second search and not a
+    separate hydraulic model of the blowing well. About 0.06 s.
+
+    Returns None when the state is not evaluable there."""
+    counter = counter if counter is not None else [0]
+    if q_k_bpm is None or not math.isfinite(q_k_bpm):
+        return None
+    _, p_min = residual_minimum(case, pvt, ipr, kill, q_k_bpm, md_inj, liq_form, counter=counter,
+                                p_start=p_start)
+    q_g = ipr.rate(p_min)
+    q_l = _formation_liquid_rate(case, p_min, q_g)
+    rho_l = liq_form.rho_l if liq_form is not None else kill.rho
+    counter[0] += 1
+    out = outflow_with_kill(case, pvt, q_g, tp.liquid_mass_rate_stbd(q_l, rho_l), kill,
+                            kill_mass_rate(q_k_bpm, kill.rho), md_inj, liq_form,
+                            p_inj_guess=p_min if md_inj >= case.reservoir.depth_md - 1e-6 else None)
+    if out.p_inj is None or out.profile is None or not out.profile.ok:
+        return None
+    return {
+        "q_k_bpm": q_k_bpm, "pwf_psia": p_min, "md_inj_ft": md_inj,
+        "tvd_inj_ft": case.well.md_to_tvd(md_inj),
+        "p_psia": float(out.p_inj), "t_degf": float(out.t_inj),
+        "q_g_mscfd": float(q_g), "q_l_stbd": float(q_l),
+        "basis": "residual minimiser at the converged kill rate (one outflow evaluation, not a new search)",
+    }
 
 
 def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float | None = None) -> dict[str, Any]:
@@ -561,13 +612,86 @@ def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float
     if search and dk.find_min_rate:
         q_bs = bs["q_bpm"] if math.isfinite(bs["q_bpm"]) else None
         out["q_k_min"] = min_kill_rate(case, pvt, ipr, kill, md_inj, liq_form,
-                                       q_start=q_start if q_start is not None else (q_bs if q_bs else None))
+                                       q_start=q_start if q_start is not None else (q_bs if q_bs else None),
+                                       want_z_inj_state=case.relief_well is not None)
         if out["q_k_min"]["q_k_min_bpm"] is None:
             warnings.append(out["q_k_min"]["note"])
     if dk.rate_bpm is not None:
         nodal = kill_nodal(case, pvt, ipr, kill, dk.rate_bpm, md_inj, liq_form, derivatives=True)
         out["at_rate"] = {"q_k_bpm": dk.rate_bpm, "killed": killed(nodal), "nodal": nodal.as_dict()}
+    if case.relief_well is not None:
+        from wellsim.core.relief_well import relief_well_analysis
+
+        q_k = out.get("q_k_min", {}).get("q_k_min_bpm")
+        state = out.get("q_k_min", {}).get("z_inj_state")
+        rw = relief_well_analysis(case, kill, q_k, state)
+        if case.relief_well.temperature_bounds:
+            rw["temperature_bounds"] = injection_temperature_bounds(
+                case, pvt, ipr, kill, md_inj, liq_form, q_start=q_k
+            )
+        out["relief_well"] = rw
+        warnings.extend(w for w in rw["warnings"] if w not in warnings)
     return out
+
+
+def geothermal_at(case: "Case", t_surface: float, tvd: float) -> float:
+    """Geothermal temperature at ``tvd``, linear from ``t_surface`` at surface to the
+    reservoir temperature at the datum: the same profile `core/inverse.geothermal` uses."""
+    datum = case.reservoir.datum_tvd
+    return t_surface + (case.reservoir.temperature - t_surface) * tvd / datum
+
+
+def injection_temperature_bounds(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
+                                 liq_form: tp.LiquidProps | None, *, q_start: float | None = None,
+                                 rel_tol: float = 0.01) -> dict[str, Any]:
+    """The kill rate with the kill fluid entering at the surface temperature and at the
+    geothermal temperature at z_inj (rw-1).
+
+    Neither is the truth: the fluid warms on the way down the relief-well string by an
+    amount only wellbore heat transfer can give (Hasan-Kabir, docs/TODO-M4.md). The two
+    runs bracket it -- surface temperature is the cold bound (no warming at all),
+    geothermal at z_inj the warm bound (full equilibration with the formation). If they
+    differ by more than the search's own tolerance the bracket matters and the result
+    says so.
+
+    Two extra kill searches, about 9 s; only run when relief_well.temperature_bounds is set.
+    """
+    from dataclasses import replace as _replace
+
+    rw = case.relief_well
+    warnings: list[str] = []
+    t_surface = rw.surface_temperature if rw is not None and rw.surface_temperature is not None else None
+    if t_surface is None:
+        from wellsim.core.relief_well import DEFAULT_SURFACE_T_DEGF
+
+        t_surface = DEFAULT_SURFACE_T_DEGF
+        warnings.append(
+            f"relief_well.surface_temperature not supplied; the cold bound uses {DEFAULT_SURFACE_T_DEGF:g} degF"
+        )
+    tvd_inj = case.well.md_to_tvd(md_inj)
+    t_geo = geothermal_at(case, t_surface, tvd_inj)
+    rows: dict[str, Any] = {}
+    for label, t_in in (("surface", t_surface), ("geothermal_at_z_inj", t_geo)):
+        k = _replace(kill, t_inject=t_in)
+        r = min_kill_rate(case, pvt, ipr, k, md_inj, liq_form, q_start=q_start)
+        rows[label] = {"t_inject_degf": t_in, "q_k_min_bpm": r["q_k_min_bpm"],
+                       "evaluations": r["evaluations"], "seconds": r["seconds"],
+                       "z_inj_state": r.get("z_inj_state")}
+    a = rows["surface"]["q_k_min_bpm"]
+    b = rows["geothermal_at_z_inj"]["q_k_min_bpm"]
+    diff = None if (a is None or b is None) else abs(b - a) / max(a, b)
+    matters = diff is not None and diff > rel_tol
+    if matters:
+        warnings.append(
+            f"injection temperature matters: the kill rate moves {diff:.2%} between entering at "
+            f"{t_surface:.1f} degF ({a:.3f} bbl/min) and at the geothermal {t_geo:.1f} degF at z_inj "
+            f"({b:.3f} bbl/min), more than the search's own {rel_tol:.0%} tolerance. Pinning it needs "
+            "wellbore heat transfer along the relief-well string (Hasan-Kabir, docs/TODO-M4.md)"
+        )
+    return {"t_surface_degf": t_surface, "t_geothermal_at_z_inj_degf": t_geo,
+            "tvd_inj_ft": tvd_inj, "runs": rows, "relative_difference": diff,
+            "exceeds_search_tolerance": matters, "search_tolerance": rel_tol,
+            "warnings": warnings}
 
 
 def kill_sweep(case: "Case", pvt, ipr, rho_values, **kw) -> list[dict[str, Any]]:

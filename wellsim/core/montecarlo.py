@@ -57,6 +57,13 @@ Reporting
     q_k_min. Convergence as the percentiles at n/2 against n. Failures by reason,
     resample count, survivor count.
 
+    rw-1: when the case carries a ``relief_well`` block the kill samples also report the
+    pump pressure and hydraulic horsepower at their own kill rate and their own
+    blowing-well pressure at z_inj, with the fraction of samples on vacuum or over a pump
+    or rating limit. No extra kill searches: the balance is arithmetic on a state the
+    search already produced. The injection-temperature bounds (two more searches per
+    sample) are forced off inside the Monte Carlo.
+
 All COMPUTED: the tests are a degenerate reproduction of the deterministic solve,
 reproducibility across worker counts, a one-input ranking check, a filter check and
 failure accounting. No published Monte Carlo case is wired in.
@@ -99,11 +106,14 @@ _DEPTH_TOL_FT = 0.01
 UNITS = {
     "p_res": "psia", "net_pay": "ft", "h_p": "ft", "kh": "md-ft", "cd": "-", "exit_id": "in",
     "q_g": "Mscf/d", "rho_static": "ppg", "q_k_min": "bbl/min",
+    "p_pump": "psig", "hhp": "hhp",
 }
 QUANTITY_WORDS = {
     "q_g": "blowout gas rate",
     "rho_static": "static-hold mud weight",
     "q_k_min": "minimum dynamic kill rate",
+    "p_pump": "relief-well pump pressure at the kill rate",
+    "hhp": "relief-well hydraulic horsepower at the kill rate",
 }
 
 
@@ -154,6 +164,12 @@ class KillOutcome:
     blount_soeiinah_bpm: float | None = None
     evaluations: int = 0
     seconds: float = 0.0
+    # rw-1: the relief-well pump balance at this kill rate and this z_inj state
+    p_zinj_psia: float | None = None
+    p_pump_psig: float | None = None
+    hhp: float | None = None
+    on_vacuum: bool | None = None
+    over_limit: bool | None = None
 
 
 # --- inverse CDFs -------------------------------------------------------------------------------
@@ -322,6 +338,15 @@ def apply_sample(case: Case, s: Sample, *, for_kill: bool = False) -> Case:
     if "exit_id" in s.values:
         d["exit"]["exit_id"] = s.values["exit_id"]
     d["mc"] = None
+    if d.get("relief_well") is not None:
+        if for_kill:
+            # rw-1: the pump balance rides along, but the injection-temperature bounds are
+            # two extra kill searches per sample and are never run inside the Monte Carlo
+            d["relief_well"]["temperature_bounds"] = False
+        else:
+            # the rate pass has no kill and so no pump balance; the relief-well block goes
+            # with the dynamic_kill block it depends on (the schema requires them together)
+            d["relief_well"] = None
     if for_kill and mc.kill is not None:
         k = mc.kill
         d["dynamic_kill"] = {
@@ -412,6 +437,8 @@ def _kill_chain(chain: list[dict[str, Any]]) -> list[KillOutcome]:
             continue
         q_k = a.get("q_k_min", {}).get("q_k_min_bpm")
         st = a["static_hold"]
+        rw = a.get("relief_well") or {}
+        at_kill = rw.get("at_kill") or {}
         out.append(KillOutcome(
             index=s.index, ok=q_k is not None, q_g=payload.get("q_g"), q_k_min=q_k,
             reason=None if q_k is not None else a.get("q_k_min", {}).get("note", "no kill rate returned"),
@@ -419,6 +446,11 @@ def _kill_chain(chain: list[dict[str, Any]]) -> list[KillOutcome]:
             blount_soeiinah_bpm=float(a["blount_soeiinah"]["q_bpm"]),
             evaluations=int(a.get("q_k_min", {}).get("evaluations", 0)),
             seconds=time.perf_counter() - t0,
+            p_zinj_psia=rw.get("p_zinj_psia"),
+            p_pump_psig=at_kill.get("p_pump_psig"),
+            hhp=at_kill.get("hhp"),
+            on_vacuum=at_kill.get("on_vacuum"),
+            over_limit=(any(v is True for v in at_kill["limits"].values()) if at_kill else None),
         ))
         if q_k is not None and math.isfinite(q_k) and q_k > 0.0:
             q_prev = q_k
@@ -523,6 +555,8 @@ class MonteCarloResult:
     ranking: dict[str, list] = field(default_factory=dict)
     convergence: dict[str, Any] = field(default_factory=dict)
     static_fail_fraction: float | None = None
+    vacuum_fraction: float | None = None
+    over_limit_fraction: float | None = None
     rho_k_ppg: float | None = None
     elapsed_rate_s: float = 0.0
     elapsed_kill_s: float = 0.0
@@ -542,6 +576,7 @@ class MonteCarloResult:
             "failures": dict(self.failures), "kill_failures": dict(self.kill_failures),
             "percentiles": self.percentiles, "ranking": {k: [list(t) for t in v] for k, v in self.ranking.items()},
             "convergence": self.convergence, "static_fail_fraction": self.static_fail_fraction,
+            "vacuum_fraction": self.vacuum_fraction, "over_limit_fraction": self.over_limit_fraction,
             "rho_k_ppg": self.rho_k_ppg, "elapsed_rate_s": self.elapsed_rate_s,
             "elapsed_kill_s": self.elapsed_kill_s, "elapsed_s": self.elapsed_s,
             "samples": self.samples, "kill_rows": self.kill_rows,
@@ -656,7 +691,8 @@ def run(case: Case, *, workers: int | None = None, kill: bool = True,
                     "index": k.index, "ok": k.ok, "reason": k.reason, "q_g": k.q_g, "q_k_min": k.q_k_min,
                     "static_ok": k.static_ok, "static_margin_psi": k.static_margin_psi,
                     "blount_soeiinah_bpm": k.blount_soeiinah_bpm, "evaluations": k.evaluations,
-                    "seconds": k.seconds,
+                    "seconds": k.seconds, "p_zinj_psia": k.p_zinj_psia, "p_pump_psig": k.p_pump_psig,
+                    "hhp": k.hhp, "on_vacuum": k.on_vacuum, "over_limit": k.over_limit,
                 })
         krows.sort(key=lambda r: r["index"])
         result.kill_rows = krows
@@ -672,6 +708,36 @@ def run(case: Case, *, workers: int | None = None, kill: bool = True,
             result.ranking["q_k_min"] = _rank_inputs(
                 kill_samples, dims, None, y=[r["q_k_min"] for r in good]
             )
+        # rw-1: the relief-well pump balance rides along on the kill samples; no new searches
+        pumped = [r for r in good if r["p_pump_psig"] is not None]
+        if pumped:
+            result.percentiles["p_pump"] = _percentiles([r["p_pump_psig"] for r in pumped])
+            result.percentiles["hhp"] = _percentiles([r["hhp"] for r in pumped])
+            result.convergence["p_pump"] = _convergence([r["p_pump_psig"] for r in pumped])
+            n_vac = sum(1 for r in pumped if r["on_vacuum"])
+            n_over = sum(1 for r in pumped if r["over_limit"])
+            result.vacuum_fraction = n_vac / len(pumped)
+            result.over_limit_fraction = n_over / len(pumped)
+            result.notes.append(
+                f"relief-well pump balance on {len(pumped)} kill samples, each at its own q_k_min and its "
+                "own blowing-well pressure at z_inj; no extra kill searches were run"
+            )
+            if n_vac:
+                result.warnings.append(
+                    f"{n_vac} of {len(pumped)} kill samples ({result.vacuum_fraction:.1%}) put the relief-well "
+                    "string on vacuum at the kill rate: the kill fluid free-falls there and surface pressure "
+                    "does not control the rate"
+                )
+                result.notes.append(
+                    f"the {n_vac} samples on vacuum enter the pump-pressure and horsepower percentiles as "
+                    "zero, which is what they need from the pumps; the low end of those distributions is "
+                    "therefore a mix of low pump pressures and free-fall samples, not a continuum"
+                )
+            if n_over:
+                result.warnings.append(
+                    f"{n_over} of {len(pumped)} kill samples ({result.over_limit_fraction:.1%}) exceed a pump "
+                    "or rating limit at the kill rate"
+                )
         decided = [r for r in krows if r["static_ok"] is not None]
         if decided:
             fails = sum(1 for r in decided if not r["static_ok"])
@@ -738,11 +804,11 @@ def summary_markdown(result: MonteCarloResult) -> str:
     L.append("")
     L.append("## Percentiles")
     L.append("")
-    for q in ("q_g", "rho_static", "q_k_min"):
+    for q in ("q_g", "rho_static", "q_k_min", "p_pump", "hhp"):
         d = result.percentiles.get(q)
         if d is None:
             continue
-        digits = 0 if q == "q_g" else 2
+        digits = 0 if q in ("q_g", "p_pump", "hhp") else 2
         L.append(f"{QUANTITY_WORDS[q]}, {UNITS[q]} (n = {d['n']})")
         L.append("")
         L.append("  value          meaning")
@@ -759,6 +825,11 @@ def summary_markdown(result: MonteCarloResult) -> str:
             L.extend(_para(f"static hold at {result.rho_k_ppg:g} ppg fails on "
                            f"{result.static_fail_fraction:.1%} of the kill samples "
                            "(dynamically dead only there)"))
+        L.append("")
+    if result.vacuum_fraction is not None:
+        L.extend(_para(f"relief-well string on vacuum at the kill rate on "
+                       f"{result.vacuum_fraction:.1%} of the kill samples; over a pump or rating "
+                       f"limit on {result.over_limit_fraction:.1%}"))
         L.append("")
     L.append("## Input ranking (Spearman rank correlation)")
     L.append("")
