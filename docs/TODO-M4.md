@@ -18,6 +18,21 @@ for Monte Carlo.
   'pi' mode is refused (J is coupled to the unknown pwf); the SIWHP inverse has no
   liquid leg and no afterflow model; inversion cost is 10 to 26 forward solves.
 
+## Next: mc-1, Monte Carlo on blowout rate and kill rate
+
+mc-1: Monte Carlo sampling p_r, net pay, open interval and exit condition (triangular),
+kh log-uniform; an observed rate band is a filter on forward samples, never an input to
+invert. Outputs: blowout rate, static-hold mud weight and kill rate at the 10/50/90th
+percentiles, labeled in words, with an input ranking.
+
+The design changed from the earlier "Monte Carlo on kh" (sample around an inverted kh)
+because a rate estimate from a flare or a plume is not a defensible input on most jobs,
+while reservoir pressure, net pay and the exit condition are: they come from offset wells,
+logs and the wellhead, not from watching a fire. Inverting an observed rate to kh and
+sampling around it would launder that indefensible number into the answer. A rate band,
+when there is one, is applied the other way round: as a filter on forward samples, which
+says which combinations of the defensible inputs are consistent with what was seen.
+
 ## M4: black-oil PVT and oil IPR (gate G3)
 
 - Black-oil hand checks before anything else: Standing (Rs, Pb, Bo) and Vasquez-Beggs
@@ -34,9 +49,10 @@ re-marching, analytic holdup sensitivity, closed-form closure solve. After: dry 
 Done (perf step 4, 22 Sep 2026): warm-started kill search, each residual-minimum
 evaluation after the first bracketed +/- 15% of the pwf span around the previous
 minimiser; 12 ppg search 96 -> 71 outflow calls (4.3 s), 19-row sweep 1,184 -> 923
-calls (60.5 s). Monte Carlo on blowout rate and on kill rate are both unblocked. Remaining
-lever: carry the minimiser across sweep rows or Monte Carlo samples (each row's first
-evaluation still runs the cold scan, 16 of its 49 calls).
+calls (60.5 s). Monte Carlo on blowout rate and on kill rate are both unblocked (mc-1
+above). Remaining lever: carry the minimiser across sweep rows or Monte Carlo samples
+(each row's first evaluation still runs the cold scan, 16 of its 49 calls). mc-1 carries
+q_k_min across samples within a chain, which is the same lever one level up.
 
 Timings before the pass, for the record:
 
