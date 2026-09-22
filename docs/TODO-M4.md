@@ -11,7 +11,15 @@ M3 (multiphase: holdup closure, two-phase march, gas-liquid nodal, dynamic kill)
   explicit rho_l, mu_l, cp_l, sigma, c_l block; the `black_oil_annulus_kill` example.
 - G3: published blowout-rate cases (Oudeman, Norwegian studies) within 15%.
 
-## Performance pass (separate item, before Monte Carlo in M7)
+## Performance pass (done 22 Sep 2026; before Monte Carlo in M7)
+
+Done (perf-2, commits ec80c9e, 08cccd9, 6d1e0e9): injection junction without
+re-marching, analytic holdup sensitivity, closed-form closure solve. After: dry gas
+0.30 s, WGR nodal 0.55 s, kill search 5.6 s, 19-row sweep 75 s (out/perf.md). Monte Carlo
+on blowout rate is unblocked; on kill rate needs the warm-start lever first (a kill
+search seeded from the previous sample's q_k_min and residual minimiser).
+
+Timings before the pass, for the record:
 
 - Dry-gas solves 0.3 s; the parted-tubing case 0.7 s quiet, over 1 s loaded.
 - Two-phase nodal solves 1.1 to 1.5 s (each outflow evaluation is a march with about 300
