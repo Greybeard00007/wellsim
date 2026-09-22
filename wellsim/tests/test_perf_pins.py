@@ -23,7 +23,13 @@ TWO_ROOT = (74.06147895002204, 3999.7297699113624, 185438.65694978897, 2941.4316
 # (the same junction converged to 1e-7 F gives 27.428757) and is superseded. Rule
 # (CLAUDE.md): evaluations pinned at 1e-6, searched results at the search tolerance.
 KILL_RESIDUAL_27 = (-112.105173291764, 4871.564508407357)  # g(q_k = 27.0 bbl/min) psi, pwf of the minimum; 1e-6
-KILL_12PPG_SEARCHED = 27.426611518379403  # bbl/min, min_kill_rate at 12 ppg; pinned at its 1e-2 search tolerance
+# ks-2 (22 Sep 2026): re-pinned after the kill search was fixed. The previous pin,
+# 27.426611518379403 bbl/min, is SUPERSEDED because the well was still flowing there: the
+# residual minimum at that rate is -54.021 psi. The old search accepted it because its
+# confirmation scan (16 points over a 4,985 psi span, 332 psi apart) could not see a
+# still-flowing window 90 psi wide, and because Brent stopped at rel_tol x the bracket top
+# rather than rel_tol x the root. Both are gone; see out/ks-diagnosis.md and PROVENANCE.
+KILL_12PPG_SEARCHED = 27.912190551757812  # bbl/min, min_kill_rate at 12 ppg; pinned at its 1e-2 search tolerance
 KILL_SEARCH_REL = 1e-2
 
 

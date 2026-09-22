@@ -219,3 +219,84 @@ def test_rho_k_sweep_monotone_and_above_blount_soeiinah(wgr_case, capsys):
         assert r["q_k_min_bpm"] >= r["blount_soeiinah_bpm"] - 1e-9, r
     for a, b in zip(q, q[1:]):  # 5d, to the 1% search tolerance
         assert b <= a * 1.01, (a, b)
+
+
+# --- ks-2: the search is bracketed to its own tolerance -------------------------------------
+
+
+@pytest.mark.slow
+def test_kill_rate_is_independent_of_the_warm_start(examples_dir, capsys):
+    """ks-2 step 4 (COMPUTED). Before ks-2 the same search returned 25.8774 bbl/min from a
+    start below the root and 26.6278 from one above, a 2.90% spread, because Brent stopped
+    at ``xtol = rel_tol * bracket_top`` and the scan gate that was supposed to catch a
+    too-low rate was blind to a 90 psi window (out/ks-diagnosis.md). Four starts must now
+    agree inside rel_tol, and each must satisfy the proving check that defines the answer.
+
+    Slow: four kill searches."""
+    from dataclasses import replace
+
+    from wellsim.core.pvt import collect_range_warnings, make_pvt
+    from wellsim.core.solver import build_ipr
+    from wellsim.core.vlp.two_phase import LiquidProps
+
+    case = load_case(examples_dir / "rw_wgr.json")
+    rel_tol = 0.01
+    with collect_range_warnings():
+        pvt = make_pvt(case.fluid, case.options.correlations)
+        ipr, _ = build_ipr(case, pvt)
+        kill = replace(km.KillFluid.from_schema(case.dynamic_kill), t_inject=60.0)
+        md_inj = km.injection_md(case, case.dynamic_kill.z_inj)
+        liq = LiquidProps.from_schema(case.liquid)
+
+        rows = []
+        for q_start in (5.0, 15.0, 30.0, 60.0):
+            r = km.min_kill_rate(case, pvt, ipr, kill, md_inj, liq, q_start=q_start)
+            q_k = r["q_k_min_bpm"]
+            assert q_k is not None
+            # the proving check already ran inside min_kill_rate; re-read both values so the
+            # test states the property rather than trusting the call not to have raised
+            g_at = km.residual_minimum(case, pvt, ipr, kill, q_k, md_inj, liq)[0]
+            g_below = km.residual_minimum(case, pvt, ipr, kill, q_k * (1.0 - rel_tol),
+                                          md_inj, liq)[0]
+            assert g_at >= 0.0, f"q_start {q_start}: well still flows at the reported {q_k}"
+            assert g_below < 0.0, f"q_start {q_start}: {q_k} is not the smallest killing rate"
+            lo, hi = r["bracket_bpm"]
+            assert lo >= hi * (1.0 - rel_tol) - 1e-12, "the returned bracket is wider than rel_tol"
+            rows.append((q_start, lo, hi, q_k, g_at, g_below, r["evaluations"]))
+
+        values = [r[3] for r in rows]
+        spread = (max(values) - min(values)) / min(values)
+        assert spread < rel_tol, f"warm start still moves the answer by {spread:.3%}"
+
+        print("\nks-2 start independence, rw_wgr 12 ppg, kill fluid at 60 degF:")
+        print("   q_start   bracket lo   bracket hi      q_k_min    g(q_k)  g(0.99 q_k)")
+        print("  " + "-" * 70)
+        for q_start, lo, hi, q_k, g_at, g_below, _ in rows:
+            print(f"  {q_start:8.1f} {lo:12.4f} {hi:12.4f} {q_k:12.4f} {g_at:+9.3f} "
+                  f"{g_below:+12.3f}")
+        print(f"  spread {spread:.4%} against rel_tol {rel_tol:.0%}; before ks-2 it was 2.90%")
+
+
+def test_proving_check_rejects_a_rate_the_well_survives():
+    """ks-2 step 3 is a real gate, not decoration: hand it a rate whose residual minimum is
+    negative and it must raise rather than report that rate as the kill rate."""
+    calls = {}
+
+    def g_flowing(q):
+        calls[q] = -5.0  # the well flows at every rate
+        return -5.0
+
+    with pytest.raises(km.KillSearchError, match="still flows"):
+        km._prove_kill_rate(g_flowing, 27.0, 0.01)
+
+    def g_dead(q):
+        return +5.0  # the well is dead at every rate, so 27.0 is not the SMALLEST
+
+    with pytest.raises(km.KillSearchError, match="not the minimum kill rate"):
+        km._prove_kill_rate(g_dead, 27.0, 0.01)
+
+    def g_real(q):
+        return 1.0 if q >= 27.0 else -1.0  # the genuine shape
+
+    km._prove_kill_rate(g_real, 27.0, 0.01)  # must not raise
+    km._prove_kill_rate(lambda q: -5.0, 0.0, 0.01)  # zero rate has nothing below it

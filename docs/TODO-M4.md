@@ -42,6 +42,13 @@ reported with the gap between them.
 
 Open on rw-2, carried forward:
 
+- The rw-2 temperature brackets were measured with the broken search and are wider than
+  rw-2 reported. Re-measured with the ks-2 search on rw_wgr: surface 60 degF gives 26.1604
+  bbl/min, the Ramey arrival 82.83 degF gives 26.7735 (a 2.34% bracket, reported as 0.99%),
+  and the geothermal 180 degF gives 27.9771 (6.94%, reported as 5.27%). rw-2 still closes
+  the bracket by about a factor of three, but the residual 2.34% is above the search
+  tolerance rather than at it, so a finite U (pipe, annulus and cement resistance, which
+  turns the Ramey bound into an estimate) is worth more than rw-2 implied.
 - The Hasan-Kabir time function f(t_D) as published is NOT continuous at t_D = 1.5: the
   short-time branch gives 0.87399 and the long-time branch 0.85265, a jump of 0.02134
   (2.44%). rw-2 implements both branches exactly as published and pins the jump rather
@@ -50,8 +57,8 @@ Open on rw-2, carried forward:
   constant for a given case and A varies only through the mass rate.
 - A finite U (pipe, annulus, cement) would turn the bound into an estimate.
 - The blowing well stays adiabatic; rw-2 touched the relief string only.
-- NEW AND MORE IMPORTANT THAN EITHER (measured 22 Sep 2026 while checking the rw-2 gap):
-  `min_kill_rate` is not start-independent to its stated 1% tolerance. On rw_wgr at 12 ppg
+- FIXED by ks-2 (22 Sep 2026), kept here for the record. `min_kill_rate` was not
+  start-independent to its stated 1% tolerance. On rw_wgr at 12 ppg
   the same search at the same injection temperature returns 25.8774 bbl/min from a warm
   start below the root (q_start of none, 0 or 20 bbl/min, three runs agreeing to 0.005%)
   and 26.6278 bbl/min from a start above it (q_start 30), a 2.90% spread. The pattern
@@ -63,8 +70,11 @@ Open on rw-2, carried forward:
   chains warm-start from the previous sample q_k_min, which can be above or below the next
   sample answer. The likely cause is the confirmation loop at the end of `min_kill_rate`,
   which steps q_k up by 1% until the full scan finds no root and so inherits wherever the
-  bracket left it. Fix before any further work that compares kill rates to better than
-  about 3%.
+  bracket left it. ks-2 confirmed that diagnosis (out/ks-diagnosis.md), deleted the
+  scan gate and the 1% bump, made the Brent tolerance relative to the root, and added an
+  always-on proving check. Four starts now agree to 0.44% inside a 1% tolerance. The
+  re-pins are in docs/PROVENANCE.md; at both old 12 ppg pins the residual minimum was about
+  -54 psi, so the old answers were not merely imprecise, the well was still flowing.
 
 ### Recorded from mc-1 (22 Sep 2026), before rw-1 starts
 

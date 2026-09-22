@@ -454,3 +454,56 @@ stays adiabatic. Ramey and the Hasan-Kabir time function are both MEMORY.
 | **Kill-search start dependence, measured while checking the rw-2 gap:** `min_kill_rate` on rw_wgr at 12 ppg and a fixed injection temperature returns 25.8774 bbl/min from q_start none, 0 and 20 bbl/min (agreeing to 0.005%) and 26.6278 from q_start 30, a 2.90% spread; 2.67% at the other injection temperature. The search converges cleanly from below and lands about 3% high from above | | COMPUTED diagnostic, not a test. Larger than the 1% the result is pinned at and larger than the rw-2 bracket itself. On docs/TODO-M4.md as the next thing to fix. |
 | Schema: hole_radius (RELIEF hole, ft, required), pumping_time_min (minutes, required, named in the unit because the schema Time kind is days), k_e (default 1.4 Btu/(hr ft degF), warns), alpha (default 0.04 ft2/hr, warns), temperature_runs (default true), geothermal_bound (default false, the rw-1 bound kept for comparison) | owner's spec | Defaults warn on the result, never silently. |
 | Monte Carlo: the arrival temperature is reported per kill sample from the Ramey bound at that sample own kill rate, with no new search and no new sampled parameter. The kill rates themselves are found at the M3-4 injection temperature there, because the surface and arrival runs are a second search per sample; the report says so | | COMPUTED. |
+
+
+# ks-2: the kill search bracketed to its own tolerance (`core/kill.py`)
+
+22 Sep 2026. Diagnosis in `out/ks-diagnosis.md`, read-only, before any change.
+
+| Item | Source | Tag |
+|---|---|---|
+| **The scan gate certified a still-flowing rate as killed.** On rw_wgr at 12 ppg with the kill fluid at 60 degF, the old confirmation loop accepted 25.8774 bbl/min while the continuous residual minimum there was -37.52 psi: a root existed and the well was still flowing. The still-flowing window is 90.4 psi wide (f crosses zero at 4,790.46 and 4,880.86 psia) against a 16-point scan over a 4,985.3 psi span, 332.4 psi apart, whose nearest abscissae are 4,667.6 and 5,000.0 psia. The window is **0.27 of one scan step** and 1.81% of the span, so no scan point ever landed in it | | COMPUTED. The confirmation scan and the 1% bump that went with it are DELETED; the continuous residual minimum is the only killed / not-killed verdict, which is the CLAUDE.md rule and was already the rule for the search itself. |
+| Brent tolerance relative to the ROOT, not the bracket top: the old call used `xtol = rel_tol * hi`, so the answer moved with whichever bracket the warm start produced (25.6230 from [20, 40] with xtol 0.40, 26.6198 from [15, 30] with xtol 0.30, against a true root of 26.1555). ks-2 solves, re-sets `xtol = rel_tol * abs(root)`, and solves again until the tolerance used and the root agree within a factor of two, then finishes on the bracket Brent landed in by bisection until `lo >= hi (1 - rel_tol)` and returns `hi` | owner's rule | COMPUTED. Returning the upper end is deliberate: it is the smallest rate PROVEN to kill. |
+| Proving check inside `min_kill_rate`, always on, not a test: the residual minimum is >= 0 at the returned q_k and < 0 at q_k (1 - rel_tol), or `KillSearchError` is raised carrying both values. Two evaluations, one cached | owner's rule | COMPUTED. It holds by construction from the bisection above; it is kept because that is the definition of the answer. |
+| Start independence (test_kill.py::test_kill_rate_is_independent_of_the_warm_start, slow): q_start 5, 15, 30 and 60 bbl/min give 26.1604, 26.2685, 26.2761 and 26.2761 bbl/min, a 0.4423% spread inside the 1% tolerance, each satisfying the proving check. Before ks-2 the same four starts spread 2.90% | | COMPUTED. |
+| `KILL_RESIDUAL_27`, the 1e-6 evaluation gate: g(27.0 bbl/min) = -112.105173292 psi at pwf 4,871.564508407, **UNCHANGED** by ks-2 (relative move 1.1e-12 and 0.0). `residual_minimum` was not touched | | COMPUTED. This is what shows ks-2 changed the search and not the physics. |
+
+## ks-2 re-pins: old, new and the move
+
+Every old value below was produced by a search that could stop up to 0.4 bbl/min from the
+root on either side and had no working gate against stopping low. They are SUPERSEDED.
+
+| Value | Old | New | Move |
+|---|---|---|---|
+| `KILL_12PPG_SEARCHED` (perf pin, mu_k 1.5) | 27.4266 | 27.9122 | +1.77% |
+| 12 ppg WGR, mu_k 1.0 | 27.5405 | 28.0306 | +1.78% |
+| rho_k sweep, 9 ppg | 41.5 | 41.200 | -0.72% |
+| rho_k sweep, 12 ppg | 27.5 | 28.031 | +1.93% |
+| rho_k sweep, 16 ppg | 19.4 | 19.600 | +1.03% |
+| 12 ppg at z_inj 5,000 ft TVD | 61.3 | 61.194 | -0.17% |
+| rw-2 lower bound (surface T) | 25.8774 | 26.1604 | +1.09% |
+| rw-2 upper bound (arrival T), the reported rate | 26.1361 | 26.7735 | +2.44% |
+| rw-2 arrival temperature, degF | 83.04 | 82.83 | -0.26% |
+| rw-1 pump pressure at the kill rate, psig | 1,978.6 | 1,851.8 | -6.41% |
+| rw-1 hydraulic horsepower | 1,335.3 | 1,214.9 | -9.02% |
+| rw-1 free-fall rate, bbl/min | 17.751 | 17.378 | -2.10% |
+
+The three rw-1 rows compare the rw-1-era numbers with today, so they carry the rw-2
+injection-temperature change as well as ks-2; the two rw-2 rows are the ks-2-only move.
+
+At both the old 12 ppg pins the residual minimum is about -54 psi, so the old answers were
+not merely imprecise: the well was still flowing at the rate reported as killing it.
+
+**The rw-2 temperature brackets are wider than rw-2 reported**, because rw-2 measured them
+with the broken search. Re-measured with the ks-2 search on rw_wgr:
+
+| Bracket | T degF | q_k bbl/min | rw-2 reported | now |
+|---|---|---|---|---|
+| surface, no heating | 60.00 | 26.1604 | | |
+| Ramey arrival (rw-2) | 82.83 | 26.7735 | 0.99% | **2.34%** |
+| geothermal (rw-1) | 180.00 | 27.9771 | 5.27% | **6.94%** |
+
+rw-2 still closes the bracket by about a factor of three, which was its point, but the
+residual 2.34% is above the search tolerance rather than at it, so the injection
+temperature still matters and a finite U (which would turn the Ramey bound into an
+estimate) is worth more than rw-2 implied.

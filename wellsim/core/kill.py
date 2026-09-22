@@ -69,7 +69,12 @@ if TYPE_CHECKING:
 
 __all__ = ["KillFluid", "kill_mass_rate", "mixed_liquid", "injection_md", "static_hold", "blount_soeiinah",
            "outflow_with_kill", "kill_nodal", "min_kill_rate", "kill_analysis", "kill_sweep", "PSI_PER_PPG_FT",
-           "z_inj_state", "residual_minimum", "geothermal_at"]
+           "z_inj_state", "residual_minimum", "geothermal_at", "KillSearchError"]
+
+class KillSearchError(RuntimeError):
+    """The kill search returned a rate that is not the answer by its own definition
+    (ks-2 proving check). The message carries both residuals."""
+
 
 PSI_PER_PPG_FT = 0.052  # owner's hydrostatic constant (0.0519 exact from 7.4805 lbm/ft3 per ppg / 144)
 _FT3_PER_BBL = 5.614583
@@ -482,13 +487,31 @@ def residual_minimum(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md
 def min_kill_rate(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_form: tp.LiquidProps | None, *,
                   q_start: float | None = None, q_max: float = 200.0, rel_tol: float = 0.01,
                   n_scan_search: int = 8, want_z_inj_state: bool = False) -> dict[str, Any]:
-    """Smallest injection rate (bbl/min) at which the nodal solve returns no roots: the root
-    in q_k of g(q_k) = min_pwf [pwf_vlp - pwf] (g is continuous and rises with q_k). Bracket
-    by doubling / halving from ``q_start`` (the Blount-Soeiinah rate, or 5 bbl/min when the
-    static column already holds), then Brent to ``rel_tol`` relative on q_k. The rate found
-    is confirmed with the reported solve's own scan (kill_nodal, full n_scan) and moved up
-    by re-bracketing if that scan still finds a root."""
-    num = case.options.numerics
+    """Smallest injection rate (bbl/min) at which the well is dead: the root in q_k of
+    g(q_k) = min over pwf of [pwf_vlp - pwf], which is continuous and rises with q_k.
+
+    The continuous minimum is the ONLY killed / not-killed verdict (the CLAUDE.md rule).
+    ks-2 deleted the scan gate that used to confirm the rate: on rw_wgr it certified
+    25.8774 bbl/min as killed while the continuous minimum there was -37.52 psi, because
+    the still-flowing window was 90.4 psi wide against a 332.4 psi scan step, 0.27 of one
+    step (out/ks-diagnosis.md). The 1% bump that went with it is gone too.
+
+    Bracket by doubling / halving from ``q_start`` (the Blount-Soeiinah rate, or 5 bbl/min
+    when the static column already holds), then Brent with the tolerance set RELATIVE TO
+    THE ROOT: ``brent`` takes an absolute ``xtol``, so it is solved, ``xtol`` is re-set to
+    ``rel_tol * |root|``, and it is solved again until the tolerance used and the root agree
+    to a factor of two. The old ``xtol = rel_tol * hi`` was 1% of the bracket TOP, so the
+    answer moved with whatever bracket the warm start happened to produce: 25.6230 from
+    [20, 40] and 26.6198 from [15, 30] against a true root of 26.1555.
+
+    Brent is then finished by bisection on the bracket it landed in, so the returned rate
+    is the upper end of a bracket narrower than ``rel_tol``: g at the answer is at or above
+    zero and g just below it is negative, by construction rather than by hope.
+
+    Proving check, always on and not a test (ks-2 step 3): at the returned q_k the residual
+    minimum must be >= 0 and at q_k (1 - rel_tol) it must be < 0. Either failure raises
+    :class:`KillSearchError` with both values. Two evaluations, one of them cached.
+    """
     counter = [0]
     t0 = time.perf_counter()
     gcache: dict[float, float] = {}
@@ -534,16 +557,38 @@ def min_kill_rate(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_fo
             if hi > q_max:
                 return result(None, lo, None, f"not killed at {q_max:g} bbl/min")
             ghi = g(hi)
-    q = brent(g, lo, hi, fa=glo, fb=ghi, xtol=rel_tol * hi, rtol=rel_tol)
-    # the root of the continuous g can sit a hair on the flowing side; take the smallest
-    # rate at which the reported solve (full scan, Brent) finds no root
-    q_k = q if g(q) > 0.0 else min(hi, q * (1.0 + rel_tol))
-    for _ in range(20):
-        if killed(kill_nodal(case, pvt, ipr, kill, q_k, md_inj, liq_form, n_scan=num.nodal_scan_points, scan_only=True)):
+    # Brent with the tolerance relative to the root, not to the bracket top. brent takes
+    # an absolute xtol, so iterate: solve, re-set xtol from the root, solve again, until the
+    # tolerance used and the root agree to a factor of two. rtol is 0 so the criterion is
+    # exactly xtol and not xtol + rtol |x|.
+    xtol = rel_tol * abs(hi)
+    passes = []
+    for _ in range(8):
+        q = brent(g, lo, hi, fa=glo, fb=ghi, xtol=xtol, rtol=0.0)
+        passes.append((xtol, q))
+        want = rel_tol * abs(q)
+        if want > 0.0 and 0.5 <= xtol / want <= 2.0:
             break
-        counter[0] += num.nodal_scan_points
-        q_k *= 1.0 + rel_tol
+        xtol = want
+    # finish on the bracket Brent landed in, so the answer is the upper end of a bracket
+    # narrower than rel_tol: that is what makes the proving check below hold by construction
+    if g(q) >= 0.0:
+        hi, ghi = q, g(q)
+    else:
+        lo, glo = q, g(q)
+    while lo < hi * (1.0 - rel_tol):
+        mid = 0.5 * (lo + hi)
+        gm = g(mid)
+        if gm >= 0.0:
+            hi, ghi = mid, gm
+        else:
+            lo, glo = mid, gm
+    q_k = hi
+    _prove_kill_rate(g, q_k, rel_tol)
     out = result(q_k, lo, hi)
+    out["xtol_passes"] = [list(t) for t in passes]
+    out["xtol_used"] = xtol
+    out["xtol_over_root"] = xtol / (rel_tol * abs(q_k)) if q_k else None
     if want_z_inj_state:
         # rw-1 only: a warm-started residual minimum plus one outflow call at the converged
         # rate, about 10 to 15% on top of the search. Off by default so a kill search with
@@ -551,6 +596,29 @@ def min_kill_rate(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_fo
         out["z_inj_state"] = z_inj_state(case, pvt, ipr, kill, q_k, md_inj, liq_form, p_start=p_prev[0],
                                          counter=counter)
     return out
+
+
+def _prove_kill_rate(g, q_k: float, rel_tol: float) -> None:
+    """ks-2 step 3, always on: the returned rate is the answer by its own definition, or the
+    search raises. g(q_k) >= 0 says the well is dead there; g(q_k (1 - rel_tol)) < 0 says it
+    is the SMALLEST such rate to within the tolerance. Two evaluations, one cached."""
+    if q_k is None or q_k <= 0.0:
+        return  # zero rate (the column alone kills) has nothing below it to check
+    g_at = g(q_k)
+    q_below = q_k * (1.0 - rel_tol)
+    g_below = g(q_below)
+    if not (g_at >= 0.0):
+        raise KillSearchError(
+            f"kill search returned q_k = {q_k:.6g} bbl/min but the residual minimum there is "
+            f"{g_at:.6g} psi, which is negative: the well still flows at the rate reported as "
+            f"killing it (residual at {q_below:.6g} bbl/min is {g_below:.6g} psi)"
+        )
+    if not (g_below < 0.0):
+        raise KillSearchError(
+            f"kill search returned q_k = {q_k:.6g} bbl/min with residual minimum {g_at:.6g} psi, "
+            f"but the residual at {q_below:.6g} bbl/min is already {g_below:.6g} psi, at or above "
+            f"zero: a smaller rate kills the well, so this is not the minimum kill rate"
+        )
 
 
 def z_inj_state(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
