@@ -24,6 +24,8 @@ from wellsim.core.vlp.holdup import (
     REGIMES,
     harmathy_rise_velocity,
     holdup,
+    inclination_factor,
+    slug_drift,
     taylor_bubble_velocity,
 )
 
@@ -179,44 +181,67 @@ def test_d_i_zero_reproduces_pipe_form_exactly():
         assert pipe == pytest.approx(hand, rel=1e-6)  # g in ft/s2 to 1e-6 of 9.80665
 
 
-# --- continuity (M3-1c) ---------------------------------------------------------------------
+# --- continuity (M3-1c/d) -------------------------------------------------------------------
 
-SWEEP = np.geomspace(0.01, 200.0, 3000)
+SWEEP = np.geomspace(0.01, 200.0, 2000)
+DIAMETERS = (3.0, 6.0, 12.0, 17.5)
 
 
+@pytest.mark.parametrize("theta", [90.0, 30.0], ids=["vertical", "30deg"])
+@pytest.mark.parametrize("d_o", DIAMETERS, ids=[f"{d:g}in" for d in DIAMETERS])
 @pytest.mark.parametrize("v_sl", [0.2, 1.0, 5.0])
-def test_alpha_monotone_non_decreasing_and_derivative_bounded_across_all_transitions(v_sl):
-    # Owner's criterion (M3-1c): with the logistic blend, alpha_g is non-decreasing in
-    # v_sg at fixed v_sl over 0.01 to 200 ft/s, the finite-difference derivative
-    # d alpha_g / d ln v_sg is bounded (below 1: alpha (1 - C0 alpha v_m / v_g) < 1 for the
-    # pure closures), and alpha_g <= 1 at every point.
-    rs = [_df(float(v), v_sl) for v in SWEEP]
+def test_alpha_monotone_non_decreasing_and_derivative_bounded_across_all_transitions(v_sl, d_o, theta):
+    # Owner's criterion (M3-1c/d): alpha_g is non-decreasing in v_sg at fixed v_sl over
+    # 0.01 to 200 ft/s, the finite-difference derivative d alpha_g / d ln v_sg is bounded
+    # (below 1: alpha (1 - C0 alpha v_m / v_g) < 1 for the pure closures), and alpha_g <= 1
+    # at every point; on all four diameters, vertical and 30 degrees.
+    rs = [holdup(float(v), v_sl, RHO_G, RHO_L, MU_L, SIGMA, d_o, theta=theta) for v in SWEEP]
     a = np.array([r.alpha_g for r in rs])
     assert np.all(a <= 1.0) and np.all(a > 0.0)
     d = np.diff(a) / np.diff(np.log(SWEEP))
     assert d.max() < 1.0, d.max()
     bad = np.where(np.diff(a) < 0.0)[0]
     assert len(bad) == 0, (
-        f"v_sl {v_sl}: alpha_g decreases between v_sg {SWEEP[bad[0]]:.4f} and {SWEEP[bad[-1] + 1]:.4f} "
-        f"({rs[bad[0]].regime} -> {rs[bad[-1] + 1].regime}): {a[bad[0]]:.4f} -> {a[bad[-1] + 1]:.4f}"
+        f"v_sl {v_sl}, d_o {d_o}, theta {theta}: alpha_g decreases between v_sg {SWEEP[bad[0]]:.4f} and "
+        f"{SWEEP[bad[-1] + 1]:.4f} ({rs[bad[0]].regime} -> {rs[bad[-1] + 1].regime}): "
+        f"{a[bad[0]]:.4f} -> {a[bad[-1] + 1]:.4f}"
     )
+    assert max(r.iterations for r in rs) <= 50
 
 
-def test_blend_is_pure_far_from_switches_and_halfway_at_a_switch():
-    # COMPUTED: at v_sl = 3 the bubbly-slug switch is at v_tr = (0.3 v_sl + 0.25 v_d)/0.7;
-    # at v_tr the weight is 0.5 and v_d is the mean of the two drifts; at 0.8 and 1.2 v_tr
-    # the weights are logistic(-4) and logistic(4).
+@pytest.mark.parametrize("d_i_frac", [0.0, 0.5], ids=["pipe", "annulus"])
+@pytest.mark.parametrize("d_o", DIAMETERS, ids=[f"{d:g}in" for d in DIAMETERS])
+def test_c0_and_v_d_continuous_at_the_bubbly_slug_switch(d_o, d_i_frac):
+    # M3-1d: at alpha_g = 0.25 (v_sg = (0.3 v_sl + 0.25 v_H)/0.7) slug and bubbly share C0
+    # and v_d; the closure is continuous there to 1e-9 with no logistic.
     v_sl = 3.0
-    v_db = harmathy_rise_velocity(RHO_G, RHO_L, SIGMA)
-    v_tb = taylor_bubble_velocity(RHO_G, RHO_L, D_O)
-    v_tr = (0.3 * v_sl + 0.25 * v_db) / 0.7
-    mid = _df(v_tr, v_sl)
-    assert mid.v_d == pytest.approx(0.5 * (v_db + v_tb), rel=1e-3)
-    lo, hi = _df(0.8 * v_tr, v_sl), _df(1.2 * v_tr, v_sl)
-    w4 = 1.0 / (1.0 + math.exp(-4.0))
-    assert lo.regime == "bubbly" and lo.v_d == pytest.approx(v_db + (1 - w4) * (v_tb - v_db), rel=1e-3)
-    assert hi.regime == "slug" and hi.v_d == pytest.approx(v_db + w4 * (v_tb - v_db), rel=1e-3)
+    d_i = d_i_frac * d_o
+    v_h = harmathy_rise_velocity(RHO_G, RHO_L, SIGMA)
+    v_tr = (0.3 * v_sl + 0.25 * v_h) / 0.7
+    lo = holdup(v_tr * (1 - 1e-10), v_sl, RHO_G, RHO_L, MU_L, SIGMA, d_o, d_i=d_i)
+    hi = holdup(v_tr * (1 + 1e-10), v_sl, RHO_G, RHO_L, MU_L, SIGMA, d_o, d_i=d_i)
+    assert lo.regime == "bubbly" and hi.regime == "slug"
+    assert abs(hi.c0 - lo.c0) < 1e-9
+    assert abs(hi.v_d - lo.v_d) < 1e-9
+    assert abs(hi.alpha_g - lo.alpha_g) < 1e-9
+    # The switch sits at the pure-bubbly alpha 0.25; the blended alpha there is 2.5e-7
+    # higher because the slug-churn C0 logistic (10 widths away) leaks 1.8e-6 into C0.
+    assert lo.alpha_g == pytest.approx(0.25, abs=1e-6)
+    assert lo.v_d == pytest.approx(v_h, abs=1e-5)
+    # Further into slug the drift follows the ramp with this conduit's v_TB on top.
+    far = holdup(1.3 * v_tr, v_sl, RHO_G, RHO_L, MU_L, SIGMA, d_o, d_i=d_i)
+    v_tb = taylor_bubble_velocity(RHO_G, RHO_L, d_o, d_i)
+    assert far.regime == "slug" and far.v_d == pytest.approx(slug_drift(far.alpha_g, v_h, v_tb), rel=1e-6)
+
+
+def test_blend_is_pure_far_from_switches_and_halfway_at_the_churn_switch():
+    # COMPUTED: the slug-churn switch keeps its logistic: C0 is the mean of 1.2 and 1.15 at
+    # v_sg = 1.08 v_sl and within 1e-6 of the pure values at 0.2 and 100 ft/s.
+    v_sl = 3.0
+    at = holdup(1.08 * v_sl, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert at.c0 == pytest.approx(1.175, abs=1e-3)
     assert _df(0.2, 2.0).regime_weight > 1 - 1e-6 and _df(100.0, 1.0).regime_weight > 1 - 1e-6
+    assert abs(_df(0.2, 2.0).c0 - C0_BUBBLY) < 1e-6 and abs(_df(100.0, 1.0).c0 - 1.0) < 1e-6
 
 
 # --- hand-check points -------------------------------------------------------------------
@@ -226,11 +251,12 @@ HAND_POINTS = [
     # bubbly: v_d = 1.53 (9.80665 * 0.072 * 996.8 / 998^2)^0.25 = 0.24945 m/s = 0.81842 ft/s
     #         alpha = 0.2 / (1.2 * 2.2 + 0.81842) = 0.057830; blend weights below 1e-6 here
     ("bubbly", 0.2, 2.0, "bubbly", 0.81842, 0.057830),
-    # slug:   v_TB = 0.35 sqrt(9.80665 * 0.1524 * 996.8 / 998) = 0.42762 m/s = 1.40296 ft/s
-    #         alpha = 2.2 / (1.2 * 5.2 + 1.40296) = 0.287846 (pure-slug value); at this
-    #         point, between the switches at 1.58 and 3.24 ft/s, the blend residual on C0
-    #         is 8e-5 and on alpha_g 2e-4, so the tolerance is 5e-4 relative
-    ("slug", 2.2, 3.0, "slug", 1.40296, 0.287846),
+    # slug:   v_TB = 0.35 sqrt(9.80665 * 0.1524 * 996.8 / 998) = 0.42762 m/s = 1.40296 ft/s.
+    #         M3-1d ramp: alpha (1.2 v_m + v_H + k (alpha - 0.25)) = v_sg with
+    #         k = (v_TB - v_H)/0.27 = 2.16496, a quadratic k a^2 + (6.24 + v_H - 0.25 k) a - 2.2 = 0
+    #         -> alpha = 0.306385, v_d = v_H + k (alpha - 0.25) = 0.940495 ft/s (COMPUTED by
+    #         hand, closed form). Blend residual on C0 at this point 8e-5, so 5e-4 relative.
+    ("slug", 2.2, 3.0, "slug", 0.940495, 0.306385),
 ]
 
 

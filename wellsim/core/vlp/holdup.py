@@ -1,6 +1,5 @@
 """Drift-flux holdup closure (M3-1): gas fraction from a Zuber-Findlay slip model
-with Hasan-Kabir regime coefficients, blended continuously across regime switches
-(M3-1c).
+with Hasan-Kabir regime coefficients, continuous across regime switches (M3-1c/d).
 
 Standalone module: nothing in the march calls it yet (M3-2 integrates it into the
 multiphase gradient). Inputs and outputs are in the march's oilfield units (ft/s,
@@ -16,15 +15,18 @@ Zuber-Findlay (1965):
 Regime coefficients (Hasan and Kabir 1988, SPEPE May 1988 p. 263, and the 1992
 annulus paper; every line MEMORY unless noted, see docs/PROVENANCE.md, M3-1):
 
-    bubbly     C0 = 1.2   v_d = 1.53 [g sigma (rho_l - rho_g) / rho_l^2]^0.25 sin theta
+    bubbly     C0 = 1.2   v_d = v_H = 1.53 [g sigma (rho_l - rho_g) / rho_l^2]^0.25 sin theta
                           (Harmathy 1960; the sin theta is the axial component of the
                           rise velocity, Hasan-Kabir deviated wells 1988, MEMORY, NEEDS
                           HAND CHECK; added in M3-1b so that horizontal flow has v_d = 0
-                          in every regime)
-    dispersed bubbly      bubbly coefficients
-    slug       C0 = 1.2   v_d = v_TB sqrt(sin theta) (1 + cos theta)^1.2
-                          pipe:    v_TB = 0.35 sqrt(g d_o (rho_l - rho_g) / rho_l)
-                          annulus: v_TB = (0.30 + 0.22 d_i / d_o) sqrt(g d_o (rho_l - rho_g) / rho_l)
+                          in every regime). Coded as the slug ramp below, which is v_H
+                          wherever alpha_g <= 0.25, so v_d is one continuous function of
+                          alpha_g from bubbly through churn.
+    dispersed bubbly      C0 = 1.2, v_d = v_H
+    slug       C0 = 1.2   v_d = v_H + (v_TB - v_H) min(1, max(0, (alpha_g - 0.25) / 0.27))
+                          v_TB = v_TB,vertical sqrt(sin theta) (1 + cos theta)^1.2
+                          pipe:    v_TB,vertical = 0.35 sqrt(g d_o (rho_l - rho_g) / rho_l)
+                          annulus: v_TB,vertical = (0.30 + 0.22 d_i / d_o) sqrt(g d_o (rho_l - rho_g) / rho_l)
     churn      C0 = 1.15  v_d as slug
     annular    C0 = 1.0   v_d = 0
 
@@ -32,6 +34,19 @@ theta is the inclination from horizontal in degrees (90 = vertical), so sin thet
 march's sin_theta. The bubbly and slug rise velocities, the 0.25 transition and the
 annulus v_TB form are FETCHED from a secondary source (arXiv physics/0504083, which
 restates Hasan-Kabir for pumping wells); the churn and annular criteria are MEMORY.
+
+Slug drift ramp (M3-1d, COMPUTED, our choice). Hasan-Kabir step the slug drift from the
+Harmathy bubble velocity to the Taylor-bubble velocity at the bubbly-slug switch, which
+steps alpha_g down (v_TB > v_H for any pipe wider than about 2 in). Here the slug and
+churn drift ramps linearly in alpha_g from v_H at alpha_g = 0.25 (the bubbly-slug
+switch) to v_TB at alpha_g = 0.52 (the dispersed-bubble cap), so slug and bubbly share
+both C0 and v_d at the switch and the closure is continuous there by construction. The
+ramp makes alpha_g implicit, alpha_g = v_sg / (C0 v_m + v_d(alpha_g)); it is solved by
+fixed-point iteration from the bubbly value with the analytic-slope damping
+omega = 1 / (1 + |dg/dalpha|), g(alpha) = v_sg / (C0 v_m + v_d(alpha)) (the undamped
+map is not a contraction where v_TB / v_H is large: 17.5 in at v_sl = 0.2 ft/s has
+|dg/dalpha| above 1), tolerance 1e-8 on the alpha_g step, capped at 50 iterations;
+non-convergence raises HoldupConvergenceError. The iteration count is on the result.
 
 Regime rule at a given (v_sg, v_sl), in the order tested:
 
@@ -46,24 +61,26 @@ Regime rule at a given (v_sg, v_sl), in the order tested:
        inclined, the sin theta sits on v_d only, where Hasan-Kabir's deviated-well form
        multiplies the whole right-hand side)
     4. v_sg > CHURN_VSG_OVER_VSL * v_sl              -> churn, else slug
-       (Hasan-Kabir 1988 as recalled from Brill and Mukherjee; MEMORY, NEEDS HAND CHECK;
+       (Hasan-Kabir 1988 as recalled from Brill and Mukherjee; MEMORY, NEEDS HAND CHECK:
+       it leaves an implausibly narrow slug regime, 0.72 to 1.08 ft/s at v_sl = 1 ft/s;
        the constant is exposed so it can be corrected in one place)
 
-Continuous transitions (M3-1c, COMPUTED, our choice). At fixed v_sl the rule above is
-piecewise constant in v_sg with breakpoints v_tr,k (each solved from the same rule:
-alpha_bubbly = 0.25 gives v_tr = (0.3 v_sl + 0.25 v_d,bubbly)/0.7, i.e. 0.429 v_sl +
-0.357 v_d,bubbly; alpha_bubbly = 0.52 the dispersed cap; v_m = v_db the dispersed line;
-v_sg = 1.08 v_sl the churn line; v_sg = v_annular). Every switch is blended with a
-logistic in v_sg,
+Blended switches (M3-1c, COMPUTED, our choice). At fixed v_sl the rule above is
+piecewise constant in v_sg with breakpoints v_tr,k, each solved from the same rule
+(alpha_bubbly = 0.25 gives v_tr = (0.3 v_sl + 0.25 v_H)/0.7, i.e. 0.429 v_sl + 0.357 v_H;
+alpha_bubbly = 0.52 the dispersed cap; v_m = v_db the dispersed line; v_sg = 1.08 v_sl
+the churn line; v_sg = v_annular). Every switch except the bubbly-slug one (continuous
+by the ramp; a hard step in the regime name) is blended with a logistic in v_sg,
 
     w_k = 1 / (1 + exp(-(v_sg - v_tr,k) / (0.05 v_tr,k)))
     C0  = C0_0 + sum_k w_k (C0_k - C0_(k-1)),   v_d likewise,
 
-so a single switch is C0 = (1 - w) C0_lower + w C0_upper. With the breakpoints sorted,
-w_1 >= w_2 >= ... and the regime weights s_k = w_k - w_(k+1) (w_0 = 1, w_(K+1) = 0) are
-non-negative and sum to 1; the reported regime is the one with the largest weight and
-``regime_weight`` is that weight. Far from every switch the coefficients are the pure
-regime values to better than 1e-6.
+so a single switch is C0 = (1 - w) C0_lower + w C0_upper. The slug-churn and
+churn-annular steps are small and upward in alpha_g. With the breakpoints sorted the
+regime weights s_k = w_k - w_(k+1) (w_0 = 1, w_(K+1) = 0) are non-negative and sum to
+1; the reported regime is the one with the largest weight and ``regime_weight`` is
+that weight. Far from every switch the coefficients are the pure regime values to
+better than 1e-6. The blend width is one constant, not diameter-aware.
 
 The result carries the regime, the blended C0 and v_d, and a warning when the surface
 tension was defaulted. No input is clamped; out-of-range inputs raise ValueError.
@@ -74,7 +91,10 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-__all__ = ["Holdup", "holdup", "NAME", "DEFAULT_SIGMA_DYNE_CM", "CHURN_VSG_OVER_VSL", "REGIMES"]
+__all__ = [
+    "Holdup", "HoldupConvergenceError", "holdup", "NAME", "DEFAULT_SIGMA_DYNE_CM",
+    "CHURN_VSG_OVER_VSL", "REGIMES", "slug_drift",
+]
 
 NAME = "hasan_kabir_drift_flux"
 
@@ -99,10 +119,17 @@ ALPHA_BUBBLY_TO_SLUG = 0.25  # owner rule; Hasan et al. 1988 (FETCHED via arXiv)
 ALPHA_DISPERSED_MAX = 0.52  # MEMORY: Taitel et al. 1980
 DISPERSED_COEF = 4.0  # MEMORY: Taitel et al. 1980 eq. for the dispersed-bubble line
 ANNULAR_COEF = 3.1  # MEMORY: Taitel et al. 1980 (Kutateladze-type criterion)
-CHURN_VSG_OVER_VSL = 1.08  # MEMORY, NEEDS HAND CHECK: Hasan-Kabir 1988 slug-churn line
+CHURN_VSG_OVER_VSL = 1.08  # MEMORY, NEEDS HAND CHECK (top of the list): Hasan-Kabir 1988 slug-churn line
 BLEND_WIDTH = 0.05  # COMPUTED (owner's choice, M3-1c): logistic width as a fraction of v_tr
+RAMP_ALPHA_LO, RAMP_ALPHA_HI = ALPHA_BUBBLY_TO_SLUG, ALPHA_DISPERSED_MAX  # M3-1d slug drift ramp
+FIXED_POINT_TOL = 1.0e-8  # owner rule, M3-1d
+FIXED_POINT_MAX_ITER = 50  # owner rule, M3-1d
 
 REGIMES = ("liquid", "gas", "bubbly", "dispersed_bubbly", "slug", "churn", "annular")
+
+
+class HoldupConvergenceError(RuntimeError):
+    """The implicit alpha_g fixed-point iteration did not converge."""
 
 
 @dataclass(frozen=True)
@@ -110,11 +137,12 @@ class Holdup:
     alpha_g: float  # in-situ gas volume fraction
     regime: str  # one of REGIMES: the regime with the largest blend weight
     c0: float  # distribution parameter used (blended)
-    v_d: float  # drift velocity used (blended), ft/s
+    v_d: float  # drift velocity used (blended, ramped), ft/s
     v_m: float  # mixture superficial velocity, ft/s
     v_g: float  # in-situ gas velocity C0 v_m + v_d, ft/s
     sigma: float  # surface tension used, dyne/cm
     regime_weight: float = 1.0  # blend weight of the reported regime (1 = pure)
+    iterations: int = 0  # fixed-point iterations used for the implicit alpha_g
     warnings: tuple[str, ...] = ()
 
     @property
@@ -145,7 +173,7 @@ def taylor_bubble_velocity(rho_g: float, rho_l: float, d_o: float, d_i: float = 
 
 def inclination_factor(theta_deg: float) -> float:
     """Hasan-Kabir slug drift correction sqrt(sin theta) (1 + cos theta)^1.2, theta from
-    horizontal in degrees (MEMORY; = 1 at vertical)."""
+    horizontal in degrees (MEMORY; = 1 at vertical, above 1 at intermediate angles)."""
     t = math.radians(theta_deg)
     return math.sqrt(math.sin(t)) * (1.0 + math.cos(t)) ** 1.2
 
@@ -169,6 +197,19 @@ def annular_transition_velocity(rho_g: float, rho_l: float, sigma: float) -> flo
     return ANNULAR_COEF * (G_SI * s * (rl - rg) / rg**2) ** 0.25 / _M_PER_FT
 
 
+def slug_drift(alpha_g: float, v_h: float, v_tb: float) -> float:
+    """M3-1d slug/churn drift, ft/s: v_H + (v_TB - v_H) min(1, max(0, (alpha_g - 0.25)/0.27))
+    (COMPUTED, our choice). v_h and v_tb already carry the inclination factors."""
+    s = (alpha_g - RAMP_ALPHA_LO) / (RAMP_ALPHA_HI - RAMP_ALPHA_LO)
+    return v_h + (v_tb - v_h) * min(1.0, max(0.0, s))
+
+
+def _slug_drift_slope(alpha_g: float, v_h: float, v_tb: float) -> float:
+    if RAMP_ALPHA_LO < alpha_g < RAMP_ALPHA_HI:
+        return (v_tb - v_h) / (RAMP_ALPHA_HI - RAMP_ALPHA_LO)
+    return 0.0
+
+
 def logistic(x: float) -> float:
     if x >= 0.0:
         return 1.0 / (1.0 + math.exp(-min(x, 700.0)))
@@ -181,19 +222,25 @@ class _Ctx:
     """Everything the rule needs that does not depend on v_sg."""
     v_sl: float
     v_d_bubbly: float  # Harmathy x sin theta
-    v_d_slug: float  # Taylor bubble x inclination factor
+    v_tb: float  # Taylor bubble x inclination factor (top of the slug ramp)
     v_annular: float
     v_dispersed: float  # mixture velocity on the dispersed-bubble line
 
-    def coefficients(self, regime: str) -> tuple[float, float]:
-        if regime in ("bubbly", "dispersed_bubbly"):
-            return C0_BUBBLY, self.v_d_bubbly
+    def coefficients(self, regime: str, alpha: float) -> tuple[float, float, float]:
+        """(C0, v_d, dv_d/dalpha) of a pure regime at gas fraction alpha."""
+        if regime == "bubbly":
+            # The ramp is v_H wherever alpha <= 0.25, which the bubbly rule guarantees up to
+            # the C0 blend leak; using it here keeps v_d continuous in alpha through the
+            # bubbly-slug and bubbly-churn switches whatever C0 does there.
+            return C0_BUBBLY, slug_drift(alpha, self.v_d_bubbly, self.v_tb), _slug_drift_slope(alpha, self.v_d_bubbly, self.v_tb)
+        if regime == "dispersed_bubbly":
+            return C0_BUBBLY, self.v_d_bubbly, 0.0
         if regime == "slug":
-            return C0_SLUG, self.v_d_slug
+            return C0_SLUG, slug_drift(alpha, self.v_d_bubbly, self.v_tb), _slug_drift_slope(alpha, self.v_d_bubbly, self.v_tb)
         if regime == "churn":
-            return C0_CHURN, self.v_d_slug
+            return C0_CHURN, slug_drift(alpha, self.v_d_bubbly, self.v_tb), _slug_drift_slope(alpha, self.v_d_bubbly, self.v_tb)
         if regime == "annular":
-            return C0_ANNULAR, 0.0
+            return C0_ANNULAR, 0.0, 0.0
         raise ValueError(regime)  # pragma: no cover
 
     def rule(self, v_sg: float) -> str:
@@ -208,28 +255,31 @@ class _Ctx:
             return "bubbly"
         return "churn" if v_sg > CHURN_VSG_OVER_VSL * self.v_sl else "slug"
 
-    def _v_sg_at_alpha_bubbly(self, alpha: float) -> float:
+    def v_sg_at_alpha_bubbly(self, alpha: float) -> float:
         # alpha = v_sg / (C0 (v_sg + v_sl) + v_d)  ->  v_sg = alpha (C0 v_sl + v_d) / (1 - alpha C0)
         return alpha * (C0_BUBBLY * self.v_sl + self.v_d_bubbly) / (1.0 - alpha * C0_BUBBLY)
 
-    def breakpoints(self) -> tuple[str, list[tuple[float, str]]]:
-        """(regime at v_sg -> 0, sorted [(v_tr, regime above v_tr), ...]) from the rule."""
+    def breakpoints(self) -> tuple[str, list[tuple[float, str, bool]]]:
+        """(regime at v_sg -> 0, sorted [(v_tr, regime above v_tr, hard), ...]) from the
+        rule. ``hard`` marks the bubbly-slug switch (alpha_bubbly = 0.25): no logistic
+        there, the ramp makes it continuous."""
+        v_bs = self.v_sg_at_alpha_bubbly(ALPHA_BUBBLY_TO_SLUG)
         cands = [
-            self._v_sg_at_alpha_bubbly(ALPHA_BUBBLY_TO_SLUG),
-            self._v_sg_at_alpha_bubbly(ALPHA_DISPERSED_MAX),
+            v_bs,
+            self.v_sg_at_alpha_bubbly(ALPHA_DISPERSED_MAX),
             self.v_dispersed - self.v_sl,
             CHURN_VSG_OVER_VSL * self.v_sl,
             self.v_annular,
         ]
         cands = sorted({c for c in cands if c > 0.0})
         first = self.rule(0.5 * cands[0]) if cands else self.rule(1.0)
-        out: list[tuple[float, str]] = []
+        out: list[tuple[float, str, bool]] = []
         prev = first
         for i, b in enumerate(cands):
             probe = 0.5 * (b + cands[i + 1]) if i + 1 < len(cands) else 2.0 * b
             reg = self.rule(probe)
             if reg != prev:
-                out.append((b, reg))
+                out.append((b, reg, b == v_bs and prev == "bubbly"))
                 prev = reg
         return first, out
 
@@ -247,7 +297,7 @@ def holdup(
     d_i: float = 0.0,
     theta: float = 90.0,
 ) -> Holdup:
-    """Gas fraction and regime from the blended drift-flux closure.
+    """Gas fraction and regime from the continuous drift-flux closure.
 
     v_sg, v_sl  superficial gas and liquid velocities, ft/s (>= 0, not both 0)
     rho_g, rho_l  phase densities, lbm/ft3 (rho_l > rho_g > 0)
@@ -280,32 +330,86 @@ def holdup(
 
     v_m = v_sg + v_sl
     if v_sg == 0.0:
-        return Holdup(0.0, "liquid", 1.0, 0.0, v_m, v_m, sigma, 1.0, tuple(warnings))
+        return Holdup(0.0, "liquid", 1.0, 0.0, v_m, v_m, sigma, 1.0, 0, tuple(warnings))
     if v_sl == 0.0:
         # Single-phase gas guard (M3-1c): the march hands off to the gas solver here.
-        return Holdup(1.0, "gas", 1.0, 0.0, v_m, v_m, sigma, 1.0, tuple(warnings))
+        return Holdup(1.0, "gas", 1.0, 0.0, v_m, v_m, sigma, 1.0, 0, tuple(warnings))
 
     ctx = _Ctx(
         v_sl=v_sl,
         v_d_bubbly=harmathy_rise_velocity(rho_g, rho_l, sigma) * math.sin(math.radians(theta)),
-        v_d_slug=taylor_bubble_velocity(rho_g, rho_l, d_o, d_i) * inclination_factor(theta),
+        v_tb=taylor_bubble_velocity(rho_g, rho_l, d_o, d_i) * inclination_factor(theta),
         v_annular=annular_transition_velocity(rho_g, rho_l, sigma),
         v_dispersed=dispersed_bubble_velocity(rho_g, rho_l, mu_l, sigma, d_o - d_i),
     )
     first, switches = ctx.breakpoints()
-    regimes = [first] + [r for _, r in switches]
-    weights = [logistic((v_sg - v_tr) / (BLEND_WIDTH * v_tr)) for v_tr, _ in switches]
+    regimes = [first] + [r for _, r, _ in switches]
+    # Logistic weights for the coefficient blend at every switch. At the bubbly-slug switch
+    # bubbly and slug share C0 and the ramped v_d, so the logistic there is the identity;
+    # the regime name takes a hard step at that switch instead.
+    w_logistic = [logistic((v_sg - v_tr) / (BLEND_WIDTH * v_tr)) for v_tr, _, _ in switches]
+    weights = [(1.0 if v_sg > v_tr else 0.0) if hard else w for w, (v_tr, _, hard) in zip(w_logistic, switches)]
 
-    c0, v_d = ctx.coefficients(first)
-    prev_c0, prev_vd = c0, v_d
-    for w, reg in zip(weights, regimes[1:]):
-        nc0, nvd = ctx.coefficients(reg)
-        c0 += w * (nc0 - prev_c0)
-        v_d += w * (nvd - prev_vd)
-        prev_c0, prev_vd = nc0, nvd
+    def blended(alpha: float) -> tuple[float, float, float]:
+        c0, v_d, dvd = ctx.coefficients(first, alpha)
+        prev = (c0, v_d, dvd)
+        for w, reg in zip(w_logistic, regimes[1:]):
+            nxt = ctx.coefficients(reg, alpha)
+            c0 += w * (nxt[0] - prev[0])
+            v_d += w * (nxt[1] - prev[1])
+            dvd += w * (nxt[2] - prev[2])
+            prev = nxt
+        return c0, v_d, dvd
+
+    # Implicit alpha_g (M3-1d): damped fixed point from the bubbly value. The residual
+    # alpha - g(alpha) is increasing in alpha (v_d is non-decreasing in alpha), so its
+    # sign brackets the root; a damped step that leaves the bracket is replaced by the
+    # bracket midpoint (the ramp has kinks at 0.25 and 0.52 where the slope-based
+    # damping alone can cycle).
+    alpha = v_sg / (C0_BUBBLY * v_m + ctx.v_d_bubbly)
+    lo, hi = 0.0, 1.0
+    iterations = 0
+    converged = False
+    for iterations in range(1, FIXED_POINT_MAX_ITER + 1):
+        c0, v_d, dvd = blended(alpha)
+        den = c0 * v_m + v_d
+        g = v_sg / den
+        if abs(g - alpha) < FIXED_POINT_TOL:
+            converged = True
+            break
+        if g < alpha:
+            hi = alpha
+        else:
+            lo = alpha
+        g_slope = -v_sg * dvd / (den * den)
+        omega = 1.0 / (1.0 + abs(g_slope))
+        new = alpha + omega * (g - alpha)
+        if new < lo or new > hi:
+            new = 0.5 * (lo + hi)
+        step = abs(new - alpha)
+        alpha = new
+        if step < FIXED_POINT_TOL:
+            converged = True
+            break
+    if not converged:
+        raise HoldupConvergenceError(
+            f"alpha_g fixed point did not converge in {FIXED_POINT_MAX_ITER} iterations at "
+            f"v_sg {v_sg}, v_sl {v_sl} ft/s (last step {step:.2e})"
+        )
+    # One polish step after the stopping rule: the damped step is Newton on the residual
+    # alpha - g(alpha), so the error falls from at most 1e-8 to round-off on the smooth
+    # parts of the ramp, and v_d (slope up to 7 ft/s per unit alpha) is continuous across
+    # the switches to 1e-9 end to end. Counted in ``iterations``.
+    c0, v_d, dvd = blended(alpha)
+    den = c0 * v_m + v_d
+    alpha += (v_sg / den - alpha) / (1.0 + v_sg * dvd / (den * den))
+    iterations += 1
+    c0, v_d, _ = blended(alpha)
+    v_g = c0 * v_m + v_d
 
     bounds = [1.0] + weights + [0.0]
     seg_weights = [bounds[k] - bounds[k + 1] for k in range(len(regimes))]
     k_best = max(range(len(regimes)), key=lambda k: seg_weights[k])
-    v_g = c0 * v_m + v_d
-    return Holdup(v_sg / v_g, regimes[k_best], c0, v_d, v_m, v_g, sigma, seg_weights[k_best], tuple(warnings))
+    return Holdup(
+        v_sg / v_g, regimes[k_best], c0, v_d, v_m, v_g, sigma, seg_weights[k_best], iterations, tuple(warnings)
+    )

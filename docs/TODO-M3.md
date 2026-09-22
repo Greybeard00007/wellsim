@@ -113,9 +113,11 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   (hand check pending).
 - M3-1c (21 Sep 2026): logistic blend of C0 and v_d across every regime switch (width
   0.05 v_tr, COMPUTED); Beggs-Brill checked on H_L (20% band at bubbly and slug, annular
-  pinned); v_sl = 0 guard returns regime "gas". Open: with the 0.05 width alpha_g still
-  dips across the bubbly-to-slug switch at low v_sl; the smallest monotone width is
-  0.05 at 2.992 in, 0.12 at 6 in, 0.18 at 12 in (owner to set the width, make it
-  diameter-aware, or accept the dip). Not committed until decided.
+  pinned); v_sl = 0 guard returns regime "gas". The dip across the bubbly-to-slug
+  switch at low v_sl was the slug closure stepping v_d, fixed in M3-1d.
+- M3-1d (21 Sep 2026): slug and churn drift ramps linearly in alpha_g from the Harmathy
+  velocity at 0.25 to the Taylor-bubble velocity at 0.52; implicit alpha_g by damped
+  fixed point (1e-8, cap 50). Monotone on 3 to 17.5 in, vertical and 30 degrees, with
+  the single 0.05 blend width. Top hand check: CHURN_VSG_OVER_VSL (narrow slug regime).
 - M3-2: march hands off to the single-phase gas solver when case.liquid is absent or
   v_sl = 0.
