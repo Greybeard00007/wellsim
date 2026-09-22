@@ -152,8 +152,12 @@ def test_no_slip_closure_reduces_slip_momentum_to_the_homogeneous_form():
     from wellsim.core.vlp.holdup import Holdup
 
     def no_slip(v_sg, v_sl, rho_g, rho_l, mu_l, sigma, d_o, d_i=0.0, theta=90.0):
+        # alpha = v_sg/v_m: dalpha/dv_sg = v_sl/v_m^2, no explicit rho_g dependence (analytic,
+        # the closure's own field since perf step 2)
         v_m = v_sg + v_sl
-        return Holdup(v_sg / v_m, "homogeneous", 1.0, 0.0, v_m, v_m, sigma, 1.0, 0, ())
+        da_dv = v_sl / (v_m * v_m)
+        return Holdup(v_sg / v_m, "homogeneous", 1.0, 0.0, v_m, v_m, sigma, 1.0, 0, (),
+                      dalpha_dv_sg=da_dv, dalpha_drho_g=-da_dv * v_sg / rho_g)
 
     case = _case()
     pvt = _pvt(case)

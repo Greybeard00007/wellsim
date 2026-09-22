@@ -152,6 +152,9 @@ class Holdup:
     regime_weight: float = 1.0  # blend weight of the reported regime (1 = pure)
     iterations: int = 0  # fixed-point iterations used for the implicit alpha_g
     warnings: tuple[str, ...] = ()
+    # perf pass step 2 (COMPUTED): analytic sensitivities at fixed v_sl
+    dalpha_dv_sg: float = 0.0  # d alpha_g / d v_sg at fixed rho_g, s/ft
+    dalpha_drho_g: float = 0.0  # d alpha_g / d rho_g at fixed mass rates (v_sg = w_g/(rho_g A)), ft3/lbm
 
     @property
     def h_l(self) -> float:
@@ -227,28 +230,41 @@ def logistic(x: float) -> float:
 
 @dataclass(frozen=True)
 class _Ctx:
-    """Everything the rule needs that does not depend on v_sg."""
+    """Everything the rule needs that does not depend on v_sg, with the rho_g derivatives
+    of the velocity scales (perf step 2): v_H ~ (rho_l - rho_g)^0.25, v_TB ~ (rho_l - rho_g)^0.5,
+    v_ms ~ (rho_l - rho_g)^0.446, v_annular ~ ((rho_l - rho_g)/rho_g^2)^0.25 (COMPUTED)."""
     v_sl: float
     v_d_bubbly: float  # Harmathy x sin theta
     v_tb: float  # Taylor bubble x inclination factor (top of the slug ramp)
     v_annular: float
     v_dispersed: float  # mixture velocity on the dispersed-bubble line
+    d_v_d_bubbly: float = 0.0  # d/drho_g of the above, ft3/lbm x ft/s
+    d_v_tb: float = 0.0
+    d_v_annular: float = 0.0
+    d_v_dispersed: float = 0.0
 
-    def coefficients(self, regime: str, alpha: float) -> tuple[float, float, float]:
-        """(C0, v_d, dv_d/dalpha) of a pure regime at gas fraction alpha."""
-        if regime == "bubbly":
+    def _ramp(self, alpha: float) -> tuple[float, float, float]:
+        """(v_d, dv_d/dalpha, dv_d/drho_g) of the slug ramp at alpha."""
+        s = (alpha - RAMP_ALPHA_LO) / (RAMP_ALPHA_HI - RAMP_ALPHA_LO)
+        s = min(1.0, max(0.0, s))
+        v_d = self.v_d_bubbly + (self.v_tb - self.v_d_bubbly) * s
+        slope = _slug_drift_slope(alpha, self.v_d_bubbly, self.v_tb)
+        d_rho = self.d_v_d_bubbly * (1.0 - s) + self.d_v_tb * s
+        return v_d, slope, d_rho
+
+    def coefficients(self, regime: str, alpha: float) -> tuple[float, float, float, float]:
+        """(C0, v_d, dv_d/dalpha, dv_d/drho_g) of a pure regime at gas fraction alpha."""
+        if regime in ("bubbly", "slug", "churn"):
             # The ramp is v_H wherever alpha <= 0.25, which the bubbly rule guarantees up to
-            # the C0 blend leak; using it here keeps v_d continuous in alpha through the
-            # bubbly-slug and bubbly-churn switches whatever C0 does there.
-            return C0_BUBBLY, slug_drift(alpha, self.v_d_bubbly, self.v_tb), _slug_drift_slope(alpha, self.v_d_bubbly, self.v_tb)
+            # the C0 blend leak; using it in bubbly keeps v_d continuous in alpha through
+            # the bubbly-slug and bubbly-churn switches whatever C0 does there.
+            c0 = C0_BUBBLY if regime == "bubbly" else C0_SLUG if regime == "slug" else C0_CHURN
+            v_d, slope, d_rho = self._ramp(alpha)
+            return c0, v_d, slope, d_rho
         if regime == "dispersed_bubbly":
-            return C0_BUBBLY, self.v_d_bubbly, 0.0
-        if regime == "slug":
-            return C0_SLUG, slug_drift(alpha, self.v_d_bubbly, self.v_tb), _slug_drift_slope(alpha, self.v_d_bubbly, self.v_tb)
-        if regime == "churn":
-            return C0_CHURN, slug_drift(alpha, self.v_d_bubbly, self.v_tb), _slug_drift_slope(alpha, self.v_d_bubbly, self.v_tb)
+            return C0_BUBBLY, self.v_d_bubbly, 0.0, self.d_v_d_bubbly
         if regime == "annular":
-            return C0_ANNULAR, 0.0, 0.0
+            return C0_ANNULAR, 0.0, 0.0, 0.0
         raise ValueError(regime)  # pragma: no cover
 
     def rule(self, v_sg: float) -> str:
@@ -270,27 +286,30 @@ class _Ctx:
         # alpha = v_sg / (C0 (v_sg + v_sl) + v_d)  ->  v_sg = alpha (C0 v_sl + v_d) / (1 - alpha C0)
         return alpha * (C0_BUBBLY * self.v_sl + self.v_d_bubbly) / (1.0 - alpha * C0_BUBBLY)
 
-    def breakpoints(self) -> tuple[str, list[tuple[float, str, bool]]]:
-        """(regime at v_sg -> 0, sorted [(v_tr, regime above v_tr, hard), ...]) from the
-        rule. ``hard`` marks the bubbly-slug switch (alpha_bubbly = 0.25): no logistic
-        there, the ramp makes it continuous."""
+    def d_v_sg_at_alpha_bubbly(self, alpha: float) -> float:
+        return alpha * self.d_v_d_bubbly / (1.0 - alpha * C0_BUBBLY)
+
+    def breakpoints(self) -> tuple[str, list[tuple[float, str, bool, float]]]:
+        """(regime at v_sg -> 0, sorted [(v_tr, regime above v_tr, hard, dv_tr/drho_g), ...])
+        from the rule. ``hard`` marks the bubbly-slug switch (alpha_bubbly = 0.25): no
+        logistic there, the ramp makes it continuous."""
         v_bs = self.v_sg_at_alpha_bubbly(ALPHA_BUBBLY_TO_SLUG)
-        cands = [
-            v_bs,
-            self.v_sg_at_alpha_bubbly(ALPHA_DISPERSED_MAX),
-            self.v_dispersed - self.v_sl,
-            DISPERSED_CEILING_NO_SLIP * self.v_sl,
-            self.v_annular,
-        ]
-        cands = sorted({c for c in cands if c > 0.0})
-        first = self.rule(0.5 * cands[0]) if cands else self.rule(1.0)
-        out: list[tuple[float, str, bool]] = []
+        cands = {
+            v_bs: self.d_v_sg_at_alpha_bubbly(ALPHA_BUBBLY_TO_SLUG),
+            self.v_sg_at_alpha_bubbly(ALPHA_DISPERSED_MAX): self.d_v_sg_at_alpha_bubbly(ALPHA_DISPERSED_MAX),
+            self.v_dispersed - self.v_sl: self.d_v_dispersed,
+            DISPERSED_CEILING_NO_SLIP * self.v_sl: 0.0,
+            self.v_annular: self.d_v_annular,
+        }
+        keys = sorted(c for c in cands if c > 0.0)
+        first = self.rule(0.5 * keys[0]) if keys else self.rule(1.0)
+        out: list[tuple[float, str, bool, float]] = []
         prev = first
-        for i, b in enumerate(cands):
-            probe = 0.5 * (b + cands[i + 1]) if i + 1 < len(cands) else 2.0 * b
+        for i, b in enumerate(keys):
+            probe = 0.5 * (b + keys[i + 1]) if i + 1 < len(keys) else 2.0 * b
             reg = self.rule(probe)
             if reg != prev:
-                out.append((b, reg, b == v_bs and prev == "bubbly"))
+                out.append((b, reg, b == v_bs and prev == "bubbly", cands[b]))
                 prev = reg
         return first, out
 
@@ -346,31 +365,60 @@ def holdup(
         # Single-phase gas guard (M3-1c): the march hands off to the gas solver here.
         return Holdup(1.0, "gas", 1.0, 0.0, v_m, v_m, sigma, 1.0, 0, tuple(warnings))
 
+    v_h = harmathy_rise_velocity(rho_g, rho_l, sigma) * math.sin(math.radians(theta))
+    v_tb = taylor_bubble_velocity(rho_g, rho_l, d_o, d_i) * inclination_factor(theta)
+    v_ann = annular_transition_velocity(rho_g, rho_l, sigma)
+    v_ms = dispersed_bubble_velocity(rho_g, rho_l, mu_l, sigma, d_o - d_i)
+    dr = rho_l - rho_g
     ctx = _Ctx(
-        v_sl=v_sl,
-        v_d_bubbly=harmathy_rise_velocity(rho_g, rho_l, sigma) * math.sin(math.radians(theta)),
-        v_tb=taylor_bubble_velocity(rho_g, rho_l, d_o, d_i) * inclination_factor(theta),
-        v_annular=annular_transition_velocity(rho_g, rho_l, sigma),
-        v_dispersed=dispersed_bubble_velocity(rho_g, rho_l, mu_l, sigma, d_o - d_i),
+        v_sl=v_sl, v_d_bubbly=v_h, v_tb=v_tb, v_annular=v_ann, v_dispersed=v_ms,
+        d_v_d_bubbly=-0.25 * v_h / dr, d_v_tb=-0.5 * v_tb / dr,
+        d_v_annular=v_ann * (-0.25 / dr - 0.5 / rho_g), d_v_dispersed=-0.446 * v_ms / dr,
     )
     first, switches = ctx.breakpoints()
-    regimes = [first] + [r for _, r, _ in switches]
+    regimes = [first] + [r for _, r, _, _ in switches]
     # Logistic weights for the coefficient blend at every switch. At the bubbly-slug switch
     # bubbly and slug share C0 and the ramped v_d, so the logistic there is the identity;
     # the regime name takes a hard step at that switch instead.
-    w_logistic = [logistic((v_sg - v_tr) / (BLEND_WIDTH * v_tr)) for v_tr, _, _ in switches]
-    weights = [(1.0 if v_sg > v_tr else 0.0) if hard else w for w, (v_tr, _, hard) in zip(w_logistic, switches)]
+    w_logistic = [logistic((v_sg - v_tr) / (BLEND_WIDTH * v_tr)) for v_tr, _, _, _ in switches]
+    weights = [(1.0 if v_sg > v_tr else 0.0) if hard else w for w, (v_tr, _, hard, _) in zip(w_logistic, switches)]
+    # weight derivatives: x = (v_sg - v_tr)/(BLEND_WIDTH v_tr); dw/dv_sg and dw/drho_g (through v_tr)
+    dw_dv = [w * (1.0 - w) / (BLEND_WIDTH * v_tr) for w, (v_tr, _, _, _) in zip(w_logistic, switches)]
+    dw_drho = [-w * (1.0 - w) * v_sg / (BLEND_WIDTH * v_tr * v_tr) * d_tr
+               for w, (v_tr, _, _, d_tr) in zip(w_logistic, switches)]
 
     def blended(alpha: float) -> tuple[float, float, float]:
-        c0, v_d, dvd = ctx.coefficients(first, alpha)
+        c0, v_d, dvd, _ = ctx.coefficients(first, alpha)
         prev = (c0, v_d, dvd)
         for w, reg in zip(w_logistic, regimes[1:]):
             nxt = ctx.coefficients(reg, alpha)
             c0 += w * (nxt[0] - prev[0])
             v_d += w * (nxt[1] - prev[1])
             dvd += w * (nxt[2] - prev[2])
-            prev = nxt
+            prev = nxt[:3]
         return c0, v_d, dvd
+
+    def sensitivities(alpha: float) -> tuple[float, float]:
+        """(dalpha/dv_sg at fixed rho_g, dalpha/drho_g at fixed mass rates) by implicit
+        differentiation of alpha (C0 v_m + v_d) = v_sg (COMPUTED, perf step 2)."""
+        c0, v_d, dvd_a, dvd_r = ctx.coefficients(first, alpha)
+        dc0_dv = dc0_dr = dvd_dv = 0.0
+        prev = (c0, v_d, dvd_a, dvd_r)
+        for w, wv, wr, reg in zip(w_logistic, dw_dv, dw_drho, regimes[1:]):
+            nxt = ctx.coefficients(reg, alpha)
+            dc, dv = nxt[0] - prev[0], nxt[1] - prev[1]
+            c0 += w * dc
+            v_d += w * dv
+            dvd_a += w * (nxt[2] - prev[2])
+            dvd_r += w * (nxt[3] - prev[3]) + dv * wr
+            dc0_dv += dc * wv
+            dc0_dr += dc * wr
+            dvd_dv += dv * wv
+            prev = nxt
+        d = c0 * v_m + v_d + alpha * dvd_a
+        da_dv = (1.0 - alpha * c0 - alpha * (dc0_dv * v_m + dvd_dv)) / d
+        da_dr_explicit = -alpha * (dc0_dr * v_m + dvd_r) / d
+        return da_dv, da_dv * (-v_sg / rho_g) + da_dr_explicit
 
     # Implicit alpha_g (M3-1d): damped fixed point from the bubbly value. The residual
     # alpha - g(alpha) is increasing in alpha (v_d is non-decreasing in alpha), so its
@@ -421,6 +469,8 @@ def holdup(
     bounds = [1.0] + weights + [0.0]
     seg_weights = [bounds[k] - bounds[k + 1] for k in range(len(regimes))]
     k_best = max(range(len(regimes)), key=lambda k: seg_weights[k])
+    da_dv, da_dr = sensitivities(alpha)
     return Holdup(
-        v_sg / v_g, regimes[k_best], c0, v_d, v_m, v_g, sigma, seg_weights[k_best], iterations, tuple(warnings)
+        v_sg / v_g, regimes[k_best], c0, v_d, v_m, v_g, sigma, seg_weights[k_best], iterations, tuple(warnings),
+        dalpha_dv_sg=da_dv, dalpha_drho_g=da_dr,
     )

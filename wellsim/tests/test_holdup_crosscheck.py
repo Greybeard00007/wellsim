@@ -254,6 +254,56 @@ def test_slug_spans_at_least_a_decade_at_v_sl_one():
     assert min(slug) < 0.8 and max(slug) > 15.0
 
 
+# --- perf step 2: analytic holdup sensitivity against Richardson (tests only) ---------------
+
+def richardson_alpha_sensitivity(closure, w_g, v_sl, rho_g, rho_l, mu_l, sigma, d_o, d_i, theta, area,
+                                 h_rel=1e-4):
+    """dalpha_g/drho_g at fixed mass rates by central differences at h and h/2 with
+    Richardson extrapolation (error O(h^4)); the routine the model used before the
+    analytic derivative (perf pass step 2). Kept in the tests only."""
+
+    def alpha_at(r):
+        return closure(w_g / (r * area), v_sl, r, rho_l, mu_l, sigma, d_o, d_i, theta).alpha_g
+
+    h = h_rel * rho_g
+    d1 = (alpha_at(rho_g + h) - alpha_at(rho_g - h)) / (2.0 * h)
+    d2 = (alpha_at(rho_g + 0.5 * h) - alpha_at(rho_g - 0.5 * h)) / h
+    return (4.0 * d2 - d1) / 3.0
+
+
+@pytest.mark.parametrize("theta", [90.0, 30.0], ids=["vertical", "30deg"])
+@pytest.mark.parametrize("d_o", DIAMETERS, ids=[f"{d:g}in" for d in DIAMETERS])
+@pytest.mark.parametrize("v_sl", [0.2, 1.0, 5.0])
+def test_analytic_sensitivity_matches_richardson_on_the_sweeps(v_sl, d_o, theta):
+    # COMPUTED (perf step 2): the closure's implicit-differentiation derivative
+    # dalpha_g/drho_g at fixed mass rates equals the Richardson central difference to 1e-6
+    # relative on the 24 sweeps (400 points each, three gas densities), away from the ramp
+    # kinks at alpha_g 0.25 and 0.52 where a finite difference straddling the kink is not
+    # the one-sided derivative.
+    area = math.pi / 4.0 * (d_o / 12.0) ** 2
+    n = 0
+    for rho_g in (0.075, 1.0, 5.0):
+        for v in np.geomspace(0.01, 200.0, 400):
+            hd = holdup(float(v), v_sl, rho_g, RHO_L, MU_L, SIGMA, d_o, 0.0, theta)
+            if min(abs(hd.alpha_g - 0.25), abs(hd.alpha_g - 0.52)) < 1e-5:
+                continue
+            r = richardson_alpha_sensitivity(holdup, float(v) * rho_g * area, v_sl, rho_g, RHO_L, MU_L, SIGMA,
+                                             d_o, 0.0, theta, area)
+            assert abs(hd.dalpha_drho_g - r) <= 1e-6 * max(abs(r), 1e-9), (v, rho_g, hd.regime, hd.dalpha_drho_g, r)
+            n += 1
+    assert n > 1150
+
+
+def test_analytic_sensitivity_chain_rule():
+    # dalpha/drho_g = dalpha/dv_sg (-v_sg/rho_g) + explicit part; in annular flow (C0 = 1,
+    # v_d = 0, far from switches) alpha = v_sg/v_m exactly, so dalpha/dv_sg = v_sl/v_m^2 and
+    # the explicit part vanishes (COMPUTED).
+    hd = _df(100.0, 1.0)
+    assert hd.regime == "annular"
+    assert hd.dalpha_dv_sg == pytest.approx(1.0 / 101.0**2, rel=1e-4)
+    assert hd.dalpha_drho_g == pytest.approx(hd.dalpha_dv_sg * (-100.0 / RHO_G), rel=1e-4)
+
+
 # --- hand-check points -------------------------------------------------------------------
 
 HAND_POINTS = [
