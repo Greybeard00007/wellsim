@@ -787,7 +787,9 @@ def _close_arrival_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
     }
     q_cold = temperature["lower_bound"]["q_k_min_bpm"]
     if q_hot is not None and q_cold:
-        gap = abs(q_hot - q_cold) / max(q_hot, q_cold)
+        # convention (CLAUDE.md): relative differences divide by the SMALLER value, so a
+        # gap reads as how much higher the upper value is
+        gap = abs(q_hot - q_cold) / min(q_hot, q_cold)
         temperature["gap_relative"] = gap
         temperature["gap_bpm"] = q_hot - q_cold
         temperature["note"] = (

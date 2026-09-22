@@ -45,8 +45,8 @@ Open on rw-2, carried forward:
 - The rw-2 temperature brackets, on ks-2 corrected rates: surface 60 degF gives 26.1604
   bbl/min, the Ramey arrival 82.83 degF gives 26.7735, and the geothermal 180 degF gives
   27.9771. So the rw-2 bracket is **2.34%** (surface to arrival) and the rw-1 bracket was
-  **6.94%** (surface to geothermal), both relative to the lower-bound rate; the result
-  object divides by the larger rate and reports 2.29% for the same pair. The figures rw-2
+  **6.94%** (surface to geothermal), both under the project convention of dividing by the
+  smaller value, which `gap_relative` on the result object now follows. The figures rw-2
   first reported, 0.99% and 5.27%, were measured with the pre-ks-2 search and are
   superseded. rw-2 still closes the bracket about threefold, but 2.34% is above the 1%
   search tolerance rather than at it, so rw-3 below is worth doing.
