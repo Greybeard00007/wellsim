@@ -76,7 +76,8 @@ def test_zero_kill_rate_reproduces_the_operating_point(wgr_case):
     assert at["q_k_bpm"] == 0.0 and not at["killed"]
     assert at["nodal"]["operating"]["q"] == r0.gas_rate
     # the static-hold line is always there
-    assert "static_hold" in r1.kill and r1.kill["static_hold"]["ok"] and r1.kill["static_hold"]["margin_psi"] == pytest.approx(200.0)
+    # absolute basis (M3 closeout): 14.7 + 0.052 x 10 x 10,000 - 5,000 = 214.7 psi
+    assert "static_hold" in r1.kill and r1.kill["static_hold"]["ok"] and r1.kill["static_hold"]["margin_psi"] == pytest.approx(214.7)
     assert r1.kill["blount_soeiinah"]["q_bpm"] == 0.0
 
 
@@ -92,9 +93,10 @@ def test_blount_soeiinah_hand_check(examples_dir, capsys):
         kill = km.KillFluid.from_schema(case.dynamic_kill)
         st = km.static_hold(case, kill)
         bs = km.blount_soeiinah(case, kill, km.injection_md(case, None))
-        print(f"\n{name}, 10 ppg: static 0.052 x 10 x {st['tvd_ft']:.0f} ft = {st['p_hydrostatic_psi']:.0f} psi vs p_r "
-              f"{st['p_res_psia']:.0f} psia, margin {st['margin_psi']:+.0f} psi, hold {'OK' if st['ok'] else 'FAILS'}; "
-              f"Blount-Soeiinah rate {bs['q_bpm']:.3f} bbl/min (column at rest {bs['p_static_psia']:.1f} psia)")
+        print(f"\n{name}, 10 ppg: static p_exit {st['p_exit_psia']:.1f} + 0.052 x 10 x {st['tvd_ft']:.0f} ft = "
+              f"{st['p_sandface_static_psia']:.0f} psia vs p_r {st['p_res_psia']:.0f} psia, margin {st['margin_psi']:+.0f} psi, "
+              f"hold {'OK' if st['ok'] else 'FAILS'}; Blount-Soeiinah rate {bs['q_bpm']:.3f} bbl/min "
+              f"(column at rest {bs['p_static_psia']:.1f} psia)")
         for s in bs["segments"]:
             print(f"   {s['conduit']:20s} L {s['length_ft']:8.1f} ft  TVD {s['tvd_ft']:8.1f} ft  v {s['v_ft_s']:7.3f} ft/s  "
                   f"Re {s['re']:10.0f}  f {s['f']:.5f}  dp_hyd {s['dp_hydrostatic_psi']:8.1f}  dp_fric {s['dp_friction_psi']:8.1f} psi")
@@ -114,6 +116,30 @@ def test_blount_soeiinah_hand_check(examples_dir, capsys):
             assert seg[1]["dp_friction_psi"] == pytest.approx(1329.8, abs=1.0)
 
 
+def test_static_hold_absolute_basis_agrees_with_blount_soeiinah(wgr_case, capsys):
+    # M3 closeout: p_exit + 0.052 rho_k TVD against p_r. At 9.6 ppg on the WGR example the
+    # gauge basis failed by 8 psi while the Blount-Soeiinah column at rest (which includes the
+    # 14.7 psia exit) already held; on the absolute basis both say "holds" (margin +6.7 psi,
+    # rate 0). A subsea exit at 680 psia passes at 9 ppg where the gauge basis failed by 320.
+    case = with_kill(wgr_case, 9.6, find_min_rate=False)
+    kill = km.KillFluid.from_schema(case.dynamic_kill)
+    st = km.static_hold(case, kill)
+    bs = km.blount_soeiinah(case, kill, km.injection_md(case, None))
+    print(f"\n9.6 ppg: p_exit {st['p_exit_psia']} + {st['p_hydrostatic_psi']:.1f} = {st['p_sandface_static_psia']:.1f} psia vs "
+          f"{st['p_res_psia']:.0f}: margin {st['margin_psi']:+.1f} psi, hold {st['ok']}; Blount-Soeiinah {bs['q_bpm']:.2f} bbl/min")
+    assert st["margin_psi"] == pytest.approx(14.7 + 0.052 * 9.6 * 10000.0 - 5000.0)
+    assert st["ok"] and bs["q_bpm"] == 0.0 and bs["static_exceeds_p_res"]
+    d = wgr_case.model_dump()
+    d["exit"]["ambient_pressure"] = 680.0
+    d["dynamic_kill"] = {"rho_k": 9.0, "find_min_rate": False, **KILL}
+    subsea = Case(**d)
+    st2 = km.static_hold(subsea, km.KillFluid.from_schema(subsea.dynamic_kill))
+    assert st2["p_exit_psia"] == 680.0 and st2["ok"] and st2["margin_psi"] == pytest.approx(680.0 + 4680.0 - 5000.0)
+    assert 0.052 * 9.0 * 10000.0 < 5000.0  # the gauge basis would have failed
+    r = solve(subsea)
+    assert r.kill["static_hold"]["ok"] and not any("dynamically dead only" in w for w in r.warnings)
+
+
 # --- 5e. static hold and the warning ------------------------------------------------------------------------
 
 @pytest.mark.parametrize("rho_k, hold", [(9.0, False), (12.0, True)])
@@ -122,7 +148,7 @@ def test_static_hold_warning_and_finite_kill_rate(wgr_case, rho_k, hold):
     r = solve(case)
     k = r.kill
     assert k["static_hold"]["ok"] is hold
-    assert k["static_hold"]["margin_psi"] == pytest.approx(0.052 * rho_k * 10000.0 - 5000.0)
+    assert k["static_hold"]["margin_psi"] == pytest.approx(14.7 + 0.052 * rho_k * 10000.0 - 5000.0)
     q = k["q_k_min"]["q_k_min_bpm"]
     assert q is not None and math.isfinite(q) and q > 0.0
     has_warning = any("dynamically dead only" in w for w in r.warnings)
