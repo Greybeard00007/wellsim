@@ -72,6 +72,8 @@ to make it pass.
 - The solver raises rather than clamps: Mach > 1 outside the choke logic raises
   SupersonicError; correlations warn but never clamp inputs.
 - Report numbers faithfully; state what was and was not verified.
+- The kill rate is found from the continuous minimum of the outflow-minus-inflow
+  residual, never from a scan; a scan under-reports the kill rate.
 - Every table printed for the owner fits in 80 columns. Split a wide table into two
   narrower ones, or print one case per block; never let a row wrap.
 - Every end-of-step summary is also written to `out/last_summary.md` (`out/` is
@@ -98,70 +100,56 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "M2.5-5: default beta decided" on top of `6ce0b88`. 561 tests: 560 run by default in
-25 to 140 s depending on machine load, plus one wall-time test behind `-m perf`.
-Gate G1 (gas VLP) holds against a published Cullender-Smith example (0.03%) and a
-nine-well field table; the nine wells are pinned bit-for-bit on the profile path.
+HEAD: "M3 closed: static hold on absolute basis, handoff" on top of `ea3e509` (M3-4).
+Tests: 670 in the default run (about 3 min; the kill tests take half of it), 1 behind
+`-m perf` (wall-time budget), 1 behind `-m slow` (the rho_k kill sweep, about 6 min).
+Gate G1 (gas VLP) holds against the Cullender-Smith example and the nine-well table.
 
-Completed 21 Sep 2026 (M2.5 series), each with its proving test:
-- M2.5-1 partial-penetration pseudo-skin (Papatzacos, `core/ipr/partial_penetration.py`):
-  owner hand value 15.46 to 0.01% and Brons-Marting cross-check 2.8%, both VERIFIED
-  against Lu et al. 2010; mechanical skin scaled by h/h_p; D keeps h_p^2.
-- M2.5-2 ideal-gas cp(T) from a gravity pseudo-composition (`core/pvt/heat_capacity.py`,
-  NIST WebBook data, fits < 0.1%): owner hand values k0 1.270 and 1.30; `Exit.k_override`
-  reproduces the old constant 1.28.
-- M2.5-3a real-gas thermodynamics from analytic DAK partials (`core/pvt/real_gas_thermo.py`:
-  h_dep, cp, cv, mu_JT, sound speed, entropy): NIST methane gates, true critical point
-  (DAK accuracy) and Sutton (regression), departure 6/11%, mu_JT 5/10%, sound speed
-  2.4/2.5%, throttle 2.0/4.5 K, entropy 0.8/1.2%.
-- M2.5-3b adiabatic energy equation in the march (default `temperature.model`), choke at
-  the adiabatic sound speed, isenthalpic sandface throttle: Fanno choking length within
-  0.5% and temperature profile within 0.1% from M 0.2 and 0.5; total enthalpy drift
-  < 0.01 K per march. `model: profile` is the pre-3b path bit-for-bit.
-- Nodal solve in pwf space (f = pwf_vlp(q_ipr(pwf)) - pwf, IPR capped at its maximum,
-  outflow "not evaluable" above the reservoir-pressure ceiling; f jump raises NodalError):
-  pwf and rate spaces agree to 1e-6; rate space kept one release behind `nodal_space`.
-- M2.5-4 sudden area changes (`core/vlp/area_change.py`): Borda-Carnot expansion (low-Mach
-  loss to 1e-4), Crane K_c = 0.5 (1 - beta^2) contraction with isentropic deceleration:
-  isentropic nozzle from M 0.3 matches A/A* within 0.1% (ratios 1.5, 2; ratio 3 chokes).
-- Exit discharge coefficient `exit.cd` (default 1.0, warning when a restricted exit leaves
-  it unset); the exit restriction is entered as a sudden contraction (Crane loss only at
-  cd = 1). Restricted-exit rates fell about 2x against the old throat-pressure start.
+M3 (multiphase), completed 21 to 22 Sep 2026, each with its proving test:
+- M3-1 drift-flux holdup closure (`core/vlp/holdup.py`): Zuber-Findlay with Hasan-Kabir
+  coefficients, slug drift ramped from the Harmathy to the Taylor-bubble velocity over
+  alpha_g 0.25 to 0.52, logistic blends at the other switches, churn needs v_m > v_ms.
+  Proof: the bubbly and slug hand points (`test_hand_check_points`) and the 24 monotone
+  sweeps over v_sl, diameter and inclination (`test_holdup_crosscheck.py`).
+- M3-2 two-phase adiabatic march (`core/vlp/two_phase.py`, a `model` hook on `march()`):
+  mixture density and friction, slip momentum flux, mass-weighted energy with the liquid
+  pressure term, mixture area changes, choke at the 2x2 singular point. Proof: the 200 gpm
+  liquid limit (Re 211,011, Colebrook f 0.0170, 381 psi friction at 0.0006 in) and the
+  1e-6 gas limit on two choked examples (`test_two_phase.py`).
+- M3-3 liquid inflow and gas-liquid nodal (`core/solver_two_phase.py`, `liquid_inflow`
+  wgr/pi): every root returned and tagged by the derivative test, unstable roots warned.
+  Proof: the two-root WGR case at p_r 4,000 psia (`test_nodal_two_phase.py`). Examples
+  `gas_water_wgr`, `gas_water_pi`.
+- M3-4 dynamic kill (`core/kill.py`, `dynamic_kill` block): q_k_min from the continuous
+  minimum of the residual, Blount-Soeiinah rate and static hold (absolute basis,
+  p_exit + 0.052 rho_k TVD) always reported, two-leg march with injection at z_inj.
+  Proof: the big-bore Blount-Soeiinah hand check (72.15 bbl/min, per-segment Re, f and
+  pressure terms) and the rho_k sweep, monotone and above Blount-Soeiinah on every row
+  (`test_kill.py`, sweep under `-m slow`).
 
-Known biases and rules:
-- DAK departures run a few percent small, so marched temperatures run warm (about 2 to
-  4 K per throttle in the methane checks).
-- The sandface Joule-Thomson throttle is steady-state; early-time exit temperatures are
-  warmer than reported (note fires above 20 degF of cooling).
-- Gas-region rule for every energy-balance inversion (exit, restrictions, area changes):
-  Tpr < 1.05 at Ppr > 1, or Tpr < 0.7 or Z < 0.3 at Ppr <= 1, is refused and treated as
-  Mach > 1, never interpolated. The DAK warm start is used only at Tpr >= 1.
-- Wellbore heat transfer is not modelled: cooling is overstated at low rates.
+Known behaviours:
 - The two-phase choke (singular point of the 2x2 momentum-energy system) sits below the
   Wallis frozen sound speed because the liquid heat capacity makes the gas expansion
   near-isothermal; the ratio tends to 1/sqrt(k). Wallis c_m and Mach are diagnostics.
-- Dense-phase gas-region refusal (known limitation): cold dense exits with Tpr 1.0 to 1.05
-  at high pressure are refused rather than computed; a dense-phase EOS would be needed.
+- Beggs-Brill overpredicts liquid holdup in annular flow (about 5x at 100 ft/s); it is a
+  cross-check in the tests only, never in the model path.
+- At zero gas and zero liquid rate the two-phase outflow is the static liquid column,
+  the q -> 0+ limit of the loaded column, so a loaded well shows its rising crossing.
+- The kill fluid enters at the stream temperature at z_inj; static hold and the
+  Blount-Soeiinah column both include the exit pressure and agree in sign.
+- DAK departures run a few percent small (marched temperatures warm by 2 to 4 K per
+  throttle); the sandface throttle is steady-state; wellbore heat transfer is not
+  modelled; the gas-region rule (Tpr < 1.05 at Ppr > 1, or Tpr < 0.7 or Z < 0.3 at
+  Ppr <= 1) is refused, never interpolated; dense-phase exits are a known limitation.
 - Every table for the owner fits 80 columns; every summary also goes to out/last_summary.md.
 
-- M2.5-5 default non-Darcy beta decided: `auto` = Jones with permeability only, Geertsma
-  when porosity is supplied, named on the result notes (spec open question 2 closed).
-
-Next: M3 multiphase, gates G1/G2. Built: M3-1 (drift-flux holdup closure,
-`core/vlp/holdup.py`: Hasan-Kabir coefficients, slug drift ramp, logistic blends,
-churn needs v_m > v_ms) and M3-2 (two-phase adiabatic march, `core/vlp/two_phase.py`,
-given rates, `outflow_profile(case, pvt, q_gas, w_liquid)`; gas hand-off byte-identical;
-choke at the 2x2 singular point with the Wallis c_m reported) and M3-3 (liquid inflow
-`liquid_inflow` wgr/pi and the gas-liquid nodal solve, `core/solver_two_phase.py`; every
-root returned and tagged; examples `gas_water_wgr`, `gas_water_pi`) and M3-4 (dynamic kill,
-`core/kill.py`, `dynamic_kill` block: q_k_min by the no-roots criterion, Blount-Soeiinah
-rate and static hold always reported; the rho_k sweep test is under `-m slow`, about 7 min).
-Next: gates G1/G2 (docs/validation/G2-lsu-boem.md lists the data needed), then the
-performance pass (two-phase solves run 1.1 to 1.5 s, a kill-rate search 10 to 30 s).
-
-Still open (details in `docs/TODO-M3.md` and the hand-check list in `docs/PROVENANCE.md`):
-Firoozabadi-Katz curve-fit attribution; Hasan-Kabir heat transfer; gradual tapers (every
-area change is sudden); inverse mode (back out kh from an observed rate or shut-in pressure
-with only a schematic, survey and DDRs). Gating M4, not M3: the black-oil hand checks
-(Standing, Vasquez-Beggs). Gating Monte Carlo (M7), not M3: the performance pass (the
-parted-tubing case runs 0.7 s quiet, over 1 s loaded).
+Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
+- G1/G2 gate tests for the multiphase march, pending the LSU/BOEM data
+  (`docs/validation/G2-lsu-boem.md` lists the fields needed).
+- Black-oil hand checks (Standing, Vasquez-Beggs) gate M4.
+- Performance pass before Monte Carlo, now including the two-phase solves (1.1 to 1.5 s)
+  and the kill-rate search (10 to 30 s).
+- Hasan-Kabir heat transfer; gradual tapers; inverse mode (kh from an observed rate or
+  shut-in pressure); relief-well hydraulics and injection temperature; two-phase critical
+  flow beyond HEM (Henry-Fauske); mud rheology in the liquid friction.
+- Hand checks: Taitel v_ms constants, bubbly sin(theta), Firoozabadi-Katz attribution.

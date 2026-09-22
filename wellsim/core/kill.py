@@ -30,8 +30,10 @@ Reported with every kill rate:
     Blount-Soeiinah rate (MEMORY attribution: Blount and Soeiinah, World Oil 1981, the
     dynamic-kill rate at which the single-phase kill column from z_inj to the exit,
     hydrostatic plus Moody friction, matches the reservoir pressure at the sandface).
-    Static hold: 0.052 rho_k TVD_res against p_r, margin in psi; when it fails the
-    result carries the warning "dynamically dead only".
+    Static hold on an absolute basis: p_exit + 0.052 rho_k TVD_res against p_r (psia),
+    margin in psi; when it fails the result carries the warning "dynamically dead only".
+    The Blount-Soeiinah column at rest is the same quantity (the exit pressure plus the
+    exact hydrostatic), so the two verdicts agree in sign.
 """
 
 from __future__ import annotations
@@ -131,11 +133,15 @@ def injection_md(case: "Case", z_inj_tvd: float | None) -> float:
 
 
 def static_hold(case: "Case", kill: KillFluid) -> dict[str, Any]:
-    """0.052 rho_k TVD_res against p_r (ambient excluded, conservative)."""
+    """Absolute basis (M3 closeout): p_exit + 0.052 rho_k TVD_res against p_r (psia), with
+    p_exit the case exit pressure, so a subsea exit counts. Margin in psi."""
     tvd = case.well.md_to_tvd(case.reservoir.depth_md)
+    p_exit = case.exit.ambient_pressure
     p_hyd = PSI_PER_PPG_FT * kill.rho_ppg * tvd
-    margin = p_hyd - case.reservoir.pressure
-    return {"rho_k_ppg": kill.rho_ppg, "tvd_ft": tvd, "p_hydrostatic_psi": p_hyd, "p_res_psia": case.reservoir.pressure,
+    p_sandface = p_exit + p_hyd
+    margin = p_sandface - case.reservoir.pressure
+    return {"rho_k_ppg": kill.rho_ppg, "tvd_ft": tvd, "p_exit_psia": p_exit, "p_hydrostatic_psi": p_hyd,
+            "p_sandface_static_psia": p_sandface, "p_res_psia": case.reservoir.pressure,
             "margin_psi": margin, "ok": margin >= 0.0}
 
 
@@ -465,8 +471,9 @@ def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float
     st = static_hold(case, kill)
     if not st["ok"]:
         warnings.append(
-            f"static hold fails: 0.052 x {kill.rho_ppg:g} ppg x {st['tvd_ft']:.0f} ft = {st['p_hydrostatic_psi']:.0f} psi "
-            f"against p_r {st['p_res_psia']:.0f} psia (margin {st['margin_psi']:.0f} psi): dynamically dead only"
+            f"static hold fails: p_exit {st['p_exit_psia']:.1f} + 0.052 x {kill.rho_ppg:g} ppg x {st['tvd_ft']:.0f} ft = "
+            f"{st['p_sandface_static_psia']:.0f} psia against p_r {st['p_res_psia']:.0f} psia "
+            f"(margin {st['margin_psi']:.0f} psi): dynamically dead only"
         )
     bs = blount_soeiinah(case, kill, md_inj)
     out: dict[str, Any] = {

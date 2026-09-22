@@ -341,3 +341,9 @@ byte-identical (test_gas_handoff_is_byte_identical_to_the_solver, three examples
 | Static hold: 0.052 rho_k TVD_res against p_r (ambient excluded), margin in psi; warning "dynamically dead only" when it fails; never reported without | owner's rule | COMPUTED (0.052 is the owner's constant; exact 0.05195). |
 | WGR example (6 in, 10,000 ft, p_r 5,000 psia, WGR 20), sandface injection: 9 ppg static fails by 320 psi, Blount-Soeiinah 23.8, q_k_min 41.5 bbl/min; 12 ppg holds by 1,240 psi, q_k_min 27.5; 16 ppg holds by 3,320 psi, q_k_min 19.4; 12 ppg injected at 5,000 ft TVD: Blount-Soeiinah 74.2, q_k_min 61.3 (more than at the sandface: less column doing the work) | | COMPUTED. Full 0.5-ppg sweep in out/last_summary.md (test under the slow marker). |
 | Search cost: 60 to 100 outflow evaluations, 10 to 30 s per density | | COMPUTED; performance pass before Monte Carlo. |
+
+## M3 closeout: static hold on an absolute basis
+
+| Item | Source | Tag |
+|---|---|---|
+| Static hold: p_exit + 0.052 rho_k TVD_res against p_r (psia), p_exit the case exit pressure; margin in psi | owner's rule | COMPUTED. Replaces the gauge-basis line of M3-4. On the WGR example at 9.6 ppg the hold now passes by 6.7 psi and the Blount-Soeiinah rate is 0: the verdicts agree in sign (the column at rest is the same quantity). Subsea-exit test: p_exit 680 psia, 9 ppg, 10,000 ft, p_r 5,000: passes by 360 psi where the gauge basis failed by 320. |

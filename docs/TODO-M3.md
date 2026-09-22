@@ -1,5 +1,8 @@
 # Carried into M3
 
+**M3 complete (22 Sep 2026): M3-1 holdup closure, M3-2 two-phase march, M3-3 liquid inflow
+and gas-liquid nodal, M3-4 dynamic kill. Open items carried into `docs/TODO-M4.md`.**
+
 Physics deferred during M2, in priority order. Each item names the warning the solver
 emits today so the placeholder can be retired when the item lands.
 

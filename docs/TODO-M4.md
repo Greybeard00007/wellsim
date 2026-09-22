@@ -1,0 +1,54 @@
+# Carried into M4 and beyond
+
+M3 (multiphase: holdup closure, two-phase march, gas-liquid nodal, dynamic kill) closed
+22 Sep 2026. Items below are open; each names where the placeholder or gap lives.
+
+## M4: black-oil PVT and oil IPR (gate G3)
+
+- Black-oil hand checks before anything else: Standing (Rs, Pb, Bo) and Vasquez-Beggs
+  against the original papers (`docs/PROVENANCE.md`, hand-check list). These gate M4.
+- Oil IPR (`core/ipr/oil.py`); `Case.liquid` filled from the black-oil PVT instead of the
+  explicit rho_l, mu_l, cp_l, sigma, c_l block; the `black_oil_annulus_kill` example.
+- G3: published blowout-rate cases (Oudeman, Norwegian studies) within 15%.
+
+## Performance pass (separate item, before Monte Carlo in M7)
+
+- Dry-gas solves 0.3 s; the parted-tubing case 0.7 s quiet, over 1 s loaded.
+- Two-phase nodal solves 1.1 to 1.5 s (each outflow evaluation is a march with about 300
+  gradient calls, each with five holdup evaluations for the sensitivity).
+- Kill-rate search 10 to 30 s per density (60 to 100 outflow evaluations); the rho_k
+  sweep test runs under `-m slow` (about 6 min).
+- Candidates: cache the DAK state between the gradient and the closure, a cheaper
+  holdup sensitivity away from the ramp, a coarser march tolerance inside the kill
+  search with a final full-tolerance confirmation.
+
+## Gates pending data
+
+- G1/G2 for the multiphase march: `docs/validation/G2-lsu-boem.md` lists the geometry,
+  fluid, rate and measurement fields each LSU/BOEM case needs; no gate tests until the
+  reports are read. Open questions there: air-water runs against the DAK gas PVT, and
+  whether reported gradients are total or frictional.
+
+## Physics deferred
+
+- Hasan-Kabir wellbore heat transfer (the adiabatic march overstates cooling at low rates).
+- Gradual tapers: every area change is sudden (`core/vlp/area_change.py`).
+- Inverse mode: back out kh from an observed rate or shut-in pressure with only a
+  schematic, survey and DDRs.
+- Relief-well hydraulics, pump pressure and injection temperature for the dynamic kill
+  (the M5 `kill` block); the kill fluid now enters at the stream temperature at z_inj.
+- Two-phase critical flow beyond HEM: Henry-Fauske or an equivalent (`core/vlp/two_phase.py`
+  reports the Wallis frozen speed as a diagnostic; the choke is the 2x2 singular point).
+- Mud rheology in the liquid friction: the kill fluid and the formation liquid are
+  Newtonian (`core/kill.py`, `core/vlp/two_phase.py`); the M5 `kill` block already
+  carries a rheology model that the friction does not use yet.
+- Dense-phase gas region (Tpr 1.0 to 1.05 at high Ppr) refused, not computed.
+
+## Hand checks still open
+
+- Taitel, Barnea and Dukler 1980 dispersed-bubble constants (v_ms), first on the list
+  since M3-1e; the 0.52 cap and the annular 3.1.
+- Hasan-Kabir deviated wells: sin(theta) on the bubbly drift; churn C0 = 1.15.
+- Hasan-Kabir 1992 annulus Taylor-bubble coefficients (0.30 + 0.22 d_i/d_o).
+- Firoozabadi-Katz curve-fit attribution.
+- Cullender-Smith primary source and the SPE paper behind the UTP nine-well table.
