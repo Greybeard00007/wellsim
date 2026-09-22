@@ -246,3 +246,13 @@ with the multiphase gradient (M3-2 onward).
   1.2 per the owner's table).
 - Taitel, Barnea and Dukler (1980), AIChE J. 26, 345: the dispersed-bubble line constants
   (4.0, 0.429, 0.089, 0.072, 0.446), the 0.52 cap and the annular 3.1.
+
+## M3-1b: Beggs-Brill cross-check and limit tests (`tests/test_holdup_crosscheck.py`)
+
+| Item | Source | Tag |
+|---|---|---|
+| Beggs-Brill (1973) regime map L1 = 316 lambda^0.302, L2 = 0.0009252 lambda^-2.4684, L3 = 0.10 lambda^-1.4516, L4 = 0.5 lambda^-6.738; H_L(0) = a lambda^b / N_FR^c with (0.98, 0.4846, 0.0868) segregated, (0.845, 0.5351, 0.0173) intermittent, (1.065, 0.5824, 0.0609) distributed; uphill C = (1 - lambda) ln(d lambda^e N_LV^f N_FR^g) with (0.011, -3.768, 3.539, -1.614) segregated, (2.96, 0.305, -0.4473, 0.0978) intermittent, C = 0 distributed; psi = 1 + C [sin 1.8 theta - sin^3(1.8 theta)/3]; transition weight A = (L3 - N_FR)/(L3 - L2); N_LV = 1.938 v_sl (rho_l/sigma)^0.25 | Beggs and Brill, JPT May 1973 (as reproduced in Brill and Mukherjee, SPE Monograph 17) | MEMORY. Tests only, never in the model path. |
+| Cross-check, air-water 6 in vertical, gas fraction: bubbly (0.2, 2.0 ft/s) BB +42.3% above drift-flux, slug (1.0, 1.0) +24.8%, annular (100, 1.0) -3.9%; liquid holdup: -2.6%, -8.9%, +394% | | COMPUTED. Two of three points exceed the owner's 20% band on gas fraction, the third on liquid holdup; pinned as outliers (test_beggs_brill_cross_check_outliers_are_pinned), band not loosened, reported 21 Sep 2026. |
+| Bubbly drift v_d = Harmathy x sin theta | Hasan-Kabir deviated wells, SPEPE Nov 1988 (axial component of the rise velocity) | MEMORY. Added in M3-1b so that horizontal flow gives v_d = 0 in every regime (owner's step-5 property); vertical results unchanged. **NEEDS HAND CHECK** against the deviated-well paper (sin theta, or the slug-type sqrt(sin) (1 + cos)^1.2). |
+| Drift-flux discontinuities at regime switches (v_sl = 1 ft/s: bubbly to slug -16.7%, slug to churn +3.0%, churn to annular +17.9%; v_sl = 30: dispersed bubbly to annular +21.2%) | | COMPUTED, pinned (test_alpha_jumps_at_regime_transitions_are_pinned). The spec's no-discontinuity property fails as the closure stands; reported 21 Sep 2026. |
+| Hand-check points: bubbly v_d 0.81842 ft/s, alpha_g 0.057830; slug v_TB 1.40296 ft/s, alpha_g 0.262953 (air-water, 6 in, vertical) | | COMPUTED by hand from the forms above (test_hand_check_points prints inputs and outputs). |

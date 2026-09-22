@@ -18,7 +18,10 @@ annular (C0 = 1, v_d = 0), where alpha_g = v_sg / v_m.
 Regime coefficients (Hasan and Kabir 1988, SPEPE May 1988 p. 263, and the 1992
 annulus paper; every line MEMORY unless noted, see docs/PROVENANCE.md, M3-1):
 
-    bubbly     C0 = 1.2   v_d = 1.53 [g sigma (rho_l - rho_g) / rho_l^2]^0.25   (Harmathy 1960)
+    bubbly     C0 = 1.2   v_d = 1.53 [g sigma (rho_l - rho_g) / rho_l^2]^0.25 sin theta
+                          (Harmathy 1960; the sin theta is the axial component of the
+                          rise velocity, Hasan-Kabir deviated wells 1988, MEMORY; added in
+                          M3-1b so that horizontal flow has v_d = 0 in every regime)
     slug       C0 = 1.2   v_d = v_TB sqrt(sin theta) (1 + cos theta)^1.2
                           pipe:    v_TB = 0.35 sqrt(g d_o (rho_l - rho_g) / rho_l)
                           annulus: v_TB = (0.30 + 0.22 d_i / d_o) sqrt(g d_o (rho_l - rho_g) / rho_l)
@@ -39,13 +42,22 @@ Transitions, in the order tested:
        and alpha_bubbly < 0.52                      -> dispersed_bubbly (bubbly closure)
        (Taitel et al. 1980 dispersed-bubble line; MEMORY; d is the hydraulic diameter)
     4. alpha_bubbly <= 0.25                          -> bubbly
-       (owner-specified rule; equivalent to Hasan-Kabir's v_sg = 0.429 v_sl + 0.357 v_d)
+       (owner-specified rule; equivalent to Hasan-Kabir's v_sg = 0.429 v_sl + 0.357 v_d
+       at vertical; inclined, the sin theta sits on v_d only, where Hasan-Kabir's
+       deviated-well form multiplies the whole right-hand side)
     5. v_sg > CHURN_VSG_OVER_VSL * v_sl              -> churn, else slug
        (Hasan-Kabir 1988 as recalled from Brill and Mukherjee; MEMORY, NEEDS HAND CHECK;
        the constant is exposed so it can be corrected in one place)
 
 The result carries the regime, the C0 and v_d used, and a warning when the surface
 tension was defaulted. No input is clamped; out-of-range inputs raise ValueError.
+
+Known properties (M3-1b, tests/test_holdup_crosscheck.py): alpha_g is discontinuous
+at every regime switch (piecewise-constant C0 and v_d; air-water 6 in vertical at
+v_sl = 1 ft/s: -17% bubbly to slug, +3% slug to churn, +18% churn to annular), and
+with v_sl -> 0 only annular flow reaches alpha_g = 1; slug and churn saturate below
+1/C0. Beggs-Brill (1973) disagrees by more than 20% on gas fraction at the bubbly and
+slug check points. All reported to the owner; nothing smoothed or loosened.
 """
 
 from __future__ import annotations
@@ -194,7 +206,7 @@ def holdup(
     if v_sg == 0.0:
         return Holdup(0.0, "liquid", 1.0, 0.0, v_m, v_m, sigma, tuple(warnings))
 
-    v_d_bubbly = harmathy_rise_velocity(rho_g, rho_l, sigma)
+    v_d_bubbly = harmathy_rise_velocity(rho_g, rho_l, sigma) * math.sin(math.radians(theta))
     alpha_bubbly, v_g_bubbly = _zuber_findlay(v_sg, v_m, C0_BUBBLY, v_d_bubbly)
 
     if v_sg > annular_transition_velocity(rho_g, rho_l, sigma):
