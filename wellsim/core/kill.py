@@ -14,8 +14,14 @@ datum is
     H_above = [(w_g + w_l) H_form + w_k (h_k(p_inj, T_inj) - TVD_inj/J)] / (w_g + w_l + w_k)
 
 with H_form the formation stream's value (reservoir throttle) and (p_inj, T_inj) the leg-1
-end state; (p_inj, T_inj) is found by a short fixed-point iteration (it enters only through
-h_k). With w_k = 0 the outflow is exactly ``outflow_profile`` (M3-3 path).
+arrival state. The junction closes algebraically (perf pass, step 2): one march from a
+guess gives p_inj; a temperature-only iteration at that pressure solves the balance (the
+mixed stream's total-enthalpy inversion T(p_inj, H) against the mixing rule, one inversion
+per pass, converged to 1e-6 F); one final march with the converged H_above gives the
+profile. The final arrival differs from the balance temperature only through the pressure
+shift between the two marches; that residual is recorded (``junction_residual_degf``,
+0.002 to 0.15 F on the WGR example at 12 ppg) and not iterated. With w_k = 0 the outflow
+is exactly ``outflow_profile`` (M3-3 path).
 
 Kill criterion (owner's rule): the well is dynamically killed at q_k when the nodal solve
 with q_k injected returns no roots (the outflow curve lies above the inflow curve at
@@ -262,20 +268,49 @@ def outflow_with_kill(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, ki
             h_in += (1.0 - x_g) * liq_form.h_l(res.pressure, res.temperature)
         h_form = h_in - tvd_res / J
     p_inj, t_inj = (res.pressure if p_inj_guess is None else p_inj_guess), res.temperature
-    leg1 = None
-    for _ in range(6):
-        h_k = kill.h(p_inj, t_inj) - tvd_inj / J
-        h_above = (w_f * h_form + w_k * h_k) / w_total if w_f > 0.0 else h_k
-        leg1 = tp.outflow_profile(case, pvt, q_gas_mscfd, w_liquid + w_k, liquid=liq_mix, h_total=h_above, md_end=md_inj)
-        if leg1.profile is None or not leg1.profile.ok:
-            leg1.w_liquid = w_liquid
-            leg1.w_kill = w_k
-            return leg1
-        p_new, t_new = leg1.profile.p_end, leg1.profile.t_end
-        done = abs(t_new - t_inj) < t_tol and abs(p_new - p_inj) < 0.5
-        p_inj, t_inj = p_new, t_new
-        if done:
+
+    def h_above_of(p, t):
+        h_k = kill.h(p, t) - tvd_inj / J
+        return (w_f * h_form + w_k * h_k) / w_total if w_f > 0.0 else h_k
+
+    def leg1_march(h_above):
+        return tp.outflow_profile(case, pvt, q_gas_mscfd, w_liquid + w_k, liquid=liq_mix, h_total=h_above, md_end=md_inj)
+
+    # Perf step 2 (junction without re-marching): one march from the guess, then close the
+    # mixing balance at the arrival pressure with a temperature-only iteration (each pass
+    # one enthalpy inversion of the mixed stream at (p_inj, H), no march) to 1e-6 F, then
+    # one final march with the converged H_above. The final arrival differs from the
+    # balance temperature only through the pressure shift between the two marches; that
+    # residual is kept on the result (``junction_residual_degf``, 0.002 to 0.15 F on the
+    # WGR example at 12 ppg, 1e-5 to 3e-5 relative on pwf) and is not iterated further.
+    leg1 = leg1_march(h_above_of(p_inj, t_inj))
+    if leg1.profile is None or not leg1.profile.ok:
+        leg1.w_liquid = w_liquid
+        leg1.w_kill = w_k
+        return leg1
+    p_inj = leg1.profile.p_end
+    t_inj = leg1.profile.t_end
+    segments = flow_path_segments(case.well, case.flow_path, md_res)
+    seg_inj = next((s for s in segments if s.top_md - 1e-9 <= md_inj <= s.bottom_md + 1e-9), segments[-1])
+    geom_inj = tp.geometry_of(seg_inj)
+    h_above = h_above_of(p_inj, t_inj)
+    for _ in range(50):
+        t_new = tp.temperature_from_total_enthalpy_mix(pvt, liq_mix, p_inj, w_g, w_liquid + w_k, geom_inj,
+                                                        h_above + tvd_inj / J, t_inj)
+        h_new = h_above_of(p_inj, t_new)
+        converged = abs(t_new - t_inj) < 1e-6
+        t_inj, h_above = t_new, h_new
+        if converged:
             break
+    leg1 = leg1_march(h_above)
+    if leg1.profile is None or not leg1.profile.ok:
+        leg1.w_liquid = w_liquid
+        leg1.w_kill = w_k
+        return leg1
+    p_inj = leg1.profile.p_end
+    t_arrival = leg1.profile.t_end
+    leg1.junction_residual_degf = t_arrival - t_inj
+    t_inj = t_arrival
     out = leg1
     out.w_liquid = w_liquid
     out.w_kill = w_k

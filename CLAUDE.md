@@ -74,6 +74,8 @@ to make it pass.
 - Report numbers faithfully; state what was and was not verified.
 - The kill rate is found from the continuous minimum of the outflow-minus-inflow
   residual, never from a scan; a scan under-reports the kill rate.
+- Pin evaluations at 1e-6 relative; pin searched or optimized results at the search
+  tolerance. Never pin a search result tighter than its own stopping rule.
 - Every table printed for the owner fits in 80 columns. Split a wide table into two
   narrower ones, or print one case per block; never let a row wrap.
 - Every end-of-step summary is also written to `out/last_summary.md` (`out/` is
