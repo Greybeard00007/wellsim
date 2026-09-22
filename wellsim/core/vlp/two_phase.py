@@ -629,6 +629,7 @@ class Outflow:
     md_inj: float | None = None
     p_inj: float | None = None
     t_inj: float | None = None
+    junction_residual_degf: float | None = None  # perf step 2: arrival T minus the balance's T at z_inj
 
     @property
     def pwf(self) -> float | None:
