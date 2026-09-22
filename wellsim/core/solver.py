@@ -225,6 +225,14 @@ def solve(case: Case) -> Result:
                     "being used at the thin end of its range, check the inputs"
                 )
 
+        if case.liquid is not None and case.liquid_inflow is not None:
+            # M3-3: gas-liquid nodal solve; the dry-gas path below is untouched
+            from wellsim.core.solver_two_phase import solve_two_phase
+
+            result = solve_two_phase(case, pvt, ipr, notes, warnings, t0)
+            result.range_warnings = [str(w) for w in range_warnings]
+            return result
+
         def h_total_for(q: float) -> float:
             """Total enthalpy per lbm at the surface datum (z = 0): inlet enthalpy less the
             potential energy gained from the inflow node (TVD) to the exit."""

@@ -31,10 +31,12 @@ Curve = Callable[[float], "float | None"]
 class Intersection:
     q: float
     pwf: float
-    stable: bool
+    stable: bool  # falling crossing of f(pwf) (equivalently d pwf_vlp/dq > d pwf_ipr/dq)
+    dvlp_dq: float | None = None  # M3-3: d pwf_vlp / d q_g at the root by central difference, psi per Mscf/d
+    dipr_dq: float | None = None  # M3-3: d pwf_ipr / d q_g at the root by central difference
 
     def as_dict(self) -> dict:
-        return {"q": self.q, "pwf": self.pwf, "stable": self.stable}
+        return {"q": self.q, "pwf": self.pwf, "stable": self.stable, "dvlp_dq": self.dvlp_dq, "dipr_dq": self.dipr_dq}
 
 
 @dataclass
@@ -197,13 +199,15 @@ def _root_pwf(f: Callable[[float], float], a: float, fa: float, b: float, fb: fl
 
 def find_operating_point_pwf(
     q_ipr: Callable[[float], float],
-    pwf_vlp: Callable[[float], float],
+    pwf_vlp: Callable[[float], float] | None,
     p_amb: float,
     p_res: float,
     *,
     n_scan: int = 16,
     pressure_tol: float = 0.5,
     rate_tol: float = 1e-3,
+    outflow_pwf: Callable[[float], float] | None = None,
+    derivatives: bool = False,
 ) -> NodalResult:
     """Root of f(pwf) = pwf_vlp(q_ipr(pwf)) - pwf by scan plus Brent in pwf.
 
@@ -211,9 +215,20 @@ def find_operating_point_pwf(
     to 1e-6 psi in pwf and 1e-6 psi in residual, far inside ``pressure_tol``; the result's
     ``residual_psi`` reports the final |f| and a warning is issued if the rate bracket at the
     root is wider than ``rate_tol`` (it never is for a smooth IPR).
+
+    M3-3: ``outflow_pwf`` (a function of the sandface pressure, for outflows whose liquid
+    rate depends on pwf) replaces ``pwf_vlp(q_ipr(pwf))`` when given. ``derivatives`` adds
+    d pwf_vlp/dq and d pwf_ipr/dq at every root by central difference (two extra outflow
+    evaluations per root) and warns if the derivative test disagrees with the crossing
+    direction. Every root is returned; the highest-rate stable one is the operating point.
     """
     if not (0.0 < p_amb < p_res):
         raise ValueError("need 0 < p_amb < p_res")
+    if pwf_vlp is None and outflow_pwf is None:
+        raise ValueError("need pwf_vlp or outflow_pwf")
+
+    def vlp_at(pwf: float):
+        return outflow_pwf(pwf) if outflow_pwf is not None else pwf_vlp(q_ipr(pwf))
     n_scan = max(4, int(n_scan))
     p_scan = [p_amb + (p_res - p_amb) * i / (n_scan - 1) for i in range(n_scan)]
     p_scan[-1] = p_res
@@ -226,14 +241,14 @@ def find_operating_point_pwf(
     def f(pwf: float) -> float:
         if pwf in cache:
             return cache[pwf]
-        v = pwf_vlp(q_ipr(pwf))
+        v = vlp_at(pwf)
         val = math.inf if v is None else v - pwf
         cache[pwf] = val
         return val
 
     for pwf in p_scan:
         q = q_ipr(pwf)
-        v = pwf_vlp(q)
+        v = vlp_at(pwf)
         q_vals.append(q)
         vlp_vals.append(None if (v is None or not math.isfinite(v)) else v)
         cache[pwf] = math.inf if (v is None or not math.isfinite(v)) else v - pwf
@@ -264,6 +279,29 @@ def find_operating_point_pwf(
             root = brent(f, pa, pb, fa=fa, fb=fb, xtol=1e-6, rtol=1e-12, ftol=1e-6)
         intersections.append(Intersection(q_ipr(root), root, stable))
 
+    if derivatives and intersections:
+        tagged: list[Intersection] = []
+        dp = max(1e-3 * (p_res - p_amb), 1e-3)
+        for i in intersections:
+            pa, pb = max(p_amb, i.pwf - dp), min(p_res, i.pwf + dp)
+            qa, qb = q_ipr(pa), q_ipr(pb)
+            va, vb = vlp_at(pa), vlp_at(pb)
+            ok = (va is not None and vb is not None and math.isfinite(va) and math.isfinite(vb) and qa != qb)
+            if not ok:
+                warnings.append(f"derivatives at the root pwf {i.pwf:.1f} psia not evaluable (outflow not finite on both sides)")
+                tagged.append(i)
+                continue
+            dvlp = (vb - va) / (qb - qa)
+            dipr = (pb - pa) / (qb - qa)
+            stable_d = dvlp > dipr
+            if stable_d != i.stable:
+                warnings.append(
+                    f"stability by derivatives (d pwf_vlp/dq {dvlp:.4g} vs d pwf_ipr/dq {dipr:.4g} psi per Mscf/d) "
+                    f"disagrees with the crossing direction at pwf {i.pwf:.1f} psia; the derivative test is used"
+                )
+            tagged.append(Intersection(i.q, i.pwf, stable_d, dvlp, dipr))
+        intersections = tagged
+
     if not intersections:
         if f_vals[-1] >= 0.0:
             status = "no_flow"
@@ -279,6 +317,12 @@ def find_operating_point_pwf(
             f"{len(intersections)} intersections found; {len(stable_ones)} stable, "
             f"{len(intersections) - len(stable_ones)} unstable"
         )
+    for i in intersections:
+        if not i.stable and stable_ones:
+            warnings.append(
+                f"unstable root at q {i.q:.1f} Mscf/d, pwf {i.pwf:.1f} psia (below it the well loads and dies); "
+                "the operating point reported is the highest-rate stable root"
+            )
     if stable_ones:
         op = max(stable_ones, key=lambda i: i.q)
         status = "ok"
