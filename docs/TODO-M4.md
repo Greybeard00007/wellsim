@@ -3,6 +3,21 @@
 M3 (multiphase: holdup closure, two-phase march, gas-liquid nodal, dynamic kill) closed
 22 Sep 2026. Items below are open; each names where the placeholder or gap lives.
 
+## Now: inverse mode (done 22 Sep 2026)
+
+Pulled ahead of M4 because M4 is gated on hand checks; inverse mode is a prerequisite
+for Monte Carlo.
+
+- Done: effective kh from an observed rate (the forward nodal operating point equals the
+  observation; h, skin and p_r fixed; Brent in ln kh to 0.5% on q_g) and p_r from a
+  shut-in wellhead pressure through a static real-gas column (`core/inverse.py`, the
+  `observed` case block, `tests/test_inverse.py`). Each result carries dq_g/d(ln kh) and
+  the kh range for q_g +/- 20% (elasticity about 0.3 on both examples: a 20% rate error
+  is a factor 1.9 on kh).
+- Open: no published inverse case (a field rate with a known kh) is wired in; q_l in
+  'pi' mode is refused (J is coupled to the unknown pwf); the SIWHP inverse has no
+  liquid leg and no afterflow model; inversion cost is 10 to 26 forward solves.
+
 ## M4: black-oil PVT and oil IPR (gate G3)
 
 - Black-oil hand checks before anything else: Standing (Rs, Pb, Bo) and Vasquez-Beggs
@@ -41,8 +56,6 @@ Timings before the pass, for the record:
 
 - Hasan-Kabir wellbore heat transfer (the adiabatic march overstates cooling at low rates).
 - Gradual tapers: every area change is sudden (`core/vlp/area_change.py`).
-- Inverse mode: back out kh from an observed rate or shut-in pressure with only a
-  schematic, survey and DDRs.
 - Relief-well hydraulics, pump pressure and injection temperature for the dynamic kill
   (the M5 `kill` block); the kill fluid now enters at the stream temperature at z_inj.
 - Two-phase critical flow beyond HEM: Henry-Fauske or an equivalent (`core/vlp/two_phase.py`

@@ -26,6 +26,7 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   nodal.py             pwf-space root of pwf_vlp(q_ipr(pwf)) - pwf; every root returned and tagged
   solver.py            solve(case) -> Result, pure; solver_two_phase.py the gas-liquid nodal (M3-3)
   kill.py              dynamic kill with a Newtonian kill fluid (M3-4)
+  inverse.py           inverse mode: kh from an observed rate, p_r from SIWHP (observed block)
   numerics.py          own brent()/bracket (no scipy in the solver path)
 wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml
 wellsim/tests/         pytest; every expected value carries a provenance tag
@@ -100,10 +101,19 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "Perf pass closed" on top of `6d1e0e9` (perf: closed-form closure solve).
-Tests: 725 in the default run (about 90 s), 1 behind `-m perf` (wall-time budget),
+HEAD: "Inverse mode: kh from rate, p_r from SIWHP" on top of `a50c364` (Perf pass closed).
+Tests: 736 in the default run (about 130 s), 1 behind `-m perf` (wall-time budget),
 1 behind `-m slow` (the rho_k kill sweep, 75 s). Perf pins in `tests/test_perf_pins.py`.
 Gate G1 (gas VLP) holds against the Cullender-Smith example and the nine-well table.
+
+Inverse mode (22 Sep 2026, `core/inverse.py`, `observed` case block): `invert(case)` returns
+an InverseResult (value, observation, fixed inputs, statement, a case copy with the value
+set). kh from an observed rate is Brent in ln kh on the forward solve over 1e-2 to 1e6 md-ft
+(top stepped down a decade at a time when not evaluable), 0.5% on q_g and on kh, with
+dq_g/d(ln kh) and the kh range for q_g +/- 20% (exact when bounds are given, linearised
+always). p_r from SIWHP is a static real-gas column (RK4 in TVD, geothermal linear in TVD);
+liquid cases are refused. Proof: the two kh round trips (0.03% and 0.06%), the SIWHP round
+trip (machine precision), the 12 ppg kill rate from the inverted case (+0.002%).
 
 M3 (multiphase), completed 21 to 22 Sep 2026, each with its proving test:
 - M3-1 drift-flux holdup closure (`core/vlp/holdup.py`): Zuber-Findlay with Hasan-Kabir
@@ -138,13 +148,17 @@ Known behaviours:
   (Tpr < 1.05 at Ppr > 1, or Tpr < 0.7 or Z < 0.3 at Ppr <= 1) is refused, never interpolated.
 
 Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
+- Inverse mode (kh from an observed rate, p_r from a shut-in wellhead pressure) was
+  pulled ahead of M4 because M4 is gated on hand checks; inverse mode is a prerequisite
+  for Monte Carlo. Done 22 Sep 2026; Monte Carlo on kh is the next lever (the elasticity
+  dlnq/dlnkh is about 0.3 on both examples).
 - G1/G2 gate tests for the multiphase march, pending the LSU/BOEM data
   (`docs/validation/G2-lsu-boem.md` lists the fields needed).
 - Black-oil hand checks (Standing, Vasquez-Beggs) gate M4.
 - Performance pass done (22 Sep 2026): dry gas 0.30 s, WGR nodal 0.55 s, kill search
   5.6 s, 19-row sweep 75 s. One lever open: a warm-started kill search for kill-rate
   Monte Carlo.
-- Hasan-Kabir heat transfer; gradual tapers; inverse mode (kh from an observed rate or
-  shut-in pressure); relief-well hydraulics and injection temperature; two-phase critical
-  flow beyond HEM (Henry-Fauske); mud rheology in the liquid friction.
+- Hasan-Kabir heat transfer; gradual tapers; relief-well hydraulics and injection
+  temperature; two-phase critical flow beyond HEM (Henry-Fauske); mud rheology in the
+  liquid friction.
 - Hand checks: Taitel v_ms constants, bubbly sin(theta), Firoozabadi-Katz attribution.

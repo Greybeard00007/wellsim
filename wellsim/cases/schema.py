@@ -17,7 +17,9 @@ from wellsim.cases.quantities import (
     DPressure,
     Fraction,
     GasOilRatio,
+    GasRate,
     Length,
+    LiquidRate,
     MudWeight,
     Permeability,
     Power,
@@ -460,6 +462,50 @@ class Kill(WellsimModel):
     available_hhp: Annotated[Power, Field(gt=0)]
 
 
+# --- observations (inverse mode) --------------------------------------------------
+
+class ObservedRate(WellsimModel):
+    """An observed blowout rate, for the kh inverse (`core/inverse.py`). q_g is the gas
+    rate the forward nodal solve must reproduce; q_g_low / q_g_high are optional bounds
+    on the observation (both or neither) and are inverted alongside it."""
+    q_g: Annotated[GasRate, Field(gt=0, description="Observed gas rate, Mscf/d")]
+    q_l: Optional[Annotated[LiquidRate, Field(ge=0)]] = Field(
+        default=None, description="Observed liquid rate, stb/d; with liquid_inflow mode 'wgr' it sets the WGR"
+    )
+    q_g_low: Optional[Annotated[GasRate, Field(gt=0)]] = Field(default=None, description="Lower bound on q_g, Mscf/d")
+    q_g_high: Optional[Annotated[GasRate, Field(gt=0)]] = Field(default=None, description="Upper bound on q_g, Mscf/d")
+
+    @model_validator(mode="after")
+    def _check(self) -> "ObservedRate":
+        if (self.q_g_low is None) != (self.q_g_high is None):
+            raise ValueError("observed.rate needs both q_g_low and q_g_high, or neither")
+        if self.q_g_low is not None and not (self.q_g_low < self.q_g < self.q_g_high):
+            raise ValueError("observed.rate needs q_g_low < q_g < q_g_high")
+        return self
+
+
+class ObservedSIWHP(WellsimModel):
+    """A shut-in wellhead pressure, for the p_r inverse through a static real-gas column."""
+    pressure: Annotated[Pressure, Field(gt=0, description="Shut-in wellhead pressure, psia")]
+    surface_temperature: Annotated[Temperature, Field(
+        gt=-100, description="Wellhead temperature of the shut-in column, degF; the geothermal profile is linear "
+        "in TVD from here to the reservoir temperature at the datum"
+    )]
+    time_note: str = Field(default="", description="Shut-in time or stabilisation note; empty is warned")
+
+
+class Observed(WellsimModel):
+    """Exactly one observation: a rate (kh inverse) or a shut-in wellhead pressure (p_r inverse)."""
+    rate: Optional[ObservedRate] = None
+    siwhp: Optional[ObservedSIWHP] = None
+
+    @model_validator(mode="after")
+    def _check(self) -> "Observed":
+        if (self.rate is None) == (self.siwhp is None):
+            raise ValueError("observed needs exactly one of rate or siwhp")
+        return self
+
+
 # --- options --------------------------------------------------------------------
 
 VlpCorrelation = Literal[
@@ -540,6 +586,12 @@ class Case(WellsimModel):
     dynamic_kill: Optional[DynamicKill] = Field(
         default=None, description="M3-4: dynamic kill of the blowing well with a Newtonian kill fluid"
     )
+    observed: Optional[Observed] = Field(
+        default=None,
+        description="Inverse mode: an observed rate (kh from the forward nodal solve) or a shut-in wellhead "
+        "pressure (p_r from a static gas column). The forward solve ignores it; core/inverse.py returns a "
+        "case copy with the inverted value set",
+    )
     options: Options = Field(default_factory=Options)
 
     def md_to_tvd_safe(self, md: float) -> float:
@@ -559,6 +611,13 @@ class Case(WellsimModel):
                 raise ValueError("dynamic_kill.z_inj (TVD) cannot be below the sandface")
         if self.liquid_inflow is not None and self.liquid is None:
             raise ValueError("liquid_inflow needs the liquid block (rho_l, mu_l, cp_l, sigma, c_l)")
+        if self.observed is not None and self.observed.rate is not None:
+            # the rate inverse holds h, skin and p_r fixed: each must be an explicit input,
+            # never the schema default (skin defaults to 0 for forward cases only)
+            if "skin" not in self.reservoir.model_fields_set:
+                raise ValueError("observed.rate: reservoir.skin must be given explicitly (the kh inverse holds it fixed)")
+            if self.observed.rate.q_l is not None and self.liquid_inflow is None:
+                raise ValueError("observed.rate.q_l needs liquid and liquid_inflow blocks (no liquid model to attribute it to)")
         has_string = self.well.string is not None
         if self.flow_path == "no_string" and has_string:
             raise ValueError(
