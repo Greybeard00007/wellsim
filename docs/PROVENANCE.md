@@ -235,20 +235,20 @@ with the multiphase gradient (M3-2 onward).
 
 ## What a hand check needs (M3-1 additions)
 
-- **First: `CHURN_VSG_OVER_VSL` = 1.08** (Hasan and Kabir 1988, "A Study of Multiphase Flow
-  Behavior in Vertical Wells", SPEPE May 1988, 263). The slug-churn line v_sg > 1.08 v_sl is
-  recalled, not read, and it produces an implausibly narrow slug regime: at v_sl = 1 ft/s
-  slug spans only 0.72 to 1.08 ft/s and at v_sl = 0.2 ft/s the flow goes bubbly to churn
-  directly. Establish the paper's criterion (1.08 v_sl, or Taitel's entrance-length form).
-- Hasan and Kabir (1988), same paper: the churn C0 = 1.15; and whether the bubbly rise
-  velocity carries sin theta in the deviated-well paper (SPEPE Nov 1988, 474); the module
-  applies sin theta to the bubbly v_d since M3-1b (NEEDS HAND CHECK).
+- **First: the Taitel, Barnea and Dukler (1980) dispersed-bubble mixture velocity**
+  v_ms = 4.0 D^0.429 (sigma/rho_l)^0.089 nu_l^-0.072 [g (rho_l - rho_g)/rho_l]^0.446 (SI):
+  the constants 4.0, 0.429, 0.089, 0.072, 0.446 are MEMORY. Since M3-1e v_ms is half of
+  the slug-to-churn rule (v_m > v_ms and v_sg > 1.08 v_sl), so it now sets where churn
+  begins: 17.7 ft/s at v_sl = 1 in a 6 in pipe. AIChE J. 26, 345, eq. for the
+  dispersed-bubble transition; also the 0.52 cap and the annular 3.1.
+- Hasan and Kabir (1988), SPEPE May 1988, 263: the churn C0 = 1.15; and whether the bubbly
+  rise velocity carries sin theta in the deviated-well paper (SPEPE Nov 1988, 474); the
+  module applies sin theta to the bubbly v_d since M3-1b (NEEDS HAND CHECK). The
+  slug-churn item that headed this list is closed by M3-1e (two-condition rule FETCHED).
 - Hasan and Kabir (1992), "Two-phase flow in vertical and inclined annuli", Int. J.
   Multiphase Flow 18(2): the (0.30 + 0.22 d_i/d_o) coefficient pair and the C0 for annuli
   (the arXiv restatement suggests an annulus C0 that depends on d_i/d_o; the module keeps
   1.2 per the owner's table).
-- Taitel, Barnea and Dukler (1980), AIChE J. 26, 345: the dispersed-bubble line constants
-  (4.0, 0.429, 0.089, 0.072, 0.446), the 0.52 cap and the annular 3.1.
 
 ## M3-1b: Beggs-Brill cross-check and limit tests (`tests/test_holdup_crosscheck.py`)
 
@@ -278,3 +278,13 @@ with the multiphase gradient (M3-2 onward).
 | Continuity at alpha_g = 0.25: C0, v_d and alpha_g agree across the switch to 1e-9 on pipe and annulus (d_i = d_o/2) at 3, 6, 12 and 17.5 in | | COMPUTED (test_c0_and_v_d_continuous_at_the_bubbly_slug_switch). |
 | Monotone alpha_g in v_sg over 0.01 to 200 ft/s at v_sl = 0.2, 1.0, 5.0, on 3, 6, 12, 17.5 in, vertical and 30 degrees; d alpha/d ln v_sg < 1; alpha_g <= 1 | owner's criterion | COMPUTED, holds on all 24 sweeps with the blend width 0.05 (one constant, not diameter-aware). |
 | Slug hand point (2.2, 3.0 ft/s, 6 in, vertical): quadratic k a^2 + (1.2 v_m + v_H - 0.25 k) a - v_sg = 0, k = (v_TB - v_H)/0.27 = 2.16496 -> alpha_g 0.306385, v_d 0.940495 ft/s | | COMPUTED by hand (closed form of the ramp). |
+
+## M3-1e: slug-to-churn requires v_m > v_ms
+
+| Item | Source | Tag |
+|---|---|---|
+| Slug-to-churn needs both v_m > v_ms (Taitel dispersed-bubble mixture velocity) and v_sg > 1.08 v_sl | Hasan, Kabir and Sayarpour 2010, J. Pet. Sci. Eng., appendix A, eqs A-17 and A-18 (read by the owner) | FETCHED (owner). The single-condition rule of M3-1 was half of it and gave the narrow slug regime. |
+| 1.08 = 0.52/(1 - 0.52) = 1.083: the 0.52 dispersed ceiling written for no-slip flow, `DISPERSED_CEILING_NO_SLIP` (was `CHURN_VSG_OVER_VSL`) | | COMPUTED identity; value kept as printed (1.08). |
+| v_ms in SI from the march units; D = d_o - d_i (hydraulic diameter) in annuli | Taitel, Barnea and Dukler 1980 | MEMORY, NEEDS HAND CHECK (constants; first on the list). Hydraulic diameter for annuli is COMPUTED (a modelling choice). |
+| Slug-churn logistic centred on the binding condition at the current v_sl (the breakpoint where the rule flips: v_ms - v_sl, or 1.08 v_sl when v_sl is large enough that the ceiling binds) | | COMPUTED. |
+| v_ms, air-water, vertical pipe: 3 in 13.9, 6 in 18.7, 12 in 25.2, 17.5 in 29.6 ft/s (D^0.429) | | COMPUTED. Slug at v_sl = 1 ft/s, 6 in spans 0.72 to 17.7 ft/s (24x, test_slug_spans_at_least_a_decade_at_v_sl_one). The slug hand point (2.2, 3.0) is unchanged. |

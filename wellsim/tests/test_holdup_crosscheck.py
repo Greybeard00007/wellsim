@@ -22,6 +22,7 @@ from wellsim.core.vlp.holdup import (
     C0_BUBBLY,
     C0_SLUG,
     REGIMES,
+    dispersed_bubble_velocity,
     harmathy_rise_velocity,
     holdup,
     inclination_factor,
@@ -162,7 +163,7 @@ def test_horizontal_gives_zero_drift_in_every_regime():
     # theta = 0: sqrt(sin 0) = 0 on the slug/churn drift, sin 0 = 0 on the bubbly drift
     # (bubbly v_d carries sin theta, M3-1b, NEEDS HAND CHECK), annular has none.
     seen = set()
-    for v_sg, v_sl in [(0.2, 2.0), (2.2, 3.0), (5.0, 1.0), (100.0, 1.0), (5.0, 30.0), (0.0, 1.0), (1.0, 0.0)]:
+    for v_sg, v_sl in [(0.2, 2.0), (2.2, 3.0), (25.0, 1.0), (100.0, 1.0), (5.0, 30.0), (0.0, 1.0), (1.0, 0.0)]:
         r = _df(v_sg, v_sl, theta=0.0)
         assert r.v_d == 0.0, (r.regime, r.v_d)
         seen.add(r.regime)
@@ -235,13 +236,22 @@ def test_c0_and_v_d_continuous_at_the_bubbly_slug_switch(d_o, d_i_frac):
 
 
 def test_blend_is_pure_far_from_switches_and_halfway_at_the_churn_switch():
-    # COMPUTED: the slug-churn switch keeps its logistic: C0 is the mean of 1.2 and 1.15 at
-    # v_sg = 1.08 v_sl and within 1e-6 of the pure values at 0.2 and 100 ft/s.
+    # COMPUTED: the slug-churn switch keeps its logistic, centred on the binding condition
+    # (M3-1e: the dispersed line v_ms - v_sl at v_sl = 3): C0 is the mean of 1.2 and 1.15
+    # there and within 1e-6 of the pure values at 0.2 and 100 ft/s.
     v_sl = 3.0
-    at = holdup(1.08 * v_sl, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    at = holdup(dispersed_bubble_velocity(RHO_G, RHO_L, MU_L, SIGMA, D_O) - v_sl, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
     assert at.c0 == pytest.approx(1.175, abs=1e-3)
     assert _df(0.2, 2.0).regime_weight > 1 - 1e-6 and _df(100.0, 1.0).regime_weight > 1 - 1e-6
     assert abs(_df(0.2, 2.0).c0 - C0_BUBBLY) < 1e-6 and abs(_df(100.0, 1.0).c0 - 1.0) < 1e-6
+
+
+def test_slug_spans_at_least_a_decade_at_v_sl_one():
+    # M3-1e: with churn requiring v_m > v_ms, slug at v_sl = 1 ft/s in a 6 in vertical pipe
+    # runs from the 0.25 switch (0.72 ft/s) to the dispersed line (17.7 ft/s): 24x.
+    slug = [float(v) for v in SWEEP if holdup(float(v), 1.0, RHO_G, RHO_L, MU_L, SIGMA, D_O).regime == "slug"]
+    assert slug and max(slug) / min(slug) >= 10.0
+    assert min(slug) < 0.8 and max(slug) > 15.0
 
 
 # --- hand-check points -------------------------------------------------------------------
@@ -255,7 +265,7 @@ HAND_POINTS = [
     #         M3-1d ramp: alpha (1.2 v_m + v_H + k (alpha - 0.25)) = v_sg with
     #         k = (v_TB - v_H)/0.27 = 2.16496, a quadratic k a^2 + (6.24 + v_H - 0.25 k) a - 2.2 = 0
     #         -> alpha = 0.306385, v_d = v_H + k (alpha - 0.25) = 0.940495 ft/s (COMPUTED by
-    #         hand, closed form). Blend residual on C0 at this point 8e-5, so 5e-4 relative.
+    #         hand, closed form). Unchanged by M3-1e; the churn switch is now far away.
     ("slug", 2.2, 3.0, "slug", 0.940495, 0.306385),
 ]
 
