@@ -178,6 +178,34 @@ class Liquid(WellsimModel):
         )
 
 
+class LiquidInflow(WellsimModel):
+    """Liquid inflow for the gas-liquid nodal solve (M3-3). Exactly one mode:
+    'wgr': q_l = water_gas_ratio (bbl/MMscf) x q_g(pwf); 'pi': q_l = J (p_r - pwf), floored at 0."""
+    mode: Literal["wgr", "pi"]
+    water_gas_ratio: Optional[Annotated[float, Field(ge=0)]] = Field(
+        default=None, description="bbl/MMscf, mode 'wgr' only"
+    )
+    productivity_index: Optional[Annotated[float, Field(ge=0)]] = Field(
+        default=None, description="J, stb/d per psi of drawdown, mode 'pi' only"
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "LiquidInflow":
+        if self.mode == "wgr":
+            if self.water_gas_ratio is None or self.productivity_index is not None:
+                raise ValueError("liquid_inflow mode 'wgr' needs water_gas_ratio and no productivity_index")
+        else:
+            if self.productivity_index is None or self.water_gas_ratio is not None:
+                raise ValueError("liquid_inflow mode 'pi' needs productivity_index and no water_gas_ratio")
+        return self
+
+    def liquid_rate(self, pwf: float, q_gas_mscfd: float, p_res: float) -> float:
+        """stb/d at (pwf, q_g)."""
+        if self.mode == "wgr":
+            return self.water_gas_ratio * q_gas_mscfd / 1000.0
+        return max(0.0, self.productivity_index * (p_res - pwf))
+
+
 # --- well -----------------------------------------------------------------------
 
 class SurveyPoint(WellsimModel):
@@ -462,6 +490,11 @@ class Case(WellsimModel):
         description="M3: explicit liquid-phase properties for the multiphase closure; None means "
         "single-phase gas (dry gas) or, from M4, values from the black-oil PVT",
     )
+    liquid_inflow: Optional[LiquidInflow] = Field(
+        default=None,
+        description="M3-3: liquid inflow (wgr or pi). With liquid properties present this switches the solve "
+        "to the gas-liquid nodal; absent, the dry-gas solve runs unchanged",
+    )
     well: Well
     flow_path: FlowPath
     exit: Exit = Field(default_factory=Exit)
@@ -478,6 +511,8 @@ class Case(WellsimModel):
             self.reservoir.datum_tvd = self.well.md_to_tvd(self.reservoir.depth_md)
         elif self.reservoir.datum_tvd > self.well.md_to_tvd(td) + _DEPTH_TOL_FT:
             raise ValueError("reservoir datum_tvd cannot be below the TVD of total_depth_md")
+        if self.liquid_inflow is not None and self.liquid is None:
+            raise ValueError("liquid_inflow needs the liquid block (rho_l, mu_l, cp_l, sigma, c_l)")
         has_string = self.well.string is not None
         if self.flow_path == "no_string" and has_string:
             raise ValueError(

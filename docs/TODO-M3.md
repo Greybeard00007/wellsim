@@ -133,5 +133,9 @@ rate +6%, flowing BHP -3%, choked exit pressure -9%.
   1e-10); area changes use the same flux; the 432 vs 382 psi liquid-limit friction gap
   was the schema default roughness (0.0018 in) against the hand value's 0.0006 in.
 - Two-phase critical flow: HEM only; Henry-Fauske or an equivalent later.
-- M3-3: inflow and nodal solve with the two-phase outflow; the solver's ``pwf_vlp``
-  closure becomes ``outflow_profile``.
+- M3-3 (done, 21 Sep 2026): liquid inflow (wgr, pi) and the gas-liquid nodal solve in pwf
+  space (`core/solver_two_phase.py`); every root returned and tagged by the derivative
+  test; dry-gas path unchanged. Examples gas_water_wgr and gas_water_pi. Two-phase solves
+  run 1.1 to 1.5 s: the performance pass must cover them before Monte Carlo.
+- Gate G2: docs/validation/G2-lsu-boem.md lists the fields each LSU/BOEM case needs; no
+  gate tests until the reports are read.

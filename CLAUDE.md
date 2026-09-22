@@ -136,6 +136,9 @@ Known biases and rules:
   Tpr < 1.05 at Ppr > 1, or Tpr < 0.7 or Z < 0.3 at Ppr <= 1, is refused and treated as
   Mach > 1, never interpolated. The DAK warm start is used only at Tpr >= 1.
 - Wellbore heat transfer is not modelled: cooling is overstated at low rates.
+- The two-phase choke (singular point of the 2x2 momentum-energy system) sits below the
+  Wallis frozen sound speed because the liquid heat capacity makes the gas expansion
+  near-isothermal; the ratio tends to 1/sqrt(k). Wallis c_m and Mach are diagnostics.
 - Dense-phase gas-region refusal (known limitation): cold dense exits with Tpr 1.0 to 1.05
   at high pressure are refused rather than computed; a dense-phase EOS would be needed.
 - Every table for the owner fits 80 columns; every summary also goes to out/last_summary.md.
@@ -147,8 +150,11 @@ Next: M3 multiphase, gates G1/G2. Built: M3-1 (drift-flux holdup closure,
 `core/vlp/holdup.py`: Hasan-Kabir coefficients, slug drift ramp, logistic blends,
 churn needs v_m > v_ms) and M3-2 (two-phase adiabatic march, `core/vlp/two_phase.py`,
 given rates, `outflow_profile(case, pvt, q_gas, w_liquid)`; gas hand-off byte-identical;
-choke at the 2x2 singular point with the Wallis c_m reported). Next: M3-3 inflow and
-nodal solve on the two-phase outflow, then gates G1/G2.
+choke at the 2x2 singular point with the Wallis c_m reported) and M3-3 (liquid inflow
+`liquid_inflow` wgr/pi and the gas-liquid nodal solve, `core/solver_two_phase.py`; every
+root returned and tagged; examples `gas_water_wgr`, `gas_water_pi`). Next: gates G1/G2
+(docs/validation/G2-lsu-boem.md lists the data needed), then the performance pass
+(two-phase solves run 1.1 to 1.5 s).
 
 Still open (details in `docs/TODO-M3.md` and the hand-check list in `docs/PROVENANCE.md`):
 Firoozabadi-Katz curve-fit attribution; Hasan-Kabir heat transfer; gradual tapers (every
