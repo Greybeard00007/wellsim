@@ -78,6 +78,7 @@ def test_taylor_bubble_annulus_uses_outer_diameter_and_ratio():
         (100.0, 1.0, "annular"),
         (5.0, 30.0, "dispersed_bubbly"),
         (0.0, 1.0, "liquid"),
+        (1.0, 0.0, "gas"),
     ],
 )
 def test_regimes_and_zuber_findlay_identity(v_sg, v_sl, expect):
@@ -86,53 +87,62 @@ def test_regimes_and_zuber_findlay_identity(v_sg, v_sl, expect):
     assert r.v_m == pytest.approx(v_sg + v_sl)
     assert 0.0 <= r.alpha_g <= 1.0
     assert r.h_l == pytest.approx(1.0 - r.alpha_g)
-    if expect != "liquid":
+    if expect not in ("liquid", "gas"):
         # COMPUTED: alpha_g (C0 v_m + v_d) = v_sg by construction, whichever regime.
         assert r.alpha_g * (r.c0 * r.v_m + r.v_d) == pytest.approx(v_sg, rel=1e-12)
         assert r.v_g == pytest.approx(r.c0 * r.v_m + r.v_d)
     expected_c0 = {
         "bubbly": C0_BUBBLY, "dispersed_bubbly": C0_BUBBLY, "slug": C0_SLUG,
-        "churn": C0_CHURN, "annular": C0_ANNULAR, "liquid": 1.0,
+        "churn": C0_CHURN, "annular": C0_ANNULAR, "liquid": 1.0, "gas": 1.0,
     }[expect]
-    assert r.c0 == expected_c0
+    # M3-1c: C0 is blended near a switch; the (1, 1) slug point sits 7% below the churn
+    # line, so its C0 is 1.191 rather than 1.2.
+    assert r.c0 == pytest.approx(expected_c0, abs=0.02)
     assert r.warnings == ()
 
 
 def test_bubbly_to_slug_boundary_reproduces_hasan_kabir_coefficients():
     # COMPUTED: alpha_bubbly = 0.25 with C0 = 1.2 gives v_sg = (0.3 v_sl + 0.25 v_d)/0.7
-    # = 0.4286 v_sl + 0.3571 v_d; Hasan-Kabir print 0.429 and 0.357 (MEMORY).
-    v_sl = 1.0
+    # = 0.4286 v_sl + 0.3571 v_d; Hasan-Kabir print 0.429 and 0.357 (MEMORY). With the
+    # M3-1c blend the switch is a logistic centred on v_crit: bubbly below, slug above,
+    # weights 0.5 at v_crit (tie reported as the lower regime).
+    v_sl = 3.0  # slug exists at this v_sl (churn line 1.08 v_sl lies above v_crit)
     v_d = harmathy_rise_velocity(RHO_G, RHO_L, SIGMA)
     v_crit = (0.3 * v_sl + 0.25 * v_d) / 0.7
     assert v_crit == pytest.approx(0.429 * v_sl + 0.357 * v_d, rel=2e-3)
-    below = holdup(v_crit * (1 - 1e-6), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
-    above = holdup(v_crit * (1 + 1e-6), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
-    assert below.regime == "bubbly" and below.alpha_g == pytest.approx(0.25, abs=1e-6)
-    assert above.regime == "slug"
-    assert above.v_d == pytest.approx(taylor_bubble_velocity(RHO_G, RHO_L, D_O))
+    below = holdup(0.8 * v_crit, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    above = holdup(1.2 * v_crit, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    at = holdup(v_crit, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert below.regime == "bubbly" and below.regime_weight > 0.98
+    assert above.regime == "slug" and above.regime_weight > 0.98
+    assert at.regime == "bubbly" and at.regime_weight == pytest.approx(0.5, abs=1e-3)
+    assert at.c0 == pytest.approx(1.2, abs=1e-4)  # churn switch far above leaks < 1e-5
+    assert at.v_d == pytest.approx(0.5 * (v_d + taylor_bubble_velocity(RHO_G, RHO_L, D_O)), rel=1e-3)
 
 
 def test_slug_churn_boundary_and_annular_alpha():
-    v_sl = 1.0
-    just_slug = holdup(CHURN_VSG_OVER_VSL * v_sl * (1 - 1e-9), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
-    just_churn = holdup(CHURN_VSG_OVER_VSL * v_sl * (1 + 1e-9), v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
-    assert just_slug.regime == "slug" and just_churn.regime == "churn"
-    assert just_slug.v_d == just_churn.v_d  # churn uses the slug drift velocity
+    v_sl = 3.0
+    v_ch = CHURN_VSG_OVER_VSL * v_sl
+    slug = holdup(0.8 * v_ch, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    churn = holdup(1.2 * v_ch, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    at = holdup(v_ch, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert slug.regime == "slug" and churn.regime == "churn"
+    assert slug.v_d == pytest.approx(churn.v_d, rel=1e-3)  # churn uses the slug drift velocity
+    assert at.c0 == pytest.approx(0.5 * (C0_SLUG + C0_CHURN), abs=1e-3)
     v_ann = annular_transition_velocity(RHO_G, RHO_L, SIGMA)
     # COMPUTED: 3.1 (9.80665 * 0.072 * 996.8 / 1.2^2)^0.25 = 14.6 m/s for air-water.
     assert v_ann / FT_PER_M == pytest.approx(3.1 * (G_SI * 0.072 * 996.8 / 1.44) ** 0.25)
     assert abs(v_ann / FT_PER_M - 14.6) < 0.1
-    r = holdup(v_ann * 1.01, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
-    assert r.regime == "annular" and r.v_d == 0.0
-    assert r.alpha_g == pytest.approx(v_ann * 1.01 / (v_ann * 1.01 + v_sl))
+    r = holdup(v_ann * 1.5, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+    assert r.regime == "annular" and r.v_d == pytest.approx(0.0, abs=1e-3)
+    assert r.alpha_g == pytest.approx(v_ann * 1.5 / (v_ann * 1.5 + v_sl), rel=1e-4)
 
 
-def test_single_phase_gas_limit():
-    # v_sl = 0: annular gives alpha_g = 1 exactly; churn with C0 > 1 cannot reach 1.
-    r = holdup(200.0, 0.0, RHO_G, RHO_L, MU_L, SIGMA, D_O)
-    assert r.regime == "annular" and r.alpha_g == 1.0
-    r2 = holdup(2.0, 0.0, RHO_G, RHO_L, MU_L, SIGMA, D_O)
-    assert r2.regime == "churn" and r2.alpha_g < 1.0 / C0_CHURN
+def test_single_phase_gas_guard():
+    # M3-1c: v_sl = 0 is the single-phase gas guard whatever v_sg.
+    for v_sg in (200.0, 2.0):
+        r = holdup(v_sg, 0.0, RHO_G, RHO_L, MU_L, SIGMA, D_O)
+        assert r.regime == "gas" and r.alpha_g == 1.0 and r.c0 == 1.0 and r.v_d == 0.0
 
 
 def test_dispersed_bubble_line_value_and_cap():
@@ -157,18 +167,28 @@ def test_sigma_default_is_warned_never_silent():
 
 
 def test_annulus_changes_slug_holdup_only_through_v_tb():
-    pipe = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, SIGMA, 8.0)
-    ann = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, SIGMA, 8.0, d_i=4.0)
+    # (2.2, 3.0) sits between the bubbly-slug and slug-churn switches with blend
+    # residuals below 1e-3 (see test_holdup_crosscheck.HAND_POINTS).
+    pipe = holdup(2.2, 3.0, RHO_G, RHO_L, MU_L, SIGMA, 8.0)
+    ann = holdup(2.2, 3.0, RHO_G, RHO_L, MU_L, SIGMA, 8.0, d_i=4.0)
     assert pipe.regime == ann.regime == "slug"
-    assert ann.v_d / pipe.v_d == pytest.approx((0.30 + 0.22 * 0.5) / 0.35)
+    assert ann.v_d / pipe.v_d == pytest.approx((0.30 + 0.22 * 0.5) / 0.35, rel=1e-3)
     assert ann.alpha_g < pipe.alpha_g  # faster Taylor bubble, less gas held up
 
 
-def test_inclination_lowers_slug_drift():
-    vert = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, SIGMA, D_O, theta=90.0)
-    inc = holdup(1.0, 1.0, RHO_G, RHO_L, MU_L, SIGMA, D_O, theta=30.0)
-    assert inc.v_d == pytest.approx(vert.v_d * inclination_factor(30.0))
-    assert vert.v_d == pytest.approx(taylor_bubble_velocity(RHO_G, RHO_L, D_O))
+def test_inclination_scales_slug_drift():
+    # The Hasan-Kabir factor sqrt(sin theta) (1 + cos theta)^1.2 exceeds 1 at intermediate
+    # inclinations (1.49 at 30 deg): Taylor bubbles rise faster in inclined pipes than in
+    # vertical ones (Zukoski 1966, MEMORY), and the factor goes to 0 at horizontal.
+    vert = holdup(2.2, 3.0, RHO_G, RHO_L, MU_L, SIGMA, D_O, theta=90.0)
+    inc = holdup(2.2, 3.0, RHO_G, RHO_L, MU_L, SIGMA, D_O, theta=30.0)
+    assert vert.regime == inc.regime == "slug"
+    # Inclined, the bubbly-slug switch moves (v_d,bubbly carries sin theta) so the small
+    # blend residual differs; compare to the pure forms at 1e-3 and 2e-2.
+    assert vert.v_d == pytest.approx(taylor_bubble_velocity(RHO_G, RHO_L, D_O), rel=1e-3)
+    assert inc.v_d == pytest.approx(taylor_bubble_velocity(RHO_G, RHO_L, D_O) * inclination_factor(30.0), rel=2e-2)
+    assert inclination_factor(30.0) > 1.0 > inclination_factor(5.0)
+    assert inc.v_d > vert.v_d
 
 
 def test_alpha_monotone_in_v_sg_within_a_regime_and_bounded_on_a_grid():
