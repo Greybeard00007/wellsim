@@ -346,11 +346,14 @@ def apply_sample(case: Case, s: Sample, *, for_kill: bool = False) -> Case:
     d["mc"] = None
     if d.get("relief_well") is not None:
         if for_kill:
-            # rw-2: the pump balance and the Ramey arrival temperature ride along, but the
-            # surface / arrival kill runs are a second search per sample and are never run
-            # inside the Monte Carlo; the arrival temperature is reported from the one
-            # search each sample does do
-            d["relief_well"]["temperature_runs"] = False
+            # rw-3b: each kill sample now runs the surface search and then the finite-U
+            # arrival search, so the reported kill rate is at the arrival temperature the
+            # string actually delivers rather than the M3-4 stream temperature. Two
+            # searches per sample; the U -> infinity bound run and the geothermal run are
+            # both off, so it is two rather than four.
+            d["relief_well"]["temperature_runs"] = True
+            d["relief_well"]["finite_u"] = True
+            d["relief_well"]["bound_run"] = False
             d["relief_well"]["geothermal_bound"] = False
         else:
             # the rate pass has no kill and so no pump balance; the relief-well block goes
@@ -420,6 +423,14 @@ def _rate_one(payload: dict[str, Any]) -> SampleOutcome:
     )
 
 
+def _arrival_of(rw: dict[str, Any]) -> dict[str, Any]:
+    """The arrival-temperature block of a relief-well analysis, wherever it sits: under
+    ``temperature.estimate`` when the kill search ran at it (rw-3b, the Monte Carlo path),
+    under ``arrival`` when it was only reported beside a search at another temperature."""
+    temp = rw.get("temperature") or {}
+    return temp.get("estimate") or temp.get("arrival") or rw.get("arrival") or {}
+
+
 def _kill_chain(chain: list[dict[str, Any]]) -> list[KillOutcome]:
     """One warm-start chain: the searches run in q_g order, each starting its bracket from
     the previous q_k_min."""
@@ -460,8 +471,8 @@ def _kill_chain(chain: list[dict[str, Any]]) -> list[KillOutcome]:
             hhp=at_kill.get("hhp"),
             on_vacuum=at_kill.get("on_vacuum"),
             over_limit=(any(v is True for v in at_kill["limits"].values()) if at_kill else None),
-            t_arrival_degf=(rw.get("arrival") or {}).get("t_arrival_degf"),
-            a_relax_ft=(rw.get("arrival") or {}).get("a_relax_ft"),
+            t_arrival_degf=_arrival_of(rw).get("t_arrival_degf"),
+            a_relax_ft=_arrival_of(rw).get("a_relax_ft"),
         ))
         if q_k is not None and math.isfinite(q_k) and q_k > 0.0:
             q_prev = q_k
@@ -756,11 +767,11 @@ def run(case: Case, *, workers: int | None = None, kill: bool = True,
             result.percentiles["t_arrival"] = _percentiles([r["t_arrival_degf"] for r in warmed])
             result.notes.append(
                 f"kill-fluid arrival temperature at z_inj on {len(warmed)} kill samples, each at its own "
-                "kill rate (A goes as the mass rate, so every sample gets its own relaxation length). It "
-                "is the rw-3 finite-U estimate when the relief well gives the resistances, and the rw-2 "
-                "U -> infinity bound otherwise. The kill rates themselves were found at the M3-4 "
-                "injection temperature, not at the arrival temperature: the surface and arrival kill runs "
-                "are extra searches per sample and the Monte Carlo does not run them"
+                "kill rate (A goes as the mass rate, so every sample gets its own relaxation length). "
+                "rw-3b: the kill searches RUN at this temperature, two searches per sample, the first at "
+                "the surface temperature to give the arrival temperature a mass rate and the second at "
+                "the arrival temperature itself. The U -> infinity bound is not searched for inside the "
+                "Monte Carlo"
             )
         decided = [r for r in krows if r["static_ok"] is not None]
         if decided:
