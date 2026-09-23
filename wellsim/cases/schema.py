@@ -647,10 +647,30 @@ class ReliefWell(WellsimModel):
         default=None,
         description="rw-3: pipe thermal conductivity, Btu/(hr ft degF). None means 25 (steel) with a warning",
     )
+    annulus_fill: Literal["mud", "cement"] = Field(
+        default="mud",
+        description="rw-3b: what stands in the relief-well annulus over the cemented interval. 'mud' "
+        "defaults k_annulus to 0.7 Btu/(hr ft degF), 'cement' to 1.0; both warn when defaulted. Mud is "
+        "the default because on a dynamic kill the relief annulus holds STATIC drilling fluid: the kill "
+        "fluid goes down the string and out at the intersection, so nothing returns up the annulus and "
+        "there is no circulation to carry heat",
+    )
+    k_annulus: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="rw-3b: thermal conductivity of whatever fills the annulus, Btu/(hr ft degF). None "
+        "takes the annulus_fill default with a warning. Uncemented sections use k_e over the same annulus "
+        "instead, whatever this says",
+    )
     k_cem: Optional[Annotated[float, Field(gt=0)]] = Field(
         default=None,
-        description="rw-3: cement thermal conductivity, Btu/(hr ft degF). None means 0.7 with a warning. "
-        "Uncemented sections use k_e over the same annulus instead",
+        description="DEPRECATED alias for k_annulus (rw-3 called it k_cem). Accepted so existing cases "
+        "load, with a warning on the result; give k_annulus instead",
+    )
+    bound_run: bool = Field(
+        default=True,
+        description="rw-3b: with temperature_runs and finite_u on, also run the kill search at the "
+        "U -> infinity arrival temperature so the estimate is reported between both bounds. False runs "
+        "the surface and finite-U searches only, two instead of three; the Monte Carlo sets it False",
     )
     finite_u: bool = Field(
         default=True,
@@ -695,6 +715,10 @@ class ReliefWell(WellsimModel):
                     f"increment {s.md - prev_md:g} ft"
                 )
             prev_md, prev_tvd = s.md, s.tvd
+        if self.k_annulus is not None and self.k_cem is not None:
+            raise ValueError(
+                "relief_well: k_annulus and the deprecated alias k_cem are both set; give k_annulus only"
+            )
         if self.restriction.intersection_k is not None and not self.string:
             raise ValueError(
                 "relief_well.restriction.intersection_k needs a string: the loss K rho v^2 / (2 g_c) is "

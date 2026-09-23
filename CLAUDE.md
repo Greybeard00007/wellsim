@@ -176,13 +176,25 @@ string that was. Schema: string_od / per-section od, k_pipe (25), k_cem (0.7), a
 THREE temperatures are reported and the MIDDLE one is the answer: rw_wgr gives surface
 60.00 degF -> 26.1604 bbl/min, finite-U 64.03 degF -> 26.3647 (REPORTED), bound 82.83 degF
 -> 26.7767; 0.78% below and 1.56% above, 2.36% end to end.
-The result that matters: the cement annulus is 99.35% of the resistance (R_film 0.000371,
+The result that matters: the annulus is 99.35% of the resistance (R_film 0.000371,
 R_pipe 0.001290, R_annulus 0.255409), so U is 3.89 and A is 167,497 ft against a bound of
 26,260 ft. The fluid gets 4.03 degF of the 120 available, 3.4%, against the bound's 22.83.
-The true arrival temperature is near the COLD end of the rw-2 bracket, not the middle, and
-k_cem (defaulted 0.7) now carries the answer: sweeping it 0.1 to 100 moves arrival from
-60.68 to 81.49 degF. Monte Carlo reports the finite-U estimate per kill sample, which moved
-the arrival percentiles from 80.4 / 82.1 / 85.5 degF to 63.6 / 63.9 / 64.6.
+The true arrival temperature is near the COLD end of the rw-2 bracket, not the middle.
+
+rw-3b (22 Sep 2026): three closing items.
+- `k_cem` is now `k_annulus`, with `annulus_fill` naming the default: 'mud' 0.7 (the
+  default, because on a dynamic kill the relief annulus holds STATIC drilling fluid, the
+  kill fluid going down the string and out at the intersection with nothing returning) or
+  'cement' 1.0; both warn when defaulted. `k_cem` still loads as a deprecated alias with a
+  warning, and setting both is refused.
+- k_annulus came OFF the hand-check list. Over its plausible range 0.4 to 1.2 the arrival
+  temperature moves 3.62 degF (62.49 to 66.11) but the converged kill rate moves 0.2768%,
+  inside the 1% search tolerance. At the shipped tolerance all three read 26.3648 bbl/min,
+  which is the search quantising to its bracket, not true insensitivity; the verdict rests
+  on the 1e-4 spread. rw-3 had swept 0.1 to 100, which no annulus occupies.
+- The Monte Carlo kill pass now RUNS at the finite-U arrival temperature, two searches per
+  sample (surface, then arrival) with `bound_run` off, instead of searching at the M3-4
+  stream temperature and reporting the arrival temperature beside it.
 
 ks-2 (22 Sep 2026, `core/kill.py`): the kill search bracketed to its own tolerance.
 Diagnosis first, read-only, in `out/ks-diagnosis.md`. Two faults, both gone:
@@ -280,9 +292,12 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
 - rw-2: kill-fluid arrival temperature on the relief string. Done 22 Sep 2026.
 - ks-2: the kill search bracketed to its own tolerance. Done 22 Sep 2026.
 - rw-3: finite U on the relief string, turning the rw-2 bound into an estimate. Done
-  22 Sep 2026. The cement annulus is 99% of the resistance, so the estimate lands near
-  the cold end of the rw-2 bracket; k_cem is now the number that matters most and it is
-  a defaulted 0.7.
+  22 Sep 2026. The annulus is 99% of the resistance, so the estimate lands near the cold
+  end of the rw-2 bracket.
+- rw-3b: annulus fill named, finite-U arrival wired into the Monte Carlo kill pass. Done
+  22 Sep 2026. k_annulus came off the hand-check list: over its plausible range it moves
+  the converged kill rate 0.28%, inside the search tolerance. The relief-well thread
+  closes here.
   Recorded from mc-1 before rw-1 started: across kh 500 to 20,000 md-ft the blowout rate
   is reservoir-limited (kh ranks +0.989 against q_g, p_r +0.118, cd -0.040, net pay
   +0.006), so the reported rate spread is very nearly a restatement of the kh prior, not

@@ -84,7 +84,8 @@
     "alpha": 0.04,
     "temperature_runs": false,
     "k_pipe": 25.0,
-    "k_cem": 0.7
+    "annulus_fill": "mud",
+    "k_annulus": 0.7
   },
   "mc": {
     "seed": 20260922,

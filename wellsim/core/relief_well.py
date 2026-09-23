@@ -87,7 +87,7 @@ __all__ = [
     "RAMEY_K_E_DEFAULT", "RAMEY_ALPHA_DEFAULT",
     "prandtl", "dittus_boelter", "overall_u", "relaxation_length_finite_u",
     "ramey_arrival_finite_u", "SegmentThermal",
-    "RW3_K_PIPE_DEFAULT", "RW3_K_CEM_DEFAULT", "RW3_K_FLUID_DEFAULT",
+    "RW3_K_PIPE_DEFAULT", "RW3_K_CEM_DEFAULT", "RW3_K_ANNULUS_DEFAULT", "RW3_K_FLUID_DEFAULT",
 ]
 
 GAL_PER_BBL = 42.0
@@ -608,7 +608,8 @@ def ramey_arrival(case: "Case", kill: KillFluid, q_k_bpm: float) -> ArrivalProfi
 # --- rw-3: finite overall heat transfer coefficient ---------------------------------------------
 
 RW3_K_PIPE_DEFAULT = 25.0  # Btu/(hr ft degF), steel
-RW3_K_CEM_DEFAULT = 0.7  # Btu/(hr ft degF), set cement
+RW3_K_ANNULUS_DEFAULT = {"mud": 0.7, "cement": 1.0}  # Btu/(hr ft degF), by annulus_fill
+RW3_K_CEM_DEFAULT = RW3_K_ANNULUS_DEFAULT["mud"]  # rw-3 name, kept for the deprecated alias
 RW3_K_FLUID_DEFAULT = 0.4  # Btu/(hr ft degF), water-based kill fluid
 _LBM_FT_HR_PER_CP = 2.4190883  # 1 cp = 6.719689e-4 lbm/(ft s) x 3600
 
@@ -638,9 +639,12 @@ def overall_u(r_ti: float, r_to: float, r_w: float, h_i: float, k_pipe: float,
 
         1/U = r_to/(r_ti h_i) + r_to ln(r_to/r_ti)/k_pipe + r_to ln(r_w/r_to)/k_annulus
 
-    the inside film, the pipe wall and the annulus (cement, or the formation itself over
-    an uncemented interval). MEMORY, NEEDS HAND CHECK. Returns U and the three
-    resistances, so the hand check can see which one dominates.
+    the inside film, the pipe wall and the annulus. The annulus is whatever stands in it:
+    on a dynamic kill that is STATIC DRILLING FLUID, not cement and not circulating mud,
+    because the kill fluid goes down the string and out at the intersection and nothing
+    returns. An uncemented interval uses the formation conductivity over the same annulus.
+    MEMORY, NEEDS HAND CHECK. Returns U and the three resistances, so the hand check can
+    see which one dominates.
     """
     r_film = r_to / (r_ti * h_i) if h_i > 0.0 else math.inf
     r_pipe = r_to * math.log(r_to / r_ti) / k_pipe if r_to > r_ti else 0.0
@@ -730,11 +734,22 @@ def ramey_arrival_finite_u(case: "Case", kill: KillFluid, q_k_bpm: float) -> Arr
         k_pipe = RW3_K_PIPE_DEFAULT
         warnings.append(f"relief_well.k_pipe not supplied; pipe conductivity defaulted to "
                         f"{RW3_K_PIPE_DEFAULT:g} Btu/(hr ft degF) (steel)")
-    k_cem = rw.k_cem
+    # rw-3b: the annulus fill names the default. On a dynamic kill the relief annulus holds
+    # STATIC drilling fluid, not cement or circulating mud: the kill fluid goes down the
+    # string and out at the intersection, so nothing returns up the annulus.
+    k_cem = rw.k_annulus
+    if k_cem is None and rw.k_cem is not None:
+        k_cem = rw.k_cem
+        warnings.append(
+            "relief_well.k_cem is a deprecated alias for k_annulus (rw-3b) and was used for the "
+            f"annular conductivity ({k_cem:g} Btu/(hr ft degF)); give k_annulus instead"
+        )
     if k_cem is None:
-        k_cem = RW3_K_CEM_DEFAULT
-        warnings.append(f"relief_well.k_cem not supplied; cement conductivity defaulted to "
-                        f"{RW3_K_CEM_DEFAULT:g} Btu/(hr ft degF)")
+        k_cem = RW3_K_ANNULUS_DEFAULT[rw.annulus_fill]
+        warnings.append(
+            f"relief_well.k_annulus not supplied; annulus_fill '{rw.annulus_fill}' defaults it to "
+            f"{k_cem:g} Btu/(hr ft degF)"
+        )
     k_fluid = case.dynamic_kill.k_f
     if k_fluid is None:
         k_fluid = RW3_K_FLUID_DEFAULT
@@ -798,7 +813,7 @@ def ramey_arrival_finite_u(case: "Case", kill: KillFluid, q_k_bpm: float) -> Arr
         warnings.append(
             f"{open_hole_md:,.0f} ft of the relief string is uncemented: over that interval the "
             f"annular resistance uses the formation conductivity k_e = {k_e:g} instead of "
-            f"k_cem = {k_cem:g} Btu/(hr ft degF)"
+            f"k_annulus = {k_cem:g} Btu/(hr ft degF)"
         )
 
     gradient = (case.reservoir.temperature - t_surface) / case.reservoir.datum_tvd

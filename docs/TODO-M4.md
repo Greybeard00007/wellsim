@@ -140,10 +140,15 @@ bound was loose by about a factor of five in heating.
 
 Open on rw-3, in the order they matter:
 
-- k_cem carries almost all of the answer, and it is a defaulted 0.7 Btu/(hr ft degF) here.
-  A sweep from 0.1 to 100 moves the arrival temperature from 60.68 to 81.49 degF. Any job
-  using this needs a real cement conductivity, or to say that the answer is a cold-end
-  estimate. On the hand-check list below.
+- k_annulus (rw-3b renamed it from k_cem) carries almost all of the RESISTANCE, but not
+  the answer: over its plausible range, 0.4 to 1.2 Btu/(hr ft degF), the arrival
+  temperature moves 3.62 degF and the converged kill rate moves 0.2768%, inside the 1%
+  search tolerance. The 0.1 to 100 sweep rw-3 ran is what made it look decisive, and that
+  is not a range any annulus occupies. It is off the hand-check list.
+  What the fill IS matters for the default: on a dynamic kill the relief annulus holds
+  STATIC drilling fluid, because the kill fluid goes down the string and out at the
+  intersection and nothing returns. `annulus_fill` is 'mud' by default (0.7) with 'cement'
+  (1.0) the alternative; both warn when the conductivity is defaulted.
 - The annulus resistance assumes a solid conductive sheath from r_to to r_w with no
   convection in it. An uncemented interval is handled (k_e over the same annulus, flagged
   in the output) but a fluid-filled annulus with natural convection is not.
@@ -226,9 +231,15 @@ Timings before the pass, for the record:
 - Firoozabadi-Katz curve-fit attribution.
 - Cullender-Smith primary source and the SPE paper behind the UTP nine-well table.
 - rw-3: the series-resistance form 1/U = r_to/(r_ti h_i) + r_to ln(r_to/r_ti)/k_pipe +
-  r_to ln(r_w/r_to)/k_cem, and the Dittus-Boelter Nu = 0.023 Re^0.8 Pr^0.4 heating form.
-  Both MEMORY. The cement conductivity default of 0.7 Btu/(hr ft degF) matters more than
-  either, because it is 99% of the resistance on the example string.
+  r_to ln(r_w/r_to)/k_annulus, and the Dittus-Boelter Nu = 0.023 Re^0.8 Pr^0.4 heating
+  form. Both MEMORY.
+  (k_annulus itself came OFF this list in rw-3b. rw-3 put it on after sweeping 0.1 to 100,
+  which is not a range any annulus occupies. Over the plausible 0.4 to 1.2 the arrival
+  temperature moves 3.62 degF but the converged kill rate moves 0.2768%, inside the 1%
+  search tolerance, so the model cannot resolve it and hand-checking it would buy nothing.
+  At the shipped tolerance all three give the same 26.3648 bbl/min, which is the search
+  quantising to its bracket rather than true insensitivity; the verdict rests on the
+  converged 1e-4 spread.)
 - Hasan-Kabir transient time function f(t_D) (rw-2): the 1.1281 and 0.3 of the short-time
   branch, and the 0.4063, 0.5 and 0.6 of the long-time branch. Both are MEMORY. The two
   branches disagree by 2.44% at the t_D = 1.5 switch, so at least one of the five

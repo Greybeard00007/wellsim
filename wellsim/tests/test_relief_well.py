@@ -318,7 +318,7 @@ def test_monte_carlo_carries_the_pump_balance_through_the_kill_samples(examples_
 
     base = load_case(examples_dir / "rw_wgr.json")
     d = base.model_dump()
-    d["relief_well"]["temperature_runs"] = True  # on for the case, must be off per sample
+    d["relief_well"]["geothermal_bound"] = True  # on for the case, must be off per sample
     d["mc"] = {
         "seed": 5, "n_samples": 4, "workers": 1,
         "p_res": {"min": 4800.0, "mode": 5000.0, "max": 5200.0},
@@ -326,12 +326,21 @@ def test_monte_carlo_carries_the_pump_balance_through_the_kill_samples(examples_
         "kill": {"rho_k": 12.0, "mu_k": 1.0, "cp_k": 1.0, "n_kill": 2, "chains": 1},
     }
     case = Case(**d)
-    # the sample case the kill pass builds must have the bounds switched off
+    # rw-3b: the sample case runs the surface and finite-U searches (two per sample) and
+    # skips the U -> infinity bound run and the geothermal run, so the reported kill rate
+    # is at the arrival temperature rather than the M3-4 stream temperature
     sample_case = mc.apply_sample(case, mc.sample_inputs(case)[0], for_kill=True)
-    assert sample_case.relief_well.temperature_runs is False
+    assert sample_case.relief_well.temperature_runs is True
+    assert sample_case.relief_well.finite_u is True
+    assert sample_case.relief_well.bound_run is False
+    assert sample_case.relief_well.geothermal_bound is False
 
     result = mc.run(case)
     assert len(result.kill_rows) == 2
+    # the arrival temperature the searches ran at must be the finite-U estimate, which on
+    # this string is far below the U -> infinity bound
+    for row in result.kill_rows:
+        assert 60.0 < row["t_arrival_degf"] < 75.0, row["t_arrival_degf"]
     for row in result.kill_rows:
         assert row["p_pump_psig"] is not None and row["p_pump_psig"] > 0.0
         assert row["hhp"] > 0.0
@@ -549,7 +558,8 @@ def _rw3_relief_well(**kw):
     block = {
         "surface_lines": [], "string": [{"md": 11500.0, "tvd": 10000.0, "id": 4.778, "od": 5.5}],
         "restriction": {"bit_tfa": 1.0}, "hole_radius": 0.5, "pumping_time_min": 30.0,
-        "surface_temperature": 60.0, "k_e": 1.4, "alpha": 0.04, "k_pipe": 25.0, "k_cem": 0.7,
+        "surface_temperature": 60.0, "k_e": 1.4, "alpha": 0.04, "k_pipe": 25.0,
+        "annulus_fill": "mud", "k_annulus": 0.7,
     }
     block.update(kw)
     return ReliefWell(**block)
@@ -660,9 +670,11 @@ def test_rw3_hand_check_on_rw_wgr(examples_dir, capsys):
 
 
 def test_arrival_temperature_rises_with_cement_conductivity(examples_dir, capsys):
-    """4d (COMPUTED). A more conductive cement is a smaller annular resistance, a larger U
-    and more heating, so the arrival temperature must rise monotonically with k_cem, and
-    stay under the U -> infinity bound at every value."""
+    """4d (COMPUTED). A more conductive annulus is a smaller annular resistance, a larger U
+    and more heating, so the arrival temperature must rise monotonically with k_annulus,
+    and stay under the U -> infinity bound at every value. The range here is deliberately
+    absurd (0.1 to 100) to exercise the monotonicity; the PLAUSIBLE range is 0.4 to 1.2 and
+    is checked separately by test_k_annulus_over_its_plausible_range."""
     from wellsim.cases.schema import Case
 
     base = load_case(examples_dir / "rw_wgr.json")
@@ -674,7 +686,7 @@ def test_arrival_temperature_rises_with_cement_conductivity(examples_dir, capsys
     prev_t = prev_u = None
     for k_cem in (0.1, 0.3, 0.7, 1.5, 4.0, 20.0, 100.0):
         d = base.model_dump()
-        d["relief_well"]["k_cem"] = k_cem
+        d["relief_well"]["k_annulus"] = k_cem
         prof = rwm.ramey_arrival_finite_u(Case(**d), kill, q_k)
         u = prof.segments[0]["u"]
         rows.append((k_cem, u, prof.segments[0]["a_relax_ft"], prof.t_arrival_degf))
@@ -685,7 +697,7 @@ def test_arrival_temperature_rises_with_cement_conductivity(examples_dir, capsys
 
     print(f"\n4d arrival temperature against cement conductivity "
           f"(U -> infinity bound {bound:.2f} degF):")
-    print("     k_cem          U            A ft   arrival degF")
+    print(" k_annulus          U            A ft   arrival degF")
     print("  " + "-" * 50)
     for k_cem, u, a, t in rows:
         print(f"  {k_cem:8.1f} {u:10.4f} {a:15,.0f} {t:14.2f}")
@@ -755,3 +767,100 @@ def test_open_hole_interval_uses_the_formation_conductivity(examples_dir, capsys
     for w in prof.warnings:
         if "uncemented" in w:
             print(f"  warning: {w}")
+
+
+# --- rw-3b: the annulus fill, and whether k_annulus is resolvable -------------------------------
+
+
+def test_annulus_fill_names_the_default_and_k_cem_is_a_deprecated_alias(examples_dir, capsys):
+    """rw-3b. 'mud' is the default because on a dynamic kill the relief annulus holds static
+    drilling fluid: the kill fluid goes down the string and out at the intersection, so
+    nothing returns and there is no circulation. 'cement' is the other choice. The rw-3
+    name k_cem still loads, with a warning."""
+    from wellsim.cases.schema import Case, ReliefWell
+
+    base = load_case(examples_dir / "rw_wgr.json")
+    kill = KillFluid.from_schema(base.dynamic_kill)
+    q_k = 26.1604
+
+    assert rwm.RW3_K_ANNULUS_DEFAULT == {"mud": 0.7, "cement": 1.0}
+
+    def k_used(**over):
+        d = base.model_dump()
+        d["relief_well"].update(over)
+        prof = rwm.ramey_arrival_finite_u(Case(**d), kill, q_k)
+        return prof.segments[0]["k_annulus"], prof.warnings
+
+    k, w = k_used(k_annulus=None, annulus_fill="mud")
+    assert k == 0.7 and any("annulus_fill 'mud' defaults it to 0.7" in x for x in w)
+    k, w = k_used(k_annulus=None, annulus_fill="cement")
+    assert k == 1.0 and any("annulus_fill 'cement' defaults it to 1" in x for x in w)
+    k, w = k_used(k_annulus=0.55)
+    assert k == 0.55 and not any("defaults it to" in x for x in w)
+
+    # the deprecated alias still loads and is used, with a warning
+    k, w = k_used(k_annulus=None, k_cem=0.9)
+    assert k == 0.9 and any("k_cem is a deprecated alias" in x for x in w)
+    # and setting both is refused outright rather than guessed
+    d = base.model_dump()
+    d["relief_well"]["k_cem"] = 0.9
+    with pytest.raises(ValueError, match="k_annulus and the deprecated alias k_cem"):
+        Case(**d)
+
+    print("\nrw-3b annulus fill: mud -> 0.7, cement -> 1.0 Btu/(hr ft degF), both warned;")
+    print("  k_cem still accepted as a deprecated alias, both together refused")
+
+
+@pytest.mark.slow
+def test_k_annulus_over_its_plausible_range(examples_dir, capsys):
+    """rw-3b step 2 (COMPUTED). rw-3 put k_annulus on the hand-check list after a sweep over
+    0.1 to 100, which is not a range any annulus occupies. Over the PLAUSIBLE range, 0.4 to
+    1.2, the kill rate moves less than the search tolerance, so the model cannot resolve
+    k_annulus and hand-checking it would buy nothing.
+
+    The kill rate at the shipped 1% tolerance is IDENTICAL at all three values, which is the
+    search quantising to its own bracket rather than true zero sensitivity; the converged
+    spread at 1e-4 is what the verdict rests on. Slow: three kill searches at each of three
+    tolerances."""
+    from dataclasses import replace
+
+    from wellsim.cases.schema import Case
+    from wellsim.core import kill as km
+    from wellsim.core.pvt import collect_range_warnings, make_pvt
+    from wellsim.core.solver import build_ipr
+    from wellsim.core.vlp.two_phase import LiquidProps
+
+    rows = []
+    with collect_range_warnings():
+        for k_ann in (0.4, 0.7, 1.2):
+            d = load_case(examples_dir / "rw_wgr.json").model_dump()
+            d["relief_well"]["k_annulus"] = k_ann
+            case = Case(**d)
+            pvt = make_pvt(case.fluid, case.options.correlations)
+            ipr, _ = build_ipr(case, pvt)
+            kill = KillFluid.from_schema(case.dynamic_kill)
+            md_inj = km.injection_md(case, None)
+            liq = LiquidProps.from_schema(case.liquid)
+            prof = rwm.ramey_arrival_finite_u(case, kill, 26.1604)
+            k2 = replace(kill, t_inject=prof.t_arrival_degf)
+            q_shipped = km.min_kill_rate(case, pvt, ipr, k2, md_inj, liq, q_start=26.1604,
+                                         rel_tol=1e-2)["q_k_min_bpm"]
+            q_tight = km.min_kill_rate(case, pvt, ipr, k2, md_inj, liq, q_start=26.1604,
+                                       rel_tol=1e-4)["q_k_min_bpm"]
+            rows.append((k_ann, prof.segments[0]["u"], prof.t_arrival_degf, q_shipped, q_tight))
+
+    t_lo, t_hi = min(r[2] for r in rows), max(r[2] for r in rows)
+    q_lo, q_hi = min(r[4] for r in rows), max(r[4] for r in rows)
+    spread = (q_hi - q_lo) / q_lo
+    assert spread < 0.01, f"k_annulus moves the kill rate {spread:.3%}, outside the tolerance"
+    assert t_hi - t_lo > 1.0  # the arrival temperature does move; the kill rate does not care
+
+    print("\nrw-3b step 2: k_annulus over the plausible range only")
+    print("   k_annulus         U   arrival degF   q_k @1e-2   q_k @1e-4")
+    print("  " + "-" * 62)
+    for k_ann, u, t_arr, q_s, q_t in rows:
+        print(f"  {k_ann:10.1f} {u:9.4f} {t_arr:14.2f} {q_s:11.4f} {q_t:11.5f}")
+    print(f"  arrival T spread {t_hi - t_lo:.2f} degF; converged q_k spread {spread:.4%} "
+          f"against a 1% tolerance")
+    print("  VERDICT: k_annulus is not resolvable by this model over its plausible range,")
+    print("  so it comes OFF the hand-check list.")

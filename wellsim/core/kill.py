@@ -809,14 +809,23 @@ def _close_arrival_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
             "evaluations": out["q_k_min"]["evaluations"], "seconds": out["q_k_min"]["seconds"],
             "reported": True,
         }
-        bound_run = min_kill_rate(case, pvt, ipr, _replace(kill, t_inject=t_bound), md_inj,
+        if rw.bound_run:
+            bound = min_kill_rate(case, pvt, ipr, _replace(kill, t_inject=t_bound), md_inj,
                                   liq_form, q_start=q_reported)
-        temperature["upper_bound"] = {
-            "label": "kill fluid enters z_inj at the U -> infinity Ramey bound (maximum heating)",
-            "t_inject_degf": t_bound, "q_k_min_bpm": bound_run["q_k_min_bpm"],
-            "evaluations": bound_run["evaluations"], "seconds": bound_run["seconds"],
-            "reported": False,
-        }
+            temperature["upper_bound"] = {
+                "label": "kill fluid enters z_inj at the U -> infinity Ramey bound (maximum heating)",
+                "t_inject_degf": t_bound, "q_k_min_bpm": bound["q_k_min_bpm"],
+                "evaluations": bound["evaluations"], "seconds": bound["seconds"],
+                "reported": False,
+            }
+        else:
+            # rw-3b: the Monte Carlo runs the surface and finite-U searches only, two per
+            # sample instead of three; the U -> infinity rate is not searched for.
+            temperature["upper_bound"] = {
+                "label": "kill fluid enters z_inj at the U -> infinity Ramey bound (not searched)",
+                "t_inject_degf": t_bound, "q_k_min_bpm": None, "evaluations": 0, "seconds": 0.0,
+                "reported": False, "skipped": True,
+            }
     else:
         temperature["upper_bound"] = {
             "label": "kill fluid enters z_inj at the Ramey arrival temperature (maximum heating)",
