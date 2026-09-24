@@ -60,6 +60,8 @@ __all__ = [
     "pressure_sensitivity", "regime_confusion", "normalise_observed_regime",
     "DEFAULT_CSV", "REF_PRESSURE_PSIA", "REF_TEMPERATURE_DEGF",
     "WATER_RHO_LBM_FT3", "WATER_MU_CP", "WATER_SIGMA_DYNE_CM", "FAST_SUBSET_RUNS",
+    "Consistency", "consistency", "consistency_summary", "screened_rows", "UNCERTAINTY",
+    "implied_gas_velocity_ratio",
 ]
 
 DEFAULT_CSV = pathlib.Path(__file__).resolve().parents[2] / "docs" / "validation" / "data" / "lsu_table_a1.csv"
@@ -223,12 +225,22 @@ def _within(values: Sequence[float], band: float) -> float | None:
     return sum(1 for v in vals if abs(v) <= band) / len(vals)
 
 
-def summarise(points: Sequence[Point]) -> dict[str, Any]:
-    """Mean absolute error and the within-20% fraction, overall and split."""
+def summarise(points: Sequence[Point], holdup_runs: set[int] | None = None) -> dict[str, Any]:
+    """Mean absolute error and the within-20% fraction, overall and split.
+
+    ``holdup_runs`` restricts the HOLDUP statistics to those run numbers, leaving the
+    gradient statistics over everything. That is how the consistency screen is applied
+    (docs/validation/G2-consistency.md): 39 of the 93 reported holdups contradict the
+    gradient reported for the same run by more than the run's own stated uncertainty, and
+    the model cannot be graded against a number its own source contradicts. Nothing is
+    tuned to either column; the failing rows are simply not scored on holdup.
+    """
     out: dict[str, Any] = {}
 
     def block(sel: Sequence[Point]) -> dict[str, Any]:
-        h = [p.holdup_error for p in sel if p.holdup_error is not None]
+        h = [p.holdup_error for p in sel
+             if p.holdup_error is not None
+             and (holdup_runs is None or p.row.run in holdup_runs)]
         g = [p.gradient_error for p in sel if p.gradient_error is not None]
         return {
             "n": len(sel),
@@ -293,3 +305,133 @@ def regime_confusion(points: Sequence[Point]) -> dict[tuple[str, str], int]:
         key = (obs, p.regime_pred)
         table[key] = table.get(key, 0) + 1
     return table
+
+
+# --- data consistency screen (step 2b) ------------------------------------------------
+
+# BOEM M15PC00007 Table 4, p.34: reported measurement uncertainty per test section.
+UNCERTAINTY = {          # nominal ID (m) -> (dp/dz psi/ft, H_l absolute)
+    "0.10": (0.040, 0.19),   # the 3.83 in section
+    "0.20": (0.006, 0.03),   # the 7.83 in section
+    "0.30": (0.020, 0.05),   # the 11.7 in section
+}
+
+
+@dataclass
+class Consistency:
+    """One row's two reported columns checked against each other.
+
+    The reported gradient is total. Strip the friction and acceleration terms from it,
+    using the closure's own mixture velocity, and what is left is hydrostatic, which fixes
+    the liquid holdup. That implied holdup is compared with the holdup the same row
+    reports. Neither column is adjusted; this only asks whether they agree.
+    """
+    row: Row
+    h_l_reported: float
+    h_l_implied: float
+    dpdz_reported_psi_ft: float
+    fric_psi_ft: float
+    accel_psi_ft: float
+    hydrostatic_psi_ft: float
+    v_m: float
+    tol_h_l: float           # combined uncertainty on the difference
+    tol_from_h_l: float
+    tol_from_dpdz: float
+
+    @property
+    def difference(self) -> float:
+        """Implied minus reported. Negative means the gradient is too small for the
+        holdup the row claims."""
+        return self.h_l_implied - self.h_l_reported
+
+    @property
+    def within_uncertainty(self) -> bool:
+        return abs(self.difference) <= self.tol_h_l
+
+
+def consistency(rows: Sequence[Row], p_psia: float = REF_PRESSURE_PSIA,
+                t_degf: float = REF_TEMPERATURE_DEGF) -> list[Consistency]:
+    """The screen, over the rows that report a holdup.
+
+    H_l_implied = (dp/dz - dp/dz_friction - dp/dz_accel) / (rho_l g)
+
+    with rho_l g in field units = rho_l / 144 psi/ft per unit holdup. The gas contributes
+    alpha rho_g to the real mixture density, which is under 0.15% of rho_l here, and is
+    dropped as the formula above drops it.
+
+    The friction and acceleration terms are evaluated at the closure's mixture state, which
+    is the only self-consistent choice: the reported holdup is what is being tested, so it
+    cannot also be the input that sets those terms.
+    """
+    out: list[Consistency] = []
+    rho_l_grad = WATER_RHO_LBM_FT3 / 144.0     # psi/ft per unit liquid holdup
+    for row in rows:
+        if row.h_l is None:
+            continue
+        pt = evaluate(row, p_psia=p_psia, t_degf=t_degf)
+        # the acceleration term as a gradient, from the same homogeneous form the gate uses
+        accel = pt.e_k * (pt.dpdz_pred_psi_ft if pt.dpdz_pred_psi_ft is not None else 0.0)
+        hydro = row.dpdz_psi_ft - pt.fric_psi_ft - accel
+        d_dpdz, d_hl = UNCERTAINTY[row.nominal_id_m]
+        tol_from_dpdz = d_dpdz / rho_l_grad
+        tol = math.sqrt(d_hl * d_hl + tol_from_dpdz * tol_from_dpdz)
+        out.append(Consistency(
+            row=row, h_l_reported=row.h_l, h_l_implied=hydro / rho_l_grad,
+            dpdz_reported_psi_ft=row.dpdz_psi_ft, fric_psi_ft=pt.fric_psi_ft,
+            accel_psi_ft=accel, hydrostatic_psi_ft=hydro, v_m=pt.v_m,
+            tol_h_l=tol, tol_from_h_l=d_hl, tol_from_dpdz=tol_from_dpdz,
+        ))
+    return out
+
+
+def consistency_summary(cons: Sequence[Consistency]) -> dict[str, Any]:
+    """Distribution of the difference, and the failure counts, split two ways."""
+    def block(sel: Sequence[Consistency]) -> dict[str, Any]:
+        if not sel:
+            return {"n": 0}
+        d = sorted(c.difference for c in sel)
+        n = len(d)
+        return {
+            "n": n,
+            "mean": sum(d) / n,
+            "median": d[n // 2] if n % 2 else 0.5 * (d[n // 2 - 1] + d[n // 2]),
+            "min": d[0], "max": d[-1],
+            "n_fail": sum(1 for c in sel if not c.within_uncertainty),
+            "frac_fail": sum(1 for c in sel if not c.within_uncertainty) / n,
+            "n_negative": sum(1 for c in sel if c.difference < 0.0),
+        }
+
+    vm_bins = [(0.0, 2.0), (2.0, 5.0), (5.0, 15.0), (15.0, 1e9)]
+    return {
+        "all": block(cons),
+        "by_diameter": {k: block([c for c in cons if c.row.nominal_id_m == k])
+                        for k in sorted({c.row.nominal_id_m for c in cons})},
+        "by_mixture_velocity": {
+            f"{lo:g}-{hi:g} ft/s" if hi < 1e8 else f">{lo:g} ft/s":
+                block([c for c in cons if lo <= c.v_m < hi])
+            for lo, hi in vm_bins
+        },
+    }
+
+
+def screened_rows(cons: Sequence[Consistency]) -> set[int]:
+    """Run numbers whose two reported columns agree inside the measurement uncertainty."""
+    return {c.row.run for c in cons if c.within_uncertainty}
+
+
+def implied_gas_velocity_ratio(row: Row) -> float | None:
+    """How fast the gas would have to move in situ for the REPORTED holdup to be true,
+    against what drift flux allows: (v_sg / alpha_reported) / (C0 v_m + v_d).
+
+    A purely kinematic check on the holdup column, independent of the gradient column and
+    of any pressure assumption. C0 = 1.2 and v_d = 0.8 ft/s are the bubbly-flow values;
+    the test only asks whether a row is off by a factor, not by a few per cent, so the
+    exact coefficients do not matter. Ratios near 1 are normal. A ratio of 20 means the
+    reported holdup cannot be a measurement of that run.
+    """
+    if row.h_l is None:
+        return None
+    alpha = 1.0 - row.h_l
+    if alpha <= 0.0:
+        return None
+    return (row.v_sg / alpha) / (1.2 * (row.v_sg + row.v_sl) + 0.8)

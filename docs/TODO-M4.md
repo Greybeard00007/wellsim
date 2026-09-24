@@ -194,12 +194,24 @@ Timings before the pass, for the record:
   separate ideal-gas air path, DAK refused) and total gradients. PASS on the stated
   criterion, low-slip gradient MAE 2.97% against a 10% bar taken from LSU's own finding.
   See `docs/validation/G2-results.md`.
+  A data consistency screen runs before scoring (`docs/validation/G2-consistency.md`).
+  Table A.1's two reported columns contradict each other on 39 of the 93 rows that report
+  a holdup, by more than each run's own stated uncertainty. They agree at low mixture
+  velocity in every section and diverge above about 5 ft/s, with the sign of the
+  divergence FLIPPING between the 3.83 in section and the two larger ones, which no single
+  physical effect would do. Row 1 is separately wrong: its reported holdup of 0.99 needs
+  23 times the drift-flux in-situ gas velocity. So gradient is scored on all 131 rows and
+  holdup only on the 54 that pass.
   Open on G2, in the order they matter:
   - The closure degrades badly into churn and annular: gradient MAE 28.99% (churn),
     61.07% (annular), 88.82% (churn/annular), against 3 to 5% in bubbly and slug. On the
     highest gas-rate row it predicts a liquid holdup of 0.01 against a reported 0.11. That
     is the one real physics finding from this gate and it wants investigating before any
     standing bar is set on those regimes.
+  - The holdup column of Table A.1 is only partly usable, and the pattern of its failure
+    (velocity-dependent, sign-flipping with pipe size) points at the shut-in-and-weigh
+    measurement rather than at the model. Worth raising with LSU if the contact exists;
+    worth not over-fitting a closure to in the meantime.
   - Standing bars are deliberately NOT set yet. Only the low-slip criterion is asserted;
     the holdup errors, the per-diameter and per-regime splits, the Beggs-Brill cross-check
     and the regime confusion are reported for the owner to read first.
