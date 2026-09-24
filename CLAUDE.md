@@ -314,6 +314,23 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   diameter the screened holdup error improves everywhere (46.95 -> 42.35, 12.59 -> 2.72,
   16.81 -> 12.60%), while the OVERALL figure rises 28.59 -> 31.89% only because the mix
   changed. Read per diameter, not overall.
+  G2-2 (23 Sep 2026) tried the obvious annular fix and REVERTED it. C0_ANNULAR = 1.0
+  with v_d = 0 is no-slip by construction (alpha = v_sg/v_m asserts the wall film moves
+  at gas velocity) and the annular holdup is badly wrong because of it. Raising C0 to
+  1.12 fixed the holdup almost exactly (run 8: 0.113 against 0.11 reported, was 0.010)
+  and destroyed the gradient: annular MAE 61% -> 20,778%, overall 20.4% -> 340.8%,
+  because rho_m rose tenfold, E_k reached 0.9911 and the homogeneous 1/(1-E_k) factor
+  hit 112 at 14.7 psia. It also breaks the single-phase gas limit: alpha tends to 1/C0,
+  not 1, so the M3-2 gas-limit test fails by 41% on pwf. Two things must move together
+  before this can land: an alpha-dependent C0 that returns to 1 at the gas limit, AND an
+  acceleration term that is not the homogeneous 1/(1-E_k) near atmospheric. Fixing the
+  closure alone makes the gate worse, measured.
+  Also recorded: the 0.20 m block's 43.89% gradient MAE is concentrated, not spread - 9
+  of 28 rows carry 73% of the error, all at v_m above 19.8 ft/s, and on those rows the
+  predicted holdup is already close to reported while gravity alone at the reported
+  holdup is 94% of the whole measured gradient. The over-prediction is in the mixture
+  friction and acceleration terms, not the closure. The closure predicts annular on 0 of
+  those 28 rows.
   Three things to carry: (1) the closure degrades into churn and annular, gradient MAE
   28.99 / 61.07 / 88.82% against 3 to 5% in bubbly and slug, and it predicts holdup 0.01
   against a reported 0.11 on the highest gas-rate row; (2) Table A.1's printed header has
