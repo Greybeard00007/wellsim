@@ -69,9 +69,51 @@ difference with the measured one; aggregate the relative errors and compare with
 statistic for the drift-flux or Hasan-Kabir closure. Every extracted number gets a
 PROVENANCE.md row tagged FETCHED with the page or table.
 
-Open questions before the extraction:
+## BOTH OPEN QUESTIONS ANSWERED, 23 Sep 2026
 
-- Whether LSU's air-water runs can be used at all with the DAK gas PVT (an air EOS or
-  ideal-gas branch may be needed for the gas density and sound speed).
-- Whether the reported gradients are total or frictional (some rigs subtract the
-  hydrostatic head).
+The reports were read (`out/g2-sources.md`) and the gate built
+(`wellsim/validation/g2_lsu.py`, results in `docs/validation/G2-results.md`).
+
+- **Air-water, so the DAK PVT does not apply.** BOEM M15PC00007 p.13 and Interim Report
+  Table 1 p.18: air and water at about 14.7 psia. `wellsim/core/pvt/air.py` is a separate
+  ideal-gas path (Z = 1, k = 1.4, Sutherland viscosity) that does NOT subclass the
+  gas-gravity model, and whose `dak_z` raises rather than returning a number for a fluid
+  the correlation was never fitted to.
+- **The reported gradients are TOTAL, hydrostatic included.** BOEM M15PC00007 p.44 defines
+  dp/dz as gravitational + frictional + acceleration. Cross-checked independently in the
+  test suite by magnitude and trend.
+
+## What the data turned out to be
+
+One usable set: **Table A.1 of the LSU Final Report, PDF pp. 155-158**, 131 runs. It is
+the only per-run tabulation in the three reports; everything else is a summary of ranges
+or a figure. The field data (Fancher and Brown, Asheim, Espanol, Reinicke) are NOT
+reproduced per run anywhere, only as ranges, so they cannot be gated against from these
+documents.
+
+Two things the field list above asked for are simply not in the sources, and the gate is
+built around their absence:
+
+- **pressure-tap positions and test-section length per diameter.** BOEM M15PC00007 p.30
+  says the sections are 20 to 36 ft and refers the detail to a figure. Not in the text
+  layer. Without tap spacing there is no length to march over.
+- **reference pressure per run.** Only "approximately 14.7 psi" campaign-wide.
+
+So the gate compares POINT VALUES rather than marching: at each row's stated superficial
+velocities it computes alpha_g from the closure and the total gradient from it, and
+compares both against what was reported. The 14.7 psia assumption is stated and its
+sensitivity computed once (16.0 psia moves the gradient -0.99% on average).
+
+A third gap affects scoring rather than running: **LSU's per-correlation errors are in
+figures, not tables**, so "match LSU's reported error for the same correlation" cannot be
+done from the text. The pass criterion instead cites LSU's own sentence at BOEM
+M15PC00007 p.59, "for usg/usl < 1, all models predict pressure gradient well", as a 10%
+bar on the low-slip rows. Everything else is reported and not asserted until standing
+bars are set.
+
+## Column-order error in the source, carried forward
+
+Table A.1's printed header reads `u_sg (m/s)  u_sl (m/s)` but its data columns are u_sl
+then u_sg. Anyone reading the printed table naively will swap the two velocities. The
+evidence and the three independent confirmations are in `docs/PROVENANCE.md` and in the
+header comment of `docs/validation/data/lsu_table_a1.csv`.
