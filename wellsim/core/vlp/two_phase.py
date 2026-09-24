@@ -225,7 +225,9 @@ class MixtureState:
 
 
 def _gas_state(pvt, p, t):
-    return pvt.state(p, t, True) if isinstance(pvt, DryGasPVT) else pvt.state(p, t)
+    # g2-4: `warm` is in the base signature, so no isinstance check is needed. Models that
+    # do not iterate on Z ignore it. The march asks for it exactly as it did before.
+    return pvt.state(p, t, True)
 
 
 def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: float, geom: Geometry,
@@ -234,7 +236,7 @@ def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: fl
     to the module's CLOSURE (the drift-flux holdup)."""
     closure = CLOSURE if closure is None else closure
     st = _gas_state(pvt, p, t)
-    th = thermo_from_state(pvt, st)
+    th = pvt.thermo(p, t, st)   # st is reused: one Z solve per gradient, as before
     rho_g, mu_g = st.rho_g, st.mu_g
     area = geom.area
     v_sg = w_g / (rho_g * area)
@@ -252,7 +254,7 @@ def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: fl
     c_m = math.sqrt(1.0 / (rho_m * inv))
     w = w_g + w_l
     x_g = w_g / w
-    m = M_AIR * pvt.gas_sg
+    m = pvt.molar_mass
     cp_g = th.cp / m
     cp_mix = x_g * cp_g + (1.0 - x_g) * liq.cp_l
     h_mix = x_g * th.h / m + (1.0 - x_g) * liq.h_l(p, t)

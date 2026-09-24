@@ -118,3 +118,79 @@ class AirIdealGas:
 
     def __repr__(self) -> str:
         return f"AirIdealGas(R={R_AIR:.4f} ft lbf/(lbm degR), k={K_AIR})"
+
+    # --- the march interface (g2-4) ---------------------------------------------------
+    #
+    # Everything below is CLOSED FORM. The real-gas departures are IDENTICALLY ZERO for an
+    # ideal gas by definition, not by approximation: h - h_ideal = 0 and the
+    # Joule-Thomson coefficient is 0 because (dh/dp)_T vanishes when Z is constant. The
+    # DAK path computes the same quantities through a departure integral that evaluates to
+    # zero here; it cannot be run for air only because it is written in reduced
+    # coordinates (Tpr, rho_r) that air does not possess.
+
+    @property
+    def molar_mass(self) -> float:
+        """lbm/lbmol. Air has a molar mass but no meaningful specific gravity, which is
+        why the march asks for this rather than for gas_sg (g2-4)."""
+        return M_AIR_LBM_LBMOL
+
+    @property
+    def gas_sg(self) -> float:
+        """1.0 by definition: specific gravity is relative to air. Present so anything
+        that still reads gas_sg keeps working; nothing about air should be derived from
+        it, and the hydrocarbon correlations that take a gravity must not be handed this."""
+        return 1.0
+
+    def state(self, p: float, t: float, warm: bool = False) -> "PVTState":
+        """A :class:`PVTState` with Z = 1 exactly and NO reduced coordinates.
+
+        ``tpr``, ``ppr``, ``rho_r`` and both DAK partials are left None on purpose: air has
+        no Sutton pseudo-criticals, so they are undefined rather than unknown, and
+        `exit.is_gas_state` treats a state without them as outside the scope of its
+        dense-phase refusal (which is the correct verdict, not a loophole). ``warm`` is
+        accepted and ignored: there is no iteration to warm-start.
+        """
+        from wellsim.core.pvt.base import PVTState
+
+        self._check(p, t)
+        rho = self.gas_density(p, t)
+        return PVTState(
+            p=p, t=t, z=1.0, bg=self.bg(p, t), rho_g=rho, mu_g=self.gas_viscosity(p, t),
+            gas_sg=1.0,
+            # (dp/drho)_T = R_air T / M = p / rho for an ideal gas, psia per lbm/ft3
+            dp_drho_t=p / rho,
+        )
+
+    def thermo(self, p: float, t: float, state: "PVTState | None" = None) -> "ThermoState":
+        """:class:`ThermoState` in closed form, molar units to match the DAK path.
+
+            cp    = 7/2 R          diatomic ideal gas, Btu/(lbmol degR)
+            cv    = cp - R = 5/2 R so cp/cv = 1.4 exactly, consistent with K_AIR
+            h     = cp (T - T_ref) measured from the same reference as the DAK path
+            mu_jt = 0              EXACTLY: an ideal gas has no Joule-Thomson effect
+            c_s   = sqrt(k g_c R_air T)   the same value as :meth:`sound_speed`
+            rho_p = (drho/dp)_T = rho / p
+            rho_t = (drho/dT)_p = -rho / T
+
+        The 7/2 R is the diatomic ideal-gas value, not a correlation: it gives
+        6.9506 Btu/(lbmol degR), against a measured air cp of about 6.95 at 70 degF, and
+        stays within about 1% to 600 degF, far outside anything these experiments reach.
+        MEMORY for the measured comparison only.
+        """
+        from wellsim.core.pvt.real_gas_thermo import R, T_REF, ThermoState
+
+        self._check(p, t)
+        t_r = _rankine(t)
+        rho = self.gas_density(p, t)
+        cp = 3.5 * R
+        cv = cp - R
+        return ThermoState(
+            h_dep=0.0,                      # zero by definition for an ideal gas
+            h=cp * (t_r - _rankine(T_REF)),
+            cp=cp,
+            cv=cv,
+            mu_jt=0.0,                      # zero by definition, not by approximation
+            c_s=self.sound_speed(t),
+            rho_p=rho / p,
+            rho_t=-rho / t_r,
+        )
