@@ -66,34 +66,41 @@ Only 2 rows of 93 need more than twice the drift-flux gas velocity.
 Row 1 needs **23 times** it: 43.96 ft/s of in-situ gas in a bubbly flow whose
 whole mixture velocity is 0.90 ft/s. That is not a measurement. Row 126 at 3.2x
 is the only other one, and it is also the largest negative difference in the
-whole set (-0.290). Both holdup values are bad; both gradients look ordinary.
+whole set (-0.281). Both holdup values are bad; both gradients look ordinary.
 
 ## Distribution of the difference (implied minus reported)
 
+REFRESHED at g2-4. The screen strips friction and acceleration from the reported
+gradient before implying a holdup, and the acceleration it strips is now the
+march's `dp/dx x (1 - det)` rather than the homogeneous 1/(1-E_k) form the gate
+used to carry. It is smaller at high gas rate, so the screen is less aggressive
+there: 35 rows fail instead of 39. The screen's own logic did not change, and
+neither did the verdict below.
+
     rows with a reported holdup   93
-    mean                          -0.028
-    median                        -0.031
-    min                           -0.290
-    max                           +0.316
-    negative (gradient too small) 58 of 93
-    outside the uncertainty       39 (41.9%)
+    mean                          +0.009
+    median                        -0.024
+    min                           -0.281
+    max                           +0.616
+    negative (gradient too small) 59 of 93
+    outside the uncertainty       35 (37.6%)
 
 ## Split by diameter
 
     ID      n    mean   median    fail   rate   tolerance
     --------------------------------------------------------
-    0.10    40  +0.046  +0.039      3     8%   0.211
-    0.20    26  -0.084  -0.064     20    77%   0.033
-    0.30    27  -0.082  -0.084     16    59%   0.068
+    0.10    40  +0.092  +0.062      8    20%   0.211
+    0.20    26  -0.042  -0.034     15    58%   0.033
+    0.30    27  -0.066  -0.064     12    44%   0.068
 
 ## Split by mixture velocity
 
     v_m bin        n    mean   median    fail   rate
     --------------------------------------------------
         0-2 ft/s    1  -0.198  -0.198      0     0%
-        2-5 ft/s   13  -0.018  -0.024      0     0%
-       5-15 ft/s   31  -0.020  -0.029     12    39%
-        >15 ft/s   48  -0.032  -0.062     27    56%
+        2-5 ft/s   13  -0.016  -0.023      0     0%
+       5-15 ft/s   31  -0.009  -0.021      9    29%
+        >15 ft/s   48  +0.032  -0.032     26    54%
 
 That split is confounded: the tolerance differs sixfold between sections and the
 velocity ranges are not evenly spread across them. The honest cut is both at once.
@@ -103,24 +110,24 @@ velocity ranges are not evenly spread across them. The honest cut is both at onc
     ID     v_m bin        n     mean   median      min      max
     --------------------------------------------------------------
     0.10         0-2 ft/s    1  -0.198  -0.198   -0.198   -0.198
-    0.10         2-5 ft/s    3  -0.008  +0.002   -0.030   +0.005
-    0.10        5-15 ft/s   12  +0.053  +0.058   -0.163   +0.191
-    0.10         >15 ft/s   24  +0.059  +0.037   -0.221   +0.316
-    0.20         2-5 ft/s    3  +0.001  -0.003   -0.012   +0.017
-    0.20        5-15 ft/s    7  -0.022  -0.029   -0.065   +0.037
-    0.20         >15 ft/s   16  -0.127  -0.122   -0.272   -0.054
-    0.30         2-5 ft/s    7  -0.030  -0.031   -0.046   -0.007
-    0.30        5-15 ft/s   12  -0.092  -0.080   -0.290   -0.027
-    0.30         >15 ft/s    8  -0.113  -0.113   -0.140   -0.089
+    0.10         2-5 ft/s    3  -0.006  +0.003   -0.029   +0.006
+    0.10        5-15 ft/s   12  +0.062  +0.068   -0.144   +0.208
+    0.10         >15 ft/s   24  +0.132  +0.098   -0.189   +0.616
+    0.20         2-5 ft/s    3  +0.003  -0.000   -0.011   +0.019
+    0.20        5-15 ft/s    7  -0.011  -0.012   -0.049   +0.043
+    0.20         >15 ft/s   16  -0.063  -0.066   -0.134   -0.021
+    0.30         2-5 ft/s    7  -0.028  -0.027   -0.044   -0.006
+    0.30        5-15 ft/s   12  -0.080  -0.070   -0.281   -0.021
+    0.30         >15 ft/s    8  -0.078  -0.076   -0.099   -0.056
 
 ## Verdict: (iii), something else
 
-Not (i): row 1 is not an isolated outlier in the statistics. 39 of 93 rows, 42%,
-fall outside their own reported uncertainty, and 77% of the 0.20 m section does.
+Not (i): row 1 is not an isolated outlier in the statistics. 35 of 93 rows, 38%,
+fall outside their own reported uncertainty, and 58% of the 0.20 m section does.
 
 Not (ii): the two columns do NOT disagree at low mixture velocity. Below 5 ft/s
 they agree about as well as the instruments allow, in every section: mean
-differences +0.001 (0.20 m), -0.030 (0.30 m), -0.008 (0.10 m), with nothing
+differences +0.003 (0.20 m), -0.028 (0.30 m), -0.006 (0.10 m), with nothing
 failing the screen. Row 1 is the single row below 2 ft/s and it is the exception
 in that band, not the rule.
 
@@ -130,9 +137,9 @@ What is actually there, (iii), has two separate parts:
    mixture velocity rises the two columns pull apart, and they pull apart in
    opposite directions in different sections:
 
-       0.20 m   2-5 ft/s  +0.001    5-15  -0.022    >15  -0.127
-       0.30 m   2-5 ft/s  -0.030    5-15  -0.092    >15  -0.113
-       0.10 m   2-5 ft/s  -0.008    5-15  +0.053    >15  +0.059
+       0.20 m   2-5 ft/s  +0.003    5-15  -0.011    >15  -0.063
+       0.30 m   2-5 ft/s  -0.028    5-15  -0.080    >15  -0.078
+       0.10 m   2-5 ft/s  -0.006    5-15  +0.062    >15  +0.132
 
    The two steel-and-large sections drift negative, meaning the reported gradient
    is smaller than the reported holdup can account for. The small PVC section
@@ -157,7 +164,7 @@ extension so it can be overruled:
   impugns the gradient column: it is internally consistent, it varies smoothly
   within each liquid-rate block, and where the two columns disagree it is the
   holdup that is implausible, not the gradient.
-- **holdup is scored only on the 54 rows that pass the screen.** 39 of
+- **holdup is scored only on the 58 rows that pass the screen.** 35 of
   93 rows with a reported holdup are excluded, because their two reported
   columns cannot both be true and the model cannot be graded against a number
   the source contradicts. The excluded rows are listed by run number in

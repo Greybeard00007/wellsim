@@ -154,39 +154,80 @@ Open on rw-3, in the order they matter:
   in the output) but a fluid-filled annulus with natural convection is not.
 - Dittus-Boelter and the three-resistance series form are both MEMORY.
 
-## Next: non-homogeneous friction and acceleration, then annular C0
+## Next: non-homogeneous FRICTION, then annular C0
 
-**Non-homogeneous friction and acceleration in the two-phase gradient (gas core over a
-slow film), then an alpha-dependent annular C0 returning to 1 at the gas limit - in that
-order; C0 alone made the gate 340x worse and broke the gas limit. Gated on Hasan-Kabir.**
+**Non-homogeneous friction in the two-phase gradient (gas core over a slow film), then an
+alpha-dependent annular C0 returning to 1 at the gas limit - in that order. Gated on
+Hasan-Kabir.**
 
-The order is not a preference, it is forced. G2-2 measured it: raising the annular C0 from
-1.0 to 1.12 fixed the annular holdup almost exactly (run 8 predicted 0.113 against 0.11
-reported, from 0.010) and took the annular gradient MAE from 61.07% to 20,777.70% and the
-overall from 20.41% to 340.76%, because a realistic mixture density drove E_k to 0.9911
-and the homogeneous 1/(1-E_k) factor to 112 at 14.7 psia. It also breaks the single-phase
-gas limit: with v_d = 0, alpha tends to 1/C0 rather than 1 as the liquid vanishes, and the
-M3-2 gas-limit test fails by 41% on pwf. The closure got better and the gate got worse.
+REWRITTEN 23 Sep 2026 after g2-4. The item used to say "friction and acceleration"; the
+acceleration half is done and was never the march's problem, and the case against the
+annular C0 is now weaker than it was written. Both corrections are below, because the
+evidence they rest on changed under them.
 
-### The evidence, from the 0.20 m block
+### What g2-4 changed about this item
 
-The 43.89% gradient MAE on that block is concentrated, not spread: 9 of 28 rows carry 73%
-of the total absolute error (MAE 99.4% over those 9, 17.6% over the other 19). All 9 are
-at mixture velocity 19.8 to 44.0 ft/s, and all 9 over-predict.
+The gate used to carry its own gradient with the homogeneous 1/(1-E_k) acceleration
+factor, which the march superseded in M3-2b. g2-4 deleted it and pointed the gate at
+`two_phase_gradient`. So every number G2-2 measured about acceleration was measured in a
+term that is not in the model path.
 
-**They over-predict AT THE REPORTED HOLDUP.** That is what points at the friction and
-acceleration terms rather than at the closure. Computed with the holdup the source itself
-reports, the gravitational term alone is already 0.70 to 1.17 of the entire reported
-gradient, mean 0.94. Friction then adds 26 to 78% of the reported total on top of that,
-and the acceleration factor multiplies by a further 1.09 to 1.44. Even with a perfect
-holdup those rows would over-predict. The closure predicts annular on 0 of the 28, so no
-annular coefficient could have touched them.
+**1. The acceleration half of this item is closed, with nothing to do.** The march's slip
+momentum flux already is the non-homogeneous form. On the 0.20 m rows that drove this item
+it contributes 0.3% to 2% of the gradient, against a homogeneous factor of 1.09 to 1.44 on
+the same rows. There is no acceleration work left here.
 
-The physical reading: in churn and annular flow a fast gas core shears a slow wall film.
-The mixture form f rho_m v_m^2 / (2 g_c D) with a Moody f at Re_m assumes a homogeneous
+**2. The 340x argument against C0 = 1.12 is mostly gone.** Re-measured through the march
+gradient (diagnostic only, nothing changed):
+
+    C0_ANNULAR      overall MAE    annular MAE   run 8 H_l (reported 0.11)
+    ------------------------------------------------------------------------
+    1.0 (shipped)        14.42%         61.08%   0.0061
+    1.12                 17.61%        231.23%   0.1126
+    old gate, 1.0        20.41%         61.07%   0.0061
+    old gate, 1.12      340.76%     20,777.70%   0.1126
+
+Overall it costs 14.42% to 17.61%, a 22% relative worsening, not a 17-fold one. The
+20,777% annular figure was almost entirely the deleted factor: E_k reached 0.9911 and
+1/(1-E_k) reached 112, and the march's det on that row goes 0.937 to 0.988 instead.
+
+**3. The disqualifying argument is now the gas limit alone, and it still disqualifies.**
+With v_d = 0, alpha tends to 1/C0 rather than 1 as the liquid vanishes: at C0 = 1.12 a
+pure-gas stream reports alpha_g 0.892857 and the M3-2 gas-limit test fails by 41% on pwf.
+A constant C0 > 1 cannot be shipped for that reason and no other. The annular gradient
+still gets 3.8x worse (61.08% to 231.23%) on two rows, which is a real cost but a thin
+basis and no longer a blow-up.
+
+So the order stands but for a different reason. It is no longer "C0 would explode the
+gate"; it is "C0 must be alpha-dependent to survive the gas limit, and while the annular
+gradient is 61% wrong on a friction term we cannot yet tell a C0 improvement from a
+friction improvement".
+
+### The evidence, from the 0.20 m block, re-measured through the march
+
+The block MAE is 25.04% (was 43.89% under the gate's own gradient). The error is still
+concentrated: 9 of 28 rows carry 69.9% of it, all over-predicting, all above 19.8 ft/s of
+mixture velocity. The closure predicts annular on 0 of the 28, so no annular coefficient
+could have touched them.
+
+**The over-prediction is now unambiguously FRICTION.** Acceleration is ruled out by the
+numbers above. On 7 of those 9 rows the measured TOTAL gradient is at or below the
+hydrostatic gradient computed at the row's own REPORTED holdup - run 48 measures 0.05685
+psi/ft against 0.05624 of gravity alone, 99% of it, leaving essentially no room for a
+friction term, and the model adds 0.04004 on top. Over the 9, gravity at the reported
+holdup averages 94% of the measured total. Two of the 9 over-predict in total while
+UNDER-predicting holdup, which only friction can do.
+
+Corroboration, and the only place Beggs-Brill beats the model path: through the same march
+gradient, Beggs-Brill scores 9.85% on this block against the closure's 25.04%, and 9.60%
+in churn/annular against 54.35%, while losing overall (18.46% against 14.42%). Its holdup
+is no better here. What differs is that it carries its own two-phase friction factor
+instead of a Moody factor at the mixture Reynolds number. A pointer, not a proposal.
+
+The physical reading is unchanged: in churn and annular flow a fast gas core shears a slow
+wall film, and f rho_m v_m^2 / (2 g_c D) with a Moody f at Re_m assumes a homogeneous
 mixture moving at v_m, which is the wrong velocity and the wrong density for the shear
-that is actually happening. The same objection applies to the homogeneous acceleration
-factor.
+that is actually happening.
 
 Gated on Hasan-Kabir: the annular film and core treatment, and the C0 form that returns to
 1 at the gas limit, both come from there, and this project has never read it directly.
@@ -238,10 +279,12 @@ Timings before the pass, for the record:
   divergence FLIPPING between the 3.83 in section and the two larger ones, which no single
   physical effect would do. Row 1 is separately wrong: its reported holdup of 0.99 needs
   23 times the drift-flux in-situ gas velocity. So gradient is scored on all 131 rows and
-  holdup only on the 54 that pass.
+  holdup only on the 58 that pass (54 before g2-4 moved the acceleration term the
+  screen strips).
   Open on G2, in the order they matter:
-  - The closure degrades badly into churn and annular: gradient MAE 28.99% (churn),
-    61.07% (annular), 88.82% (churn/annular), against 3 to 5% in bubbly and slug. On the
+  - The closure degrades badly into churn and annular: gradient MAE 18.17% (churn),
+    61.08% (annular), 54.35% (churn/annular), against 4 to 5% in bubbly and slug (all
+    re-measured through the march gradient at g2-4; annular did not move). On the
     highest gas-rate row it predicts a liquid holdup of 0.01 against a reported 0.11. That
     is the one real physics finding from this gate and it wants investigating before any
     standing bar is set on those regimes.

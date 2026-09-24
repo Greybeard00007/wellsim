@@ -329,11 +329,27 @@ class TwoPhaseGradient:
     def ek(self) -> float:
         return 1.0 - self.det
 
+    @property
+    def dp_dx(self) -> float:
+        """psi/ft, the physical gradient. ``dp_ds`` is the NUMERATOR of the 2x2 solve, as
+        in `single_phase_gas`: the march integrates (det, dp_ds, dt_ds) in arclength so it
+        stays regular through the singular point, and dp/dx is dp_ds/det. Anything wanting
+        a point value rather than a march step wants this (g2-4)."""
+        return self.dp_ds / self.det
+
+    @property
+    def dt_dx(self) -> float:
+        """degF/ft, the physical temperature gradient. See :attr:`dp_dx`."""
+        return self.dt_ds / self.det
+
 
 def two_phase_gradient(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: float,
-                       seg: "FlowSegment") -> TwoPhaseGradient:
+                       seg: "FlowSegment", closure=None) -> TwoPhaseGradient:
+    """``closure`` is forwarded to :func:`mixture_state`, which has always taken one; it is
+    exposed here (g2-4) so the G2 gate can run its Beggs-Brill cross-check through this
+    function instead of reimplementing the gradient around a different closure."""
     geom = geometry_of(seg)
-    ms = mixture_state(pvt, liq, p, t, w_g, w_l, geom)
+    ms = mixture_state(pvt, liq, p, t, w_g, w_l, geom, closure=closure)
     d = geom.d_ft
     re = reynolds_number(ms.rho_m, ms.v_m, d, ms.mu_m)
     f = darcy_friction_factor(re, geom.rel_rough)

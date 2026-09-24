@@ -281,11 +281,22 @@ def test_g2_full_run_meets_the_pass_criterion_and_reports_the_rest(capsys):
     # structural, not a bar on accuracy: every row must produce a number or say why not
     for p in points:
         assert 0.0 <= p.alpha_g <= 1.0
-        assert p.evaluable or "E_k" in p.note
+        assert p.evaluable or "det" in p.note
 
     def bb_fn(v_sg, v_sl, rho_g, rho_l, mu_l, sigma, d_o, d_i=0.0, theta=90.0):
+        # g2-4: the march gradient also wants dalpha_g/drho_g, which it uses to build the
+        # SLIP momentum flux. Beggs-Brill is a correlation with no analytic sensitivity, so
+        # it is differenced numerically here rather than passed as zero: passing zero would
+        # silently give Beggs-Brill a homogeneous acceleration term and make the
+        # cross-check compare two different gradients.
         h_l, regime = beggs_brill_holdup(v_sg, v_sl, rho_l, sigma, d_o, theta)
-        return type("BB", (), {"alpha_g": 1.0 - h_l, "regime": regime})()
+        d = 1e-4 * rho_g
+        v_lo, v_hi = v_sg * rho_g / (rho_g - d), v_sg * rho_g / (rho_g + d)
+        a_lo = 1.0 - beggs_brill_holdup(v_lo, v_sl, rho_l, sigma, d_o, theta)[0]
+        a_hi = 1.0 - beggs_brill_holdup(v_hi, v_sl, rho_l, sigma, d_o, theta)[0]
+        return type("BB", (), {"alpha_g": 1.0 - h_l, "regime": regime,
+                               "dalpha_drho_g": (a_hi - a_lo) / (2.0 * d),
+                               "iterations": 0})()
 
     s_bb = g2.summarise(g2.evaluate_all(rows, holdup_fn=bb_fn))
     sens = g2.pressure_sensitivity(rows)
@@ -405,7 +416,11 @@ def test_the_screen_excludes_the_contradictory_rows_and_gradient_is_untouched(ca
     keep = g2.screened_rows(g2.consistency(rows))
     n_holdup_rows = sum(1 for r in rows if r.h_l is not None)
 
-    assert len(keep) == 54 and n_holdup_rows == 93
+    # 58 since g2-4, was 54: the screen subtracts an acceleration term from the reported
+    # gradient before implying a holdup from it, and that term is now the march one
+    # (dp/dx x (1 - det)) rather than the homogeneous 1/(1 - E_k) one. The screen is
+    # therefore slightly less aggressive at high gas rate. 49 runs are kept by both.
+    assert len(keep) == 58 and n_holdup_rows == 93
 
     screened = g2.summarise(points, holdup_runs=keep)
     unscreened = g2.summarise(points)
@@ -414,7 +429,7 @@ def test_the_screen_excludes_the_contradictory_rows_and_gradient_is_untouched(ca
     assert screened["all"]["n_gradient"] == unscreened["all"]["n_gradient"] == 131
     assert screened["all"]["gradient_mae"] == unscreened["all"]["gradient_mae"]
     # holdup is restricted
-    assert screened["all"]["n_holdup"] == 54
+    assert screened["all"]["n_holdup"] == 58
     # and per diameter the screened error is no worse than the unscreened one
     for k in ("0.10", "0.20", "0.30"):
         a = unscreened["by_diameter"][k]["holdup_mae"]
@@ -430,7 +445,7 @@ def test_the_screen_excludes_the_contradictory_rows_and_gradient_is_untouched(ca
         print(f"    {k} m         {a['holdup_mae']:7.2%} (n={a['n_holdup']:2d})  "
               f"{b['holdup_mae']:7.2%} (n={b['n_holdup']:2d})")
     print(f"    overall        {unscreened['all']['holdup_mae']:7.2%} (n=93)  "
-          f"{screened['all']['holdup_mae']:7.2%} (n=54)")
+          f"{screened['all']['holdup_mae']:7.2%} (n={screened['all']['n_holdup']})")
     print("    the overall number rises only because the mix changed: the 3.83 in section")
     print("    has the loosest tolerance, keeps 37 of 40 rows, and is where the closure is")
     print("    worst. Per diameter every number improves.")
