@@ -9,6 +9,34 @@ built from it as hydrostatic + friction + acceleration.
 
 131 runs; 93 report a liquid holdup.
 
+## The holdup column is screened; the gradient column is not
+
+A data consistency screen runs before any scoring
+(`docs/validation/G2-consistency.md`). Stripping friction and acceleration from
+the reported TOTAL gradient leaves hydrostatic, which fixes a liquid holdup. On
+39 of the 93 rows that report a holdup, that implied value differs
+from the reported one by more than the run's own stated measurement uncertainty.
+The two reported columns cannot both be true there, and the model is not graded
+against a number its own source contradicts.
+
+So: **gradient is scored on all 131 rows; holdup only on the 54 that
+pass the screen.** Nothing is tuned to either column.
+
+Read the screened holdup numbers per diameter, not overall. Screening changes the
+MIX: the 3.83 in section has a +/-0.19 holdup tolerance so it keeps 37 of 40 rows,
+while the tighter sections shed most of theirs, and that section is also where the
+closure does worst. Per diameter every number improves; the overall number rises
+only because the survivors are now dominated by the hardest section.
+
+    holdup MAE       unscreened        screened
+    ------------------------------------------------
+    0.10 m           46.95% (n=40)     42.35% (n=37)
+    0.20 m           12.59% (n=26)      2.72% (n= 6)
+    0.30 m           16.81% (n=27)     12.60% (n=11)
+    overall         28.59% (n=93)     31.89% (n=54)
+
+Excluded run numbers: 32, 33, 40, 43, 44, 45, 46, 47, 48, 49, 52, 53, 54, 55, 56, 57, 58, 59, 64, 65, 66, 67, 68, 100, 103, 104, 116, 117, 118, 119, 120, 121, 122, 126, 127, 128, 129, 130, 131
+
 ## Assumptions, none of them in the source per run
 
     pressure      14.7 psia (campaign-level; see below)
@@ -28,16 +56,16 @@ singular: 0 at 14.7 psia, 0 at 16.
 
 ## Drift-flux closure (the model path)
 
-    overall      holdup MAE 28.59% over 93 rows, 58.06% within 20%
+    overall      holdup MAE 31.89% over 54 rows, 57.41% within 20%
                  gradient MAE 20.41% over 131 rows
 
 ### By pipe diameter (nominal, m)
 
     key            n   nH  holdup MAE  within 20%   nG  grad MAE  n/e
     --------------------------------------------------------------------
-    0.10           40   40      46.95%      35.00%   40    17.92%    0
-    0.20           28   26      12.59%      73.08%   28    43.89%    0
-    0.30           63   27      16.81%      77.78%   63    11.55%    0
+    0.10           40   37      42.35%      37.84%   40    17.92%    0
+    0.20           28    6       2.72%     100.00%   28    43.89%    0
+    0.30           63   11      12.60%     100.00%   63    11.55%    0
 
 ### By reported flow regime
 
@@ -46,23 +74,23 @@ singular: 0 at 14.7 psia, 0 at 16.
     Annular         2    2      88.35%       0.00%    2    61.07%    0
     Bubble          3    3       1.77%     100.00%    3     3.44%    0
     Bubbly          4    4      11.39%      75.00%    4     5.31%    0
-    Churn          25   23      29.28%      60.87%   25    28.99%    0
-    Churn/Annular    4    4      31.80%      50.00%    4    88.82%    0
-    Slug            1    1       3.22%     100.00%    1    22.61%    0
+    Churn          25   14      36.32%      57.14%   25    28.99%    0
+    Churn/Annular    4    1      80.30%       0.00%    4    88.82%    0
+    Slug            1    0         n/a         n/a    1    22.61%    0
     Slug/Churn      3    3       6.92%     100.00%    3     4.21%    0
 
 ## Beggs-Brill, cross-check only (never on the model path)
 
-    overall      holdup MAE 26.86%, 48.39% within 20%
+    overall      holdup MAE 23.01%, 59.26% within 20%
                  gradient MAE 22.96%
 
 ### By pipe diameter (nominal, m)
 
     key            n   nH  holdup MAE  within 20%   nG  grad MAE  n/e
     --------------------------------------------------------------------
-    0.10           40   40      31.06%      52.50%   40    25.88%    0
-    0.20           28   26      20.05%      57.69%   28    13.61%    0
-    0.30           63   27      27.20%      33.33%   63    25.26%    0
+    0.10           40   37      25.37%      56.76%   40    25.88%    0
+    0.20           28    6      13.53%      83.33%   28    13.61%    0
+    0.30           63   11      20.23%      54.55%   63    25.26%    0
 
 ### By reported flow regime
 
@@ -71,9 +99,9 @@ singular: 0 at 14.7 psia, 0 at 16.
     Annular         2    2      48.02%       0.00%    2   131.90%    0
     Bubble          3    3      10.53%     100.00%    3    12.39%    0
     Bubbly          4    4      11.33%     100.00%    4    12.24%    0
-    Churn          25   23      18.69%      60.87%   25    15.18%    0
-    Churn/Annular    4    4      22.55%      25.00%    4    36.77%    0
-    Slug            1    1      39.19%       0.00%    1    24.32%    0
+    Churn          25   14      18.54%      57.14%   25    15.18%    0
+    Churn/Annular    4    1      18.44%     100.00%    4    36.77%    0
+    Slug            1    0         n/a         n/a    1    24.32%    0
     Slug/Churn      3    3       3.91%     100.00%    3     4.12%    0
 
 ## Flow regime: closure prediction against Obs. FR
@@ -105,5 +133,5 @@ bars get set after the owner has seen these numbers.
 ## Fast subset
 
 The default suite runs 12 rows spanning all three diameters
-and every reported regime: runs 1, 3, 8, 17, 41, 46, 50, 60, 100, 122, 123, 131.
+and every reported regime: runs 1, 2, 3, 8, 15, 44, 46, 50, 100, 122, 123, 131.
 The full 131-row gate is marked slow.

@@ -304,6 +304,16 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   results in `docs/validation/G2-results.md`. PASS: low-slip gradient MAE 2.97% against a
   10% bar taken from LSU's own finding (BOEM M15PC00007 p.59). Only that is asserted;
   everything else is reported until the owner sets standing bars.
+  A consistency screen runs before scoring (docs/validation/G2-consistency.md): Table
+  A.1's gradient and holdup columns contradict each other on 39 of the 93 rows with a
+  holdup, by more than each run's own uncertainty. They agree below about 5 ft/s of
+  mixture velocity and diverge above it, with the sign FLIPPING between the 3.83 in
+  section (+0.059 over 15 ft/s) and the two larger ones (-0.127, -0.113). Row 1's
+  reported holdup of 0.99 needs 23x the drift-flux in-situ gas velocity and is simply
+  wrong. Gradient is therefore scored on all 131 rows, holdup on the 54 that pass; per
+  diameter the screened holdup error improves everywhere (46.95 -> 42.35, 12.59 -> 2.72,
+  16.81 -> 12.60%), while the OVERALL figure rises 28.59 -> 31.89% only because the mix
+  changed. Read per diameter, not overall.
   Three things to carry: (1) the closure degrades into churn and annular, gradient MAE
   28.99 / 61.07 / 88.82% against 3 to 5% in bubbly and slug, and it predicts holdup 0.01
   against a reported 0.11 on the highest gas-rate row; (2) Table A.1's printed header has

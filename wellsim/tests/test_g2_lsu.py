@@ -233,3 +233,109 @@ def test_pressure_assumption_sensitivity_is_bounded(capsys):
     print(f"\n14.7 -> 16.0 psia: mean gradient move {sens['mean_relative_move']:+.2%}, "
           f"max {sens['max_relative_move']:+.2%}; gradient MAE "
           f"{sens['gradient_mae_at_p_lo']:.2%} -> {sens['gradient_mae_at_p_hi']:.2%}")
+
+
+# --- step 2b: the data consistency screen ---------------------------------------------
+
+
+def test_row_1_holdup_is_impossible_not_merely_odd(capsys):
+    """Row 1 is where the screen starts. Its reported H_l of 0.99 contradicts its own
+    reported gradient, and an independent kinematic check settles which column is wrong:
+    0.99 would need the gas to move through the pipe 23 times faster than drift flux
+    allows. The gradient is ordinary."""
+    rows = g2.load_rows()
+    r1 = next(r for r in rows if r.run == 1)
+    assert (r1.nominal_id_m, r1.u_sl_m_s, r1.u_sg_m_s, r1.dpdz_kpa_m, r1.h_l, r1.obs_regime) \
+        == ("0.10", 0.140, 0.134, 7.759, 0.99, "Bubbly")
+
+    c1 = next(c for c in g2.consistency(rows) if c.row.run == 1)
+    # the reported holdup implies a hydrostatic gradient the row does not report
+    implied_grad_kpa_m = 0.99 * g2.WATER_RHO_LBM_FT3 / 144.0 / (0.1450377 * 0.3048)
+    assert implied_grad_kpa_m == pytest.approx(9.69, abs=0.02)
+    assert r1.dpdz_kpa_m == 7.759
+    assert c1.h_l_implied == pytest.approx(0.792, abs=0.005)
+    assert c1.difference == pytest.approx(-0.198, abs=0.005)
+    # and it passes the screen ONLY because that section's tolerance is +/-0.19
+    assert c1.within_uncertainty
+    assert c1.tol_from_h_l == 0.19
+
+    # the kinematic check, which uses neither the gradient nor any pressure assumption
+    ratio = g2.implied_gas_velocity_ratio(r1)
+    assert ratio > 20.0, ratio
+    ratios = [g2.implied_gas_velocity_ratio(r) for r in rows if r.h_l is not None]
+    assert sum(1 for x in ratios if x and x > 2.0) == 2  # only run 1 and run 126
+
+    print(f"\nrow 1: reported H_l 0.99 implies {implied_grad_kpa_m:.2f} kPa/m against the "
+          f"{r1.dpdz_kpa_m} kPa/m it reports")
+    print(f"  gradient implies H_l {c1.h_l_implied:.3f}; difference {c1.difference:+.3f} "
+          f"against a tolerance of {c1.tol_h_l:.3f}")
+    print(f"  the reported holdup needs {ratio:.1f}x the drift-flux in-situ gas velocity")
+
+
+def test_the_two_columns_agree_at_low_mixture_velocity_and_diverge_at_high(capsys):
+    """The verdict is (iii), not (ii). Below 5 ft/s the two reported columns agree about
+    as well as the instruments allow, in every section. The divergence appears at HIGH
+    mixture velocity and changes sign with pipe size, which no single physical effect
+    would do."""
+    cons = g2.consistency(g2.load_rows())
+
+    def mean_diff(nid, lo, hi):
+        sel = [c for c in cons if c.row.nominal_id_m == nid and lo <= c.v_m < hi]
+        return (sum(c.difference for c in sel) / len(sel), len(sel)) if sel else (None, 0)
+
+    low = {nid: mean_diff(nid, 2.0, 5.0) for nid in ("0.10", "0.20", "0.30")}
+    high = {nid: mean_diff(nid, 15.0, 1e9) for nid in ("0.10", "0.20", "0.30")}
+
+    # low velocity: all three sections agree to within 0.05 of holdup
+    for nid, (m, n) in low.items():
+        assert n > 0 and abs(m) < 0.05, (nid, m, n)
+    # high velocity: all three are further out than they were at low velocity
+    for nid in ("0.10", "0.20", "0.30"):
+        assert abs(high[nid][0]) > abs(low[nid][0]), (nid, low[nid], high[nid])
+    # and the sign flips between the small PVC section and the two larger ones
+    assert high["0.10"][0] > 0.0 and high["0.20"][0] < 0.0 and high["0.30"][0] < 0.0
+
+    print("\nmean (implied - reported) holdup, by section and mixture velocity:")
+    print("    ID     2-5 ft/s        >15 ft/s")
+    for nid in ("0.10", "0.20", "0.30"):
+        print(f"    {nid}  {low[nid][0]:+7.3f} (n={low[nid][1]:2d})  "
+              f"{high[nid][0]:+7.3f} (n={high[nid][1]:2d})")
+
+
+def test_the_screen_excludes_the_contradictory_rows_and_gradient_is_untouched(capsys):
+    """Gradient is scored on everything; holdup only on the rows whose two reported
+    columns agree inside the run's own uncertainty."""
+    rows = g2.load_rows()
+    points = g2.evaluate_all(rows)
+    keep = g2.screened_rows(g2.consistency(rows))
+    n_holdup_rows = sum(1 for r in rows if r.h_l is not None)
+
+    assert len(keep) == 54 and n_holdup_rows == 93
+
+    screened = g2.summarise(points, holdup_runs=keep)
+    unscreened = g2.summarise(points)
+
+    # the gradient statistics must be identical: the screen touches holdup only
+    assert screened["all"]["n_gradient"] == unscreened["all"]["n_gradient"] == 131
+    assert screened["all"]["gradient_mae"] == unscreened["all"]["gradient_mae"]
+    # holdup is restricted
+    assert screened["all"]["n_holdup"] == 54
+    # and per diameter the screened error is no worse than the unscreened one
+    for k in ("0.10", "0.20", "0.30"):
+        a = unscreened["by_diameter"][k]["holdup_mae"]
+        b = screened["by_diameter"][k]["holdup_mae"]
+        assert b <= a + 1e-12, (k, a, b)
+
+    print(f"\nscreen keeps {len(keep)} of {n_holdup_rows} holdup rows; gradient stays on all "
+          f"{screened['all']['n_gradient']}")
+    print("    holdup MAE     unscreened   screened")
+    for k in ("0.10", "0.20", "0.30"):
+        a = unscreened["by_diameter"][k]
+        b = screened["by_diameter"][k]
+        print(f"    {k} m         {a['holdup_mae']:7.2%} (n={a['n_holdup']:2d})  "
+              f"{b['holdup_mae']:7.2%} (n={b['n_holdup']:2d})")
+    print(f"    overall        {unscreened['all']['holdup_mae']:7.2%} (n=93)  "
+          f"{screened['all']['holdup_mae']:7.2%} (n=54)")
+    print("    the overall number rises only because the mix changed: the 3.83 in section")
+    print("    has the loosest tolerance, keeps 37 of 40 rows, and is where the closure is")
+    print("    worst. Per diameter every number improves.")
