@@ -67,6 +67,45 @@ docs/validation/G2-consistency.md:
 So: the screened holdup numbers below are a CROSS-CHECK, never a fit target. No
 coefficient in this project is tuned to them, and none should be.
 
+## Read this before using the gate to justify anything
+
+### The gate's worst regime is the tool's main use case
+
+This is not a gate that validates the tool where it is used. It validates it
+where it is easy and fails where it matters.
+
+    gradient MAE   bubble 3.44%   bubbly 5.31%   slug/churn 4.21%
+                   churn 28.99%   annular 61.07%   churn/annular 88.82%
+
+A blowout is annular essentially everywhere. The shipped `gas_water_wgr` example
+is annular at **all 125 march points**, with alpha_g 0.9751 at the sandface and
+**0.9986 at the choked exit**. So every number the tool produces for its actual
+purpose comes out of the regime where this gate measures 61% error on gradient,
+and none of it comes from the bubbly and slug regimes where the gate measures 3
+to 5%. Quoting the overall 20.41% as though it applied to a blowout calculation
+would be wrong.
+
+### These annular errors BOUND the downhole error, they do not estimate it
+
+LSU ran air and water at about 14.7 psia. The liquid-to-gas density ratio there
+is about **832:1**. Downhole it is nothing like that:
+
+    LSU air-water, 14.7 psia, 70 degF        rho_l/rho_g   832
+    gas_water_wgr at the exit, 157.9 psia    rho_l/rho_g   103
+    gas_water_wgr at the sandface, 3,688 psia rho_l/rho_g    5.6
+
+A factor of 150 in density ratio at the sandface. Slip, the drift velocity and
+the distribution parameter all depend on that ratio, and every one of them is
+hardest at the extreme LSU occupies: a near-weightless gas over a heavy film is
+the most slip-dominated case there is. At 5.6:1 the phases are close to
+homogeneous and the closure has far less work to do.
+
+So the right reading of the annular numbers is as an UPPER BOUND on the downhole
+error, not an estimate of it. They say the closure is not worse than this in
+annular flow; they do not say it is this bad at 3,688 psia. Nothing in this
+dataset can say what the downhole annular error actually is, because no
+large-diameter annular data at a downhole density ratio has been read.
+
 ## Assumptions, none of them in the source per run
 
     pressure      14.7 psia (campaign-level; see below)
