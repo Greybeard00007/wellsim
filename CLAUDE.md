@@ -114,10 +114,10 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "G2: gate now runs the march gradient" on top of "pvt: thermodynamic interface for
-the march gradient". Tests: 782 in the
-default run (215 s), 1 behind `-m perf` (wall-time budget), 10 behind `-m slow` (the rho_k
-kill sweep, the mc-1 worker-invariance kill pass, the mc_wgr example at full size, the rw-2
+HEAD: `27e2cec` "G2: gate now runs the march gradient" on top of `39d7ee0` ("pvt:
+thermodynamic interface for the march gradient"). Tests: 782 in the default run (219 s),
+1 behind `-m perf` (the wall-time budget), 10 behind `-m slow` (33.5 min: the rho_k kill
+sweep, the mc-1 worker-invariance kill pass, the mc_wgr example at full size, the rw-2
 arrival temperature, rw-1 through mc-1, the ks-2 start-independence check, the rw-3b
 k_annulus plausible range, the G2 full run and its pressure sensitivity). Perf pins in
 `tests/test_perf_pins.py`.
@@ -273,8 +273,13 @@ Known behaviours:
   near-isothermal; the ratio tends to 1/sqrt(k). Wallis c_m and Mach are diagnostics.
 - Beggs-Brill overpredicts liquid holdup in annular flow (about 5x at 100 ft/s); it is a
   cross-check in the tests only, never in the model path.
-- **The closure is validated on gradient in bubble, bubbly and slug/churn (G2 mean
-  absolute error 4 to 5%) and is NOT validated in churn or annular (18%, 61%, 54%).**
+- **G2 now scores the march's OWN gradient (g2-4), so these figures grade the shipped
+  model path and not a second implementation.** `g2_lsu.evaluate` builds a one-segment
+  FlowSegment and calls `two_phase_gradient`; the gate's homogeneous 1/(1-E_k) form is
+  deleted. On that basis the closure is **validated on gradient in bubble, bubbly and
+  slug/churn (mean absolute error 3 to 5%) and NOT validated in churn (18%) or annular
+  (61%)**, with the pass criterion, low-slip rows, at 3.84% against LSU's own 10% bar
+  (BOEM M15PC00007 p.59).
   That matters more than it sounds: a blowout is annular essentially everywhere, and the
   shipped gas_water_wgr example is annular at all 125 march points, alpha_g 0.9751 at the
   sandface and 0.9986 at the choked exit. The gate's worst regime is the tool's main use

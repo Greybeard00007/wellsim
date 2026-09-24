@@ -172,6 +172,24 @@ factor, which the march superseded in M3-2b. g2-4 deleted it and pointed the gat
 `two_phase_gradient`. So every number G2-2 measured about acceleration was measured in a
 term that is not in the model path.
 
+**Which regimes that changed, and which it did not.** The churn and churn/annular errors
+were largely the old gate's, not the closure's: those rows sit where the homogeneous E_k
+is biggest, so the deleted factor was inflating the prediction there. Annular did not
+move at all.
+
+    regime                  old gate    march      whose error
+    ------------------------------------------------------------------
+    Churn (n=25)              28.99%     18.17%    largely the gate's
+    Churn/Annular (n=4)       88.82%     54.35%    largely the gate's
+    Annular (n=2)             61.07%     61.08%    the CLOSURE's, entire
+    overall (131)             20.41%     14.42%
+    0.20 m block (28)         43.89%     25.04%    largely the gate's
+
+So the annular case against the closure is exactly as strong as it was, on exactly the
+same two rows, and the surrounding numbers it used to sit inside were partly an artefact.
+The fix order below is unchanged by that: non-homogeneous friction first, then an
+alpha-dependent annular C0.
+
 **1. The acceleration half of this item is closed, with nothing to do.** The march's slip
 momentum flux already is the non-homogeneous form. On the 0.20 m rows that drove this item
 it contributes 0.3% to 2% of the gradient, against a homogeneous factor of 1.09 to 1.44 on
@@ -220,9 +238,16 @@ UNDER-predicting holdup, which only friction can do.
 
 Corroboration, and the only place Beggs-Brill beats the model path: through the same march
 gradient, Beggs-Brill scores 9.85% on this block against the closure's 25.04%, and 9.60%
-in churn/annular against 54.35%, while losing overall (18.46% against 14.42%). Its holdup
-is no better here. What differs is that it carries its own two-phase friction factor
-instead of a Moody factor at the mixture Reynolds number. A pointer, not a proposal.
+in churn/annular against 54.35%, while losing overall (18.46% against 14.42%) and badly in
+the 0.30 m block. Its holdup is no better here, so the win is not a holdup win.
+
+That is the whole point, and it is why this item is ordered friction-first. The ONE thing
+Beggs-Brill has that the model path does not is a two-phase friction factor: it computes
+friction from the no-slip mixture with its own flow-regime-dependent multiplier, rather
+than a Moody f at the mixture Reynolds number applied to rho_m v_m^2. It beats the closure
+precisely and only where friction dominates the error, and loses everywhere else. A
+pointer at the term, not a proposal to adopt the correlation, which stays off the model
+path.
 
 The physical reading is unchanged: in churn and annular flow a fast gas core shears a slow
 wall film, and f rho_m v_m^2 / (2 g_c D) with a Moody f at Re_m assumes a homogeneous
