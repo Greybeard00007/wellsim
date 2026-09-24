@@ -15,6 +15,7 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   pvt/                 base.py (PVTModel, PVTState, RangeWarning), dry_gas.py, black_oil.py,
                        heat_capacity.py (ideal-gas cp0, k0, delta_h0 from a gravity pseudo-composition)
   ipr/gas.py           pseudo-pressure PSS gas IPR with non-Darcy D (oil.py lands in M4)
+  pvt/air.py           G2: air as an ideal gas, k 1.4, Sutherland mu; refuses DAK
   geometry.py          flow-path segments (hydraulic diameter, area, roughness, sin theta, d_o, d_i)
   temperature.py       linear flowing profile
   friction.py          Colebrook-White
@@ -31,6 +32,7 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   montecarlo.py        mc-1: forward Monte Carlo on rate, static-hold mud weight, kill rate (mc block)
   numerics.py          own brent()/bracket (no scipy in the solver path)
 wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml and mc_wgr.json
+wellsim/validation/    g2_lsu.py: the LSU PERTT gate, point values against Table A.1
 wellsim/tests/         pytest; every expected value carries a provenance tag
 docs/                  spec, validation library, PROVENANCE.md, TODO-M4.md, validation/G2-lsu-boem.md
 ```
@@ -295,7 +297,19 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   22 Sep 2026. The annulus is 99% of the resistance, so the estimate lands near the cold
   end of the rw-2 bracket.
 - rw-3b: annulus fill named, finite-U arrival wired into the Monte Carlo kill pass. Done
-  22 Sep 2026. k_annulus came off the hand-check list: over its plausible range it moves
+  22 Sep 2026.
+- G2 (23 Sep 2026): the LSU PERTT large-diameter air-water gate is IN, as point values
+  rather than a march. 131 runs from the LSU Final Report Table A.1 (PDF pp. 155-158) in
+  `docs/validation/data/lsu_table_a1.csv`, gate in `wellsim/validation/g2_lsu.py`,
+  results in `docs/validation/G2-results.md`. PASS: low-slip gradient MAE 2.97% against a
+  10% bar taken from LSU's own finding (BOEM M15PC00007 p.59). Only that is asserted;
+  everything else is reported until the owner sets standing bars.
+  Three things to carry: (1) the closure degrades into churn and annular, gradient MAE
+  28.99 / 61.07 / 88.82% against 3 to 5% in bubbly and slug, and it predicts holdup 0.01
+  against a reported 0.11 on the highest gas-rate row; (2) Table A.1's printed header has
+  u_sg and u_sl the wrong way round relative to its own data, confirmed three ways, so
+  anyone reading the source table naively swaps them; (3) no tap spacing and no per-run
+  pressure exist in any of the three reports, so a marched G2 is not possible from them. k_annulus came off the hand-check list: over its plausible range it moves
   the converged kill rate 0.28%, inside the search tolerance. The relief-well thread
   closes here.
   Recorded from mc-1 before rw-1 started: across kh 500 to 20,000 md-ft the blowout rate

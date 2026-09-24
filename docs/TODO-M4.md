@@ -186,12 +186,28 @@ Timings before the pass, for the record:
   holdup sensitivity away from the ramp, a coarser march tolerance inside the kill
   search with a final full-tolerance confirmation.
 
-## Gates pending data
+## Gates
 
-- G1/G2 for the multiphase march: `docs/validation/G2-lsu-boem.md` lists the geometry,
-  fluid, rate and measurement fields each LSU/BOEM case needs; no gate tests until the
-  reports are read. Open questions there: air-water runs against the DAK gas PVT, and
-  whether reported gradients are total or frictional.
+- **G2 is in** (23 Sep 2026). 131 LSU PERTT air-water runs from the Final Report Table
+  A.1, compared as point values because the reports give neither tap spacing nor per-run
+  pressure. Both of the open questions the gate page logged are answered: air-water (so a
+  separate ideal-gas air path, DAK refused) and total gradients. PASS on the stated
+  criterion, low-slip gradient MAE 2.97% against a 10% bar taken from LSU's own finding.
+  See `docs/validation/G2-results.md`.
+  Open on G2, in the order they matter:
+  - The closure degrades badly into churn and annular: gradient MAE 28.99% (churn),
+    61.07% (annular), 88.82% (churn/annular), against 3 to 5% in bubbly and slug. On the
+    highest gas-rate row it predicts a liquid holdup of 0.01 against a reported 0.11. That
+    is the one real physics finding from this gate and it wants investigating before any
+    standing bar is set on those regimes.
+  - Standing bars are deliberately NOT set yet. Only the low-slip criterion is asserted;
+    the holdup errors, the per-diameter and per-regime splits, the Beggs-Brill cross-check
+    and the regime confusion are reported for the owner to read first.
+  - The regime map disagrees more than the numbers do: 16 exact name matches out of 42
+    labelled rows, with the closure calling slug where LSU observed churn on 15 of them.
+  - Tap spacing and per-run pressure remain unavailable, so a marched version of G2 is not
+    possible from these documents.
+- G1 for the multiphase march is still open; no equivalent dataset has been read.
 
 ## Physics deferred
 
