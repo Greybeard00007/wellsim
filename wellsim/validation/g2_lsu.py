@@ -14,21 +14,31 @@ What this is
     the closure's alpha_g against the reported H_l, and the total gradient built from that
     alpha_g against the reported dp/dz.
 
-The gradient, all three terms (the reported value is total; BOEM M15PC00007 p.44)
+The gradient (the reported value is total; BOEM M15PC00007 p.44)
 
-    rho_m  = alpha_g rho_g + (1 - alpha_g) rho_l
-    grav   = rho_m / 144                                       psi/ft, vertical
-    fric   = f rho_m v_m^2 / (2 g_c D) / 144, Moody f at Re_m  psi/ft
-    E_k    = rho_m v_m v_sg / (g_c p 144)                      dimensionless
-    dp/dz  = (grav + fric) / (1 - E_k)                         psi/ft
+    THE GATE DOES NOT IMPLEMENT ONE. It builds a one-segment FlowSegment at the row
+    diameter, roughness and 90 degrees, converts the row superficial velocities to the
+    mass rates the march takes, and calls :func:`wellsim.core.vlp.two_phase.two_phase_gradient`.
+    The number scored is that function own ``dp_dx``. Nothing here duplicates a core
+    formula, so the gate cannot drift from the thing it is meant to be grading.
 
-    E_k is the homogeneous acceleration term: the gas expands as the pressure falls, so
-    v_sg rises along the pipe and the mixture accelerates. At these conditions it is NOT
-    a small correction. At 14.7 psia the absolute pressure is so low that E_k approaches
-    and can exceed 1 on the high gas-rate rows, where the form above is singular. Those
-    rows are reported as not evaluable rather than given a number; the count is in the
-    results. This is a real property of the standard form at atmospheric pressure, not a
-    numerical failure, and it is the single largest thing the 14.7 psia assumption drives.
+    Until g2-4 it did implement one, and the difference is not cosmetic. The gate form was
+
+        dp/dz = (grav + fric) / (1 - E_k),   E_k = rho_m v_m v_sg / (g_c p 144)
+
+    the HOMOGENEOUS acceleration term, which assumes both phases accelerate together at
+    the mixture velocity. M3-2b superseded it: the march differentiates the SLIP momentum
+    flux G_g v_g + G_l v_l, so each phase is accelerated at its own velocity through the
+    closure own dalpha/drho_g, and the singular point is det = 0 of the 2x2
+    momentum-energy system rather than E_k = 1. The march keeps the homogeneous form only
+    as a labelled diagnostic, ``MixtureState.m_coef_homogeneous``.
+
+    At 14.7 psia the two disagree strongly, because the homogeneous form divides by
+    1 - E_k with E_k proportional to 1/p. That is the term G2-2 measured the annular C0
+    blow-up inside, and it is why the annular result had to be re-measured through the
+    march before anything is concluded from it.
+
+    A row is not evaluable when det <= 0, at or past the march singular point.
 
 Assumptions, each stated because none is in the source per run
     pressure     14.7 psia (Interim Report Table 1 gives the campaign as "approximately
@@ -51,9 +61,9 @@ import pathlib
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
-from wellsim.core.friction import darcy_friction_factor, reynolds_number
+from wellsim.core.geometry import FlowSegment
 from wellsim.core.pvt.air import AirIdealGas
-from wellsim.core.vlp.holdup import holdup as drift_flux_holdup
+from wellsim.core.vlp.two_phase import LiquidProps, two_phase_gradient
 
 __all__ = [
     "Row", "Point", "load_rows", "evaluate", "evaluate_all", "summarise",
@@ -61,7 +71,8 @@ __all__ = [
     "DEFAULT_CSV", "REF_PRESSURE_PSIA", "REF_TEMPERATURE_DEGF",
     "WATER_RHO_LBM_FT3", "WATER_MU_CP", "WATER_SIGMA_DYNE_CM", "FAST_SUBSET_RUNS",
     "Consistency", "consistency", "consistency_summary", "screened_rows", "UNCERTAINTY",
-    "implied_gas_velocity_ratio",
+    "implied_gas_velocity_ratio", "WATER", "segment_of", "WATER_CP_BTU_LBM_DEGF",
+    "WATER_C_FT_S",
 ]
 
 DEFAULT_CSV = pathlib.Path(__file__).resolve().parents[2] / "docs" / "validation" / "data" / "lsu_table_a1.csv"
@@ -71,6 +82,8 @@ REF_TEMPERATURE_DEGF = 70.0
 WATER_RHO_LBM_FT3 = 62.3
 WATER_MU_CP = 1.0
 WATER_SIGMA_DYNE_CM = 72.0
+WATER_CP_BTU_LBM_DEGF = 1.0    # MEMORY; enters only the energy row of the 2x2 system
+WATER_C_FT_S = 4900.0          # MEMORY; enters only the Wallis c_m diagnostic, not dp/dx
 ROUGHNESS_IN = {"PVC": 6.0e-5, "steel": 0.0018}
 G_C = 32.174
 M_S_TO_FT_S = 1.0 / 0.3048
@@ -123,7 +136,7 @@ class Row:
 
 @dataclass
 class Point:
-    """The model at one row's conditions, beside what was reported."""
+    """The march gradient at one row conditions, beside what was reported."""
     row: Row
     alpha_g: float
     h_l_pred: float
@@ -136,8 +149,10 @@ class Point:
     f: float
     grav_psi_ft: float
     fric_psi_ft: float
-    e_k: float
-    dpdz_pred_psi_ft: float | None  # None where E_k >= 1 and the form is singular
+    e_k: float  # 1 - det, the march own acceleration measure, NOT the homogeneous E_k
+    det: float
+    e_k_homogeneous: float  # the pre-g2-4 rho_m v_m v_sg/(g_c p 144), diagnostic only
+    dpdz_pred_psi_ft: float | None  # None where det <= 0, the march singular point
     evaluable: bool = True
     note: str = ""
 
@@ -172,40 +187,55 @@ def load_rows(path: str | pathlib.Path = DEFAULT_CSV) -> list[Row]:
     return rows
 
 
+WATER = LiquidProps(rho_l=WATER_RHO_LBM_FT3, mu_l=WATER_MU_CP, cp_l=WATER_CP_BTU_LBM_DEGF,
+                    sigma=WATER_SIGMA_DYNE_CM, c_l=WATER_C_FT_S)
+
+
+def segment_of(row: Row) -> FlowSegment:
+    """A one-segment vertical pipe at the row diameter, material roughness and 90 degrees.
+
+    The length is nominal: the gate compares a POINT value, so nothing is integrated over
+    it. The march takes mass rates, so the row superficial velocities are converted at the
+    area this returns and converted straight back inside `mixture_state`.
+    """
+    return FlowSegment(
+        top_md=0.0, bottom_md=1.0, d_hyd=row.id_in,
+        area=math.pi * (row.id_in / 12.0) ** 2 / 4.0,
+        roughness=row.roughness_in, sin_theta=1.0,
+        conduit=f"LSU {row.nominal_id_m} m section, {row.material}",
+    )
+
+
 def evaluate(row: Row, p_psia: float = REF_PRESSURE_PSIA, t_degf: float = REF_TEMPERATURE_DEGF,
              holdup_fn: Callable[..., Any] | None = None) -> Point:
-    """The closure and the three-term gradient at one row's conditions.
+    """The MARCH gradient at one row conditions. This function implements no physics.
 
-    ``holdup_fn`` defaults to the project drift-flux closure. A different callable is how
-    the Beggs-Brill cross-check is injected from the tests without putting it on the model
-    path; it must return an object with ``alpha_g`` and ``regime``.
+    ``holdup_fn`` defaults to the march own closure (None is passed straight through). A
+    different callable is how the Beggs-Brill cross-check is injected from the tests
+    without putting it on the model path; it must return an object with ``alpha_g``,
+    ``regime``, ``iterations`` and ``dalpha_drho_g``.
     """
     air = AirIdealGas()
+    seg = segment_of(row)
     rho_g = air.gas_density(p_psia, t_degf)
-    mu_g = air.gas_viscosity(p_psia, t_degf)
-    fn = holdup_fn or drift_flux_holdup
-    hd = fn(row.v_sg, row.v_sl, rho_g, WATER_RHO_LBM_FT3, WATER_MU_CP, WATER_SIGMA_DYNE_CM,
-            row.id_in, 0.0, 90.0)
-    alpha = hd.alpha_g
-    rho_m = alpha * rho_g + (1.0 - alpha) * WATER_RHO_LBM_FT3
-    mu_m = alpha * mu_g + (1.0 - alpha) * WATER_MU_CP
-    v_m = row.v_sg + row.v_sl
-    d_ft = row.id_in / 12.0
-    re = reynolds_number(rho_m, v_m, d_ft, mu_m)
-    f = darcy_friction_factor(re, row.roughness_in / row.id_in)
-    grav = rho_m / 144.0
-    fric = f * rho_m * v_m * v_m / (2.0 * G_C * d_ft) / 144.0
-    e_k = rho_m * v_m * row.v_sg / (G_C * p_psia * 144.0)
-    if e_k < 1.0:
-        dpdz = (grav + fric) / (1.0 - e_k)
-        evaluable, note = True, ""
+    w_g = rho_g * row.v_sg * seg.area
+    w_l = WATER.rho_l * row.v_sl * seg.area
+    g = two_phase_gradient(air, WATER, p_psia, t_degf, w_g, w_l, seg, closure=holdup_fn)
+
+    # the pre-g2-4 homogeneous acceleration measure, kept beside the march one so the two
+    # can be reported against each other; it is not used to build anything
+    e_k_hom = g.rho * g.v * g.v_sg / (G_C * p_psia * 144.0)
+
+    if g.det > 0.0:
+        dpdz, evaluable, note = g.dp_dx, True, ""
     else:
         dpdz, evaluable = None, False
-        note = (f"acceleration term E_k = {e_k:.3f} is at or above 1 at {p_psia:g} psia: the "
-                "homogeneous (grav + fric)/(1 - E_k) form is singular there")
-    return Point(row=row, alpha_g=alpha, h_l_pred=1.0 - alpha, regime_pred=hd.regime,
-                 rho_g=rho_g, rho_m=rho_m, mu_m=mu_m, v_m=v_m, re=re, f=f,
-                 grav_psi_ft=grav, fric_psi_ft=fric, e_k=e_k, dpdz_pred_psi_ft=dpdz,
+        note = (f"det = {g.det:.4f} is at or below 0 at {p_psia:g} psia: the row sits at or "
+                "past the march singular point, where a point value does not exist")
+    return Point(row=row, alpha_g=g.alpha_g, h_l_pred=1.0 - g.alpha_g, regime_pred=g.regime,
+                 rho_g=g.rho_g, rho_m=g.rho, mu_m=g.mu, v_m=g.v, re=g.re, f=g.f,
+                 grav_psi_ft=g.grav, fric_psi_ft=g.fric, e_k=g.ek, det=g.det,
+                 e_k_homogeneous=e_k_hom, dpdz_pred_psi_ft=dpdz,
                  evaluable=evaluable, note=note)
 
 
@@ -369,7 +399,11 @@ def consistency(rows: Sequence[Row], p_psia: float = REF_PRESSURE_PSIA,
         if row.h_l is None:
             continue
         pt = evaluate(row, p_psia=p_psia, t_degf=t_degf)
-        # the acceleration term as a gradient, from the same homogeneous form the gate uses
+        # The acceleration term as a gradient, taken from the march gradient the gate now
+        # scores (g2-4). The expression is unchanged from the homogeneous version because
+        # it is an identity in either: dp/dx = (grav + fric)/det, so the accelerational
+        # part is dp/dx - (grav + fric) = dp/dx (1 - det) = dp/dx E_k. Only the VALUE of
+        # E_k changed, from the homogeneous rho_m v_m v_sg/(g_c p 144) to the march 1 - det.
         accel = pt.e_k * (pt.dpdz_pred_psi_ft if pt.dpdz_pred_psi_ft is not None else 0.0)
         hydro = row.dpdz_psi_ft - pt.fric_psi_ft - accel
         d_dpdz, d_hl = UNCERTAINTY[row.nominal_id_m]

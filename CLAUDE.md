@@ -114,7 +114,8 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "G2 closed" on top of `b60cda5` (G2-2: annular slip covariance). Tests: 780 in the
+HEAD: "G2: gate now runs the march gradient" on top of "pvt: thermodynamic interface for
+the march gradient". Tests: 782 in the
 default run (215 s), 1 behind `-m perf` (wall-time budget), 10 behind `-m slow` (the rho_k
 kill sweep, the mc-1 worker-invariance kill pass, the mc_wgr example at full size, the rw-2
 arrival temperature, rw-1 through mc-1, the ks-2 start-independence check, the rw-3b
@@ -273,14 +274,16 @@ Known behaviours:
 - Beggs-Brill overpredicts liquid holdup in annular flow (about 5x at 100 ft/s); it is a
   cross-check in the tests only, never in the model path.
 - **The closure is validated on gradient in bubble, bubbly and slug/churn (G2 mean
-  absolute error 3 to 5%) and is NOT validated in churn or annular (29%, 61%, 89%).**
+  absolute error 4 to 5%) and is NOT validated in churn or annular (18%, 61%, 54%).**
   That matters more than it sounds: a blowout is annular essentially everywhere, and the
   shipped gas_water_wgr example is annular at all 125 march points, alpha_g 0.9751 at the
   sandface and 0.9986 at the choked exit. The gate's worst regime is the tool's main use
   case. The annular figures also BOUND rather than estimate the downhole error: LSU ran
   air and water at 832:1 density ratio against 5.6:1 at the WGR sandface, and slip is
-  hardest at the extreme LSU occupies. Do not quote the overall 20.41% as if it applied
-  to a blowout calculation.
+  hardest at the extreme LSU occupies. Do not quote the overall 14.42% as if it applied
+  to a blowout calculation. g2-4 widened this gap rather than closing it: pointing the
+  gate at the march gradient took the overall figure from 20.41% to 14.42% and left the
+  annular figure at 61.08%, so the annular error is the closure and nothing else.
 - At zero gas and zero liquid rate the two-phase outflow is the static liquid column,
   the q -> 0+ limit of the loaded column, so a loaded well shows its rising crossing.
 - The kill fluid enters at the stream temperature at z_inj unless rw-2 imposes an
@@ -314,15 +317,17 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   10% bar taken from LSU's own finding (BOEM M15PC00007 p.59). Only that is asserted;
   everything else is reported until the owner sets standing bars.
   A consistency screen runs before scoring (docs/validation/G2-consistency.md): Table
-  A.1's gradient and holdup columns contradict each other on 39 of the 93 rows with a
+  A.1's gradient and holdup columns contradict each other on 35 of the 93 rows with a
   holdup, by more than each run's own uncertainty. They agree below about 5 ft/s of
   mixture velocity and diverge above it, with the sign FLIPPING between the 3.83 in
-  section (+0.059 over 15 ft/s) and the two larger ones (-0.127, -0.113). Row 1's
+  section (+0.132 over 15 ft/s) and the two larger ones (-0.063, -0.078). Row 1's
   reported holdup of 0.99 needs 23x the drift-flux in-situ gas velocity and is simply
-  wrong. Gradient is therefore scored on all 131 rows, holdup on the 54 that pass; per
-  diameter the screened holdup error improves everywhere (46.95 -> 42.35, 12.59 -> 2.72,
-  16.81 -> 12.60%), while the OVERALL figure rises 28.59 -> 31.89% only because the mix
-  changed. Read per diameter, not overall.
+  wrong. Gradient is therefore scored on all 131 rows, holdup on the 58 that pass; per
+  diameter the screened holdup error improves everywhere (46.95 -> 42.77, 12.59 -> 8.25,
+  16.81 -> 13.80%), while the OVERALL figure rises 28.59 -> 28.73% only because the mix
+  changed. Read per diameter, not overall. (All re-measured at g2-4: the screen strips
+  the march's acceleration term now, so it fails 35 rows instead of 39. The verdict and
+  the sign flip are unchanged.)
   G2-2 (23 Sep 2026) tried the obvious annular fix and REVERTED it. C0_ANNULAR = 1.0
   with v_d = 0 is no-slip by construction (alpha = v_sg/v_m asserts the wall film moves
   at gas velocity) and the annular holdup is badly wrong because of it. Raising C0 to
@@ -330,24 +335,49 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   and destroyed the gradient: annular MAE 61% -> 20,778%, overall 20.4% -> 340.8%,
   because rho_m rose tenfold, E_k reached 0.9911 and the homogeneous 1/(1-E_k) factor
   hit 112 at 14.7 psia. It also breaks the single-phase gas limit: alpha tends to 1/C0,
-  not 1, so the M3-2 gas-limit test fails by 41% on pwf. Two things must move together
-  before this can land: an alpha-dependent C0 that returns to 1 at the gas limit, AND an
-  acceleration term that is not the homogeneous 1/(1-E_k) near atmospheric. Fixing the
-  closure alone makes the gate worse, measured.
-  Also recorded: the 0.20 m block's 43.89% gradient MAE is concentrated, not spread - 9
-  of 28 rows carry 73% of the error, all at v_m above 19.8 ft/s, and on those rows the
-  predicted holdup is already close to reported while gravity alone at the reported
-  holdup is 94% of the whole measured gradient. The over-prediction is in the mixture
-  friction and acceleration terms, not the closure. The closure predicts annular on 0 of
-  those 28 rows.
+  not 1, so the M3-2 gas-limit test fails by 41% on pwf.
+  **Those two gradient figures are SUPERSEDED by g2-4 and must not be quoted.** They were
+  measured inside the homogeneous factor, which is now deleted. Re-measured through the
+  march gradient, C0 = 1.12 costs overall 14.42% -> 17.61% and annular 61.08% -> 231.23%:
+  a real cost, not a blow-up. The gas-limit break is unaffected and is now the whole case
+  against a constant C0 > 1. See docs/TODO-M4.md, which was rewritten for this.
+  Also recorded: the 0.20 m block's 25.04% gradient MAE is concentrated, not spread - 9
+  of 28 rows carry 69.9% of the error, all at v_m above 19.8 ft/s, and gravity alone at
+  the reported holdup is 94% of the whole measured gradient on them. The over-prediction
+  is in the mixture FRICTION, not the closure and not acceleration: g2-4 showed the
+  march's acceleration term is 0.3% to 2% of the gradient on exactly those rows, and on 7
+  of the 9 the measured total is at or below hydrostatic at the row's own reported
+  holdup, leaving no room for a friction term at all. The closure predicts annular on 0
+  of those 28 rows.
   Three things to carry: (1) the closure degrades into churn and annular, gradient MAE
-  28.99 / 61.07 / 88.82% against 3 to 5% in bubbly and slug, and it predicts holdup 0.01
+  18.17 / 61.08 / 54.35% against 4 to 5% in bubbly and slug, and it predicts holdup 0.01
   against a reported 0.11 on the highest gas-rate row; (2) Table A.1's printed header has
   u_sg and u_sl the wrong way round relative to its own data, confirmed three ways, so
   anyone reading the source table naively swaps them; (3) no tap spacing and no per-run
   pressure exist in any of the three reports, so a marched G2 is not possible from them. k_annulus came off the hand-check list: over its plausible range it moves
   the converged kill rate 0.28%, inside the search tolerance. The relief-well thread
   closes here.
+  g2-4 (23 Sep 2026), two commits. (1) `pvt: thermodynamic interface for the march
+  gradient`: `molar_mass`, `state(p, t, warm=False)` and `thermo(p, t, state=None)` on
+  PVTModel, so the gradient no longer reaches into DAK-specific PVTState fields and any
+  PVT that can answer those three can be marched. `AirIdealGas` implements all three in
+  closed form, with h_dep and mu_jt identically zero BY DEFINITION and no reduced
+  coordinates at all (tpr, ppr and both DAK partials are None, not invented). Refactor
+  only: all 22 pins bit-identical, timings within 2%. `gas_sg` was deliberately NOT
+  renamed, because it is a genuine specific gravity that Sutton, Lee-Gonzalez-Eakin,
+  Standing, Vasquez-Beggs and the non-Darcy D consume; only the `M_AIR * gas_sg`
+  molar-mass derivation in the gradient changed. (2) `G2: gate now runs the march
+  gradient`: `g2_lsu.evaluate` builds a one-segment FlowSegment and calls
+  `two_phase_gradient`; the gate's own gradient, including the homogeneous 1/(1-E_k)
+  factor, is deleted. Gradient MAE 20.41% -> 14.42% overall, 43.89% -> 25.04% on the
+  0.20 m block, churn 28.99% -> 18.17%, churn/annular 88.82% -> 54.35%, and **annular
+  61.07% -> 61.08%, unmoved**. The low-slip pass criterion went 2.97% -> 3.84%, still
+  inside its 10% bar. The consistency screen keeps 58 rows instead of 54 because the
+  acceleration it strips from the reported gradient is now the march's.
+  NOTE for anyone reading a point value out of `two_phase_gradient`: `dp_ds` is the
+  NUMERATOR of the 2x2 solve, as in `single_phase_gas`. The physical gradient is
+  `dp_ds/det`, now exposed as the `dp_dx` property. The march integrates (det, dp_ds,
+  dt_ds) in arclength so it stays regular through the singular point.
   Recorded from mc-1 before rw-1 started: across kh 500 to 20,000 md-ft the blowout rate
   is reservoir-limited (kh ranks +0.989 against q_g, p_r +0.118, cd -0.040, net pay
   +0.006), so the reported rate spread is very nearly a restatement of the kh prior, not
