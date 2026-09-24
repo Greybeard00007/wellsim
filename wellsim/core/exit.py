@@ -246,9 +246,19 @@ def is_gas_state(st) -> bool:
     1.05 at high Ppr the near-critical dense fluid makes the choked mass flux
     non-monotonic in rate, and below 1.0 the density equation has several roots).
     At Ppr <= 1: Tpr >= 0.7 with a gas-like Z (>= 0.3; liquid-like roots sit below 0.2).
-    Everything else is the dense / liquid-like region the model does not describe."""
+    Everything else is the dense / liquid-like region the model does not describe.
+
+    A state with NO reduced coordinates is accepted, deliberately (g2-4). This refusal
+    exists to keep a hydrocarbon gas out of the dense phase, where DAK is unfitted and
+    multi-rooted. It is written entirely in Tpr, Ppr and Z, which only a model with
+    pseudo-criticals possesses. An ideal-gas model such as
+    :class:`~wellsim.core.pvt.air.AirIdealGas` has none: air has no Sutton
+    pseudo-criticals, so the rule is not failed by such a state, it is undefined for it
+    and out of scope. Inventing pseudo-criticals to force a verdict would be worse than
+    having none. Models outside the rule police their own range instead; AirIdealGas
+    warns above 150 psia."""
     if st.tpr is None or st.ppr is None:
-        return True
+        return True  # no reduced coordinates: this rule does not apply to that model
     if st.ppr > 1.0:
         return st.tpr >= _TPR_DENSE_FLOOR
     if st.tpr < _TPR_GAS_FLOOR:

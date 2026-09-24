@@ -165,9 +165,37 @@ class PVTModel(ABC):
 
     fluid_type: ClassVar[str]
 
+    @property
+    def molar_mass(self) -> float:
+        """Molar mass, lbm/lbmol. The march needs this and only this to go from molar
+        thermodynamic properties to per-lbm ones; it does NOT need a gas gravity. For a
+        gas-gravity model it is M_air x gas_sg; for air it is the air molar mass directly.
+        Split out from ``gas_sg`` (g2-4) because a model can have a molar mass without
+        having a meaningful specific gravity, which is exactly the air case."""
+        return M_AIR * self.gas_sg
+
+    def thermo(self, p: float, t: float, state: "PVTState | None" = None):
+        """:class:`~wellsim.core.pvt.real_gas_thermo.ThermoState` at (p, t): h, cp, cv,
+        mu_jt, c_s, rho_p, rho_t.
+
+        This is the whole thermodynamic interface the two-phase march needs. Each model
+        builds it however it likes: the gas-gravity model through the DAK departures, an
+        ideal gas in closed form. Before g2-4 the march reached into DAK-specific fields
+        of :class:`PVTState` (tpr, rho_r, dZ/drho_r, dZ/dTpr) to do this itself, which
+        meant only a DAK model could be marched.
+
+        ``state`` lets a caller that already has the :class:`PVTState` at (p, t) hand it
+        over, so the march keeps doing ONE Z solve per gradient evaluation rather than
+        two. Models that need no state ignore it."""
+        raise NotImplementedError(f"{type(self).__name__} has no thermodynamic model")
+
     @abstractmethod
-    def state(self, p: float, t: float) -> PVTState:
-        """All properties at pressure ``p`` (psia) and temperature ``t`` (degF)."""
+    def state(self, p: float, t: float, warm: bool = False) -> PVTState:
+        """All properties at pressure ``p`` (psia) and temperature ``t`` (degF).
+
+        ``warm`` is a solver hint, not a request for extra outputs: it lets an iterative
+        Z method start from the previous call's root. Models that do not iterate ignore
+        it. It is in the base signature so callers need no isinstance check to pass it."""
 
     @abstractmethod
     def z(self, p: float, t: float) -> float: ...

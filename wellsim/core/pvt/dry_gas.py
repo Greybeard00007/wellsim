@@ -414,6 +414,24 @@ class DryGasPVT(PVTModel):
     def gas_viscosity(self, p: float, t: float) -> float:
         return lee_gonzalez_eakin(t, self.gas_sg, self.gas_density(p, t), p)
 
+    @property
+    def molar_mass(self) -> float:
+        """lbm/lbmol, M_air x gas_sg. Here the gravity IS the molar-mass route, so this is
+        a rename with no arithmetic change; `gas_sg` stays because Sutton, Lee-Gonzalez-
+        Eakin, Standing and the non-Darcy D all take a genuine specific gravity."""
+        return M_AIR * self.gas_sg
+
+    def thermo(self, p: float, t: float, state: PVTState | None = None) -> "ThermoState":
+        """Real-gas properties through the DAK departures: today's
+        ``thermo_from_state(self, state)``, moved behind the method so the march does not
+        have to know how it is made. Verbatim; no behaviour change.
+
+        ``state`` is the state at (p, t) when the caller already has it, which is the
+        march's case: passing it keeps the gradient at ONE Z solve, as before g2-4."""
+        from wellsim.core.pvt.real_gas_thermo import thermo_from_state
+
+        return thermo_from_state(self, self.state(p, t, True) if state is None else state)
+
     def state(self, p: float, t: float, warm: bool = False) -> PVTState:
         """All gas properties from one Z solve (M2.5-3a): Z, reduced density, both DAK
         partials and (dp/drho)_T = (R T / M)(Z + rho_r dZ/drho_r). With a non-DAK Z method

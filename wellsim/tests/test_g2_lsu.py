@@ -63,6 +63,101 @@ def test_air_warns_above_its_stated_pressure_ceiling():
         air.gas_density(14.7, 70.0)
 
 
+
+def test_air_thermo_interface_is_closed_form_and_self_consistent(capsys):
+    """g2-4: the march interface on AirIdealGas, checked against thermodynamics, not
+    against a fit. Every claim here is COMPUTED from the ideal-gas relations; no
+    correlation is involved, so there is nothing to tag MEMORY except the measured cp
+    comparison, which is reported and not asserted."""
+    from wellsim.core.pvt.real_gas_thermo import R
+
+    air = AirIdealGas()
+    p, t = 14.7, 70.0
+    t_r = t + 459.67
+    st = air.state(p, t)
+    th = air.thermo(p, t, st)
+
+    # a. molar mass, and the identity that made gas_sg = 1.0 numerically right before
+    assert air.molar_mass == pytest.approx(28.9647, rel=1e-12)
+
+    # b. Z is exactly 1 and the reduced coordinates are ABSENT, not guessed
+    assert st.z == 1.0
+    assert st.tpr is None and st.ppr is None
+    assert st.dz_drho_r is None and st.dz_dtpr is None
+
+    # c. cp/cv = K_AIR exactly, so the thermo and the sound speed cannot disagree
+    assert th.cp / th.cv == pytest.approx(K_AIR, rel=1e-12)
+    assert th.cp == pytest.approx(3.5 * R, rel=1e-12)
+
+    # d. the departures are identically zero, by definition
+    assert th.h_dep == 0.0
+    assert th.mu_jt == 0.0
+
+    # e. the EOS derivatives against central differences on gas_density. rho is linear in
+    # p, so that one is exact; it goes as 1/T, so the T difference carries a truncation
+    # error of order (h/T)^2 and is checked to 1e-7 with h/T = 1e-4, not tighter.
+    h_p, h_t = 1e-4 * p, 1e-4 * t_r
+    rho_p_fd = (air.gas_density(p + h_p, t) - air.gas_density(p - h_p, t)) / (2 * h_p)
+    rho_t_fd = (air.gas_density(t=t + h_t, p=p) - air.gas_density(t=t - h_t, p=p)) / (2 * h_t)
+    assert th.rho_p == pytest.approx(rho_p_fd, rel=1e-12)
+    assert th.rho_t == pytest.approx(rho_t_fd, rel=1e-7)
+    assert st.dp_drho_t == pytest.approx(1.0 / rho_p_fd, rel=1e-12)
+
+    # f. c_s from the state derivative reproduces sqrt(k g_c R_air T)
+    c_from_state = math.sqrt(K_AIR * 32.174 * 144.0 * st.dp_drho_t)
+    assert th.c_s == pytest.approx(c_from_state, rel=1e-12)
+
+    # g. enthalpy is linear in T with slope cp, the ideal-gas statement
+    th2 = air.thermo(p, t + 100.0)
+    assert (th2.h - th.h) / 100.0 == pytest.approx(th.cp, rel=1e-12)
+
+    print(f"air at {p} psia, {t} degF: Z {st.z}, rho {st.rho_g:.5f} lbm/ft3, "
+          f"mu {st.mu_g:.5f} cp")
+    print(f"  cp {th.cp:.4f} cv {th.cv:.4f} Btu/(lbmol degR), cp/cv {th.cp/th.cv:.6f}")
+    print(f"  measured air cp near 6.95 Btu/(lbmol degR) at 70 degF (MEMORY, reported "
+          f"only): 7/2 R gives {th.cp:.4f}")
+    print(f"  c_s {th.c_s:.1f} ft/s, mu_jt {th.mu_jt} degF/psi, h_dep {th.h_dep} Btu/lbmol")
+
+
+def test_air_marches_the_real_gradient_that_dak_cannot_reach(capsys):
+    """The point of the interface: two_phase_gradient runs on air, which it could not do
+    before, and what comes back is the march gradient, slip momentum flux and all.
+
+    The point is LSU row 1 (0.10 m, usg 0.140, usl 0.134 m/s), so the number printed can
+    be read against the gate. COMPUTED; nothing here is asserted against Table A.1."""
+    from wellsim.core.geometry import FlowSegment
+    from wellsim.core.vlp.two_phase import LiquidProps, two_phase_gradient
+
+    air = AirIdealGas()
+    water = LiquidProps(rho_l=62.4, mu_l=1.0, cp_l=1.0, sigma=72.0, c_l=4900.0)
+    d_in = 0.10 / 0.0254
+    area = math.pi * (d_in / 12.0) ** 2 / 4.0
+    seg = FlowSegment(top_md=0.0, bottom_md=10.0, d_hyd=d_in, area=area,
+                      roughness=6e-4, sin_theta=1.0, conduit="LSU 0.10 m test section")
+
+    p_psia, t_degf = 14.7, 70.0
+    v_sg, v_sl = 0.140 / 0.3048, 0.134 / 0.3048       # m/s to ft/s
+    w_g = air.gas_density(p_psia, t_degf) * v_sg * area
+    w_l = water.rho_l * v_sl * area
+    g = two_phase_gradient(air, water, p_psia, t_degf, w_g, w_l, seg)
+
+    # a real gradient with a real determinant, not a homogeneous stand-in
+    assert 0.0 < g.alpha_g < 1.0
+    assert g.det > 0.0
+    assert math.isfinite(g.dp_ds) and math.isfinite(g.dt_ds)
+    # the mixture density must sit between the phases, and near the liquid at this holdup
+    assert air.gas_density(p_psia, t_degf) < g.rho < water.rho_l
+
+    # and DAK is still refused for air, so this cannot have gone through the DAK path
+    with pytest.raises(NotImplementedError):
+        air.dak_z(14.7, 70.0)
+
+    print(f"LSU row 1 through the march gradient: alpha_g {g.alpha_g:.4f}, "
+          f"rho_m {g.rho:.3f} lbm/ft3")
+    print(f"  dp/ds {g.dp_ds:.5f} psi/ft = {g.dp_ds * 22.6206:.3f} kPa/m, "
+          f"det {g.det:.6f}, measured 7.759 kPa/m")
+
+
 # --- the extracted data ---------------------------------------------------------------
 
 

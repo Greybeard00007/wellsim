@@ -458,7 +458,7 @@ class BlackOilPVT(PVTModel):
 
     # -- everything --------------------------------------------------------------
 
-    def state(self, p: float, t: float) -> PVTState:
+    def state(self, p: float, t: float, warm: bool = False) -> PVTState:
         pb = self.bubble_point(t)
         rs = self.rs(p, t)
         bo = self.bo(p, t)
