@@ -37,6 +37,36 @@ only because the survivors are now dominated by the hardest section.
 
 Excluded run numbers: 32, 33, 40, 43, 44, 45, 46, 47, 48, 49, 52, 53, 54, 55, 56, 57, 58, 59, 64, 65, 66, 67, 68, 100, 103, 104, 116, 117, 118, 119, 120, 121, 122, 126, 127, 128, 129, 130, 131
 
+## What this gate can and cannot validate
+
+**The gradient column is the gate's basis.** Nothing impugns it: it is internally
+consistent, it varies smoothly within every liquid-rate block, and wherever the
+two reported columns disagree it is the holdup that is implausible. All 131 rows
+are scored on it.
+
+**Holdup above about 15 ft/s of mixture velocity cannot be validated against this
+dataset at all.** Not "is validated poorly" - cannot be. Two reasons, both in
+docs/validation/G2-consistency.md:
+
+1. The sign flip. Above 15 ft/s the holdup implied by the reported gradient
+   departs from the reported holdup by +0.059 in the 3.83 in section and by
+   -0.127 and -0.113 in the 7.83 and 11.7 in sections. It is not that the data
+   are noisy: they are biased, and biased in OPPOSITE DIRECTIONS in different
+   pipes. No single physical effect does that, so at least two of the three
+   sections must be wrong at high rate, and the dataset cannot say which. Below
+   5 ft/s the same comparison gives -0.008, +0.001 and -0.030, so the low-rate
+   holdups are usable.
+
+2. Row 1 shows the failure is real and not an artefact of the screen. Its
+   reported holdup of 0.99 needs the gas to move in situ at 23 times the
+   drift-flux velocity - 43.96 ft/s in a bubbly flow whose entire mixture
+   velocity is 0.90 ft/s. That check uses neither the gradient column nor any
+   pressure assumption. A column that can contain that value cannot be used to
+   grade a closure to a few per cent.
+
+So: the screened holdup numbers below are a CROSS-CHECK, never a fit target. No
+coefficient in this project is tuned to them, and none should be.
+
 ## Assumptions, none of them in the source per run
 
     pressure      14.7 psia (campaign-level; see below)
