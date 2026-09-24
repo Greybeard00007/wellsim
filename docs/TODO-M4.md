@@ -154,6 +154,43 @@ Open on rw-3, in the order they matter:
   in the output) but a fluid-filled annulus with natural convection is not.
 - Dittus-Boelter and the three-resistance series form are both MEMORY.
 
+## Next: non-homogeneous friction and acceleration, then annular C0
+
+**Non-homogeneous friction and acceleration in the two-phase gradient (gas core over a
+slow film), then an alpha-dependent annular C0 returning to 1 at the gas limit - in that
+order; C0 alone made the gate 340x worse and broke the gas limit. Gated on Hasan-Kabir.**
+
+The order is not a preference, it is forced. G2-2 measured it: raising the annular C0 from
+1.0 to 1.12 fixed the annular holdup almost exactly (run 8 predicted 0.113 against 0.11
+reported, from 0.010) and took the annular gradient MAE from 61.07% to 20,777.70% and the
+overall from 20.41% to 340.76%, because a realistic mixture density drove E_k to 0.9911
+and the homogeneous 1/(1-E_k) factor to 112 at 14.7 psia. It also breaks the single-phase
+gas limit: with v_d = 0, alpha tends to 1/C0 rather than 1 as the liquid vanishes, and the
+M3-2 gas-limit test fails by 41% on pwf. The closure got better and the gate got worse.
+
+### The evidence, from the 0.20 m block
+
+The 43.89% gradient MAE on that block is concentrated, not spread: 9 of 28 rows carry 73%
+of the total absolute error (MAE 99.4% over those 9, 17.6% over the other 19). All 9 are
+at mixture velocity 19.8 to 44.0 ft/s, and all 9 over-predict.
+
+**They over-predict AT THE REPORTED HOLDUP.** That is what points at the friction and
+acceleration terms rather than at the closure. Computed with the holdup the source itself
+reports, the gravitational term alone is already 0.70 to 1.17 of the entire reported
+gradient, mean 0.94. Friction then adds 26 to 78% of the reported total on top of that,
+and the acceleration factor multiplies by a further 1.09 to 1.44. Even with a perfect
+holdup those rows would over-predict. The closure predicts annular on 0 of the 28, so no
+annular coefficient could have touched them.
+
+The physical reading: in churn and annular flow a fast gas core shears a slow wall film.
+The mixture form f rho_m v_m^2 / (2 g_c D) with a Moody f at Re_m assumes a homogeneous
+mixture moving at v_m, which is the wrong velocity and the wrong density for the shear
+that is actually happening. The same objection applies to the homogeneous acceleration
+factor.
+
+Gated on Hasan-Kabir: the annular film and core treatment, and the C0 form that returns to
+1 at the gas limit, both come from there, and this project has never read it directly.
+
 ## M4: black-oil PVT and oil IPR (gate G3)
 
 - Black-oil hand checks before anything else: Standing (Rs, Pb, Bo) and Vasquez-Beggs

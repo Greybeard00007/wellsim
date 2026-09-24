@@ -114,11 +114,11 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: "ks-2 closeout: docs and examples on corrected kill rates" on top of `f3bd0fb`
-(ks-2: kill search bracketed to its tolerance). Tests: 765 in the default run (210 s),
-1 behind `-m perf` (wall-time budget), 6 behind `-m slow` (the rho_k kill sweep, the mc-1
-worker-invariance kill pass, the mc_wgr example at full size, the rw-2 arrival temperature,
-rw-1 through mc-1, and the ks-2 start-independence check; 820 s in all). Perf pins in
+HEAD: "G2 closed" on top of `b60cda5` (G2-2: annular slip covariance). Tests: 780 in the
+default run (215 s), 1 behind `-m perf` (wall-time budget), 10 behind `-m slow` (the rho_k
+kill sweep, the mc-1 worker-invariance kill pass, the mc_wgr example at full size, the rw-2
+arrival temperature, rw-1 through mc-1, the ks-2 start-independence check, the rw-3b
+k_annulus plausible range, the G2 full run and its pressure sensitivity). Perf pins in
 `tests/test_perf_pins.py`.
 Gate G1 (gas VLP) holds against the Cullender-Smith example and the nine-well table.
 
@@ -272,6 +272,15 @@ Known behaviours:
   near-isothermal; the ratio tends to 1/sqrt(k). Wallis c_m and Mach are diagnostics.
 - Beggs-Brill overpredicts liquid holdup in annular flow (about 5x at 100 ft/s); it is a
   cross-check in the tests only, never in the model path.
+- **The closure is validated on gradient in bubble, bubbly and slug/churn (G2 mean
+  absolute error 3 to 5%) and is NOT validated in churn or annular (29%, 61%, 89%).**
+  That matters more than it sounds: a blowout is annular essentially everywhere, and the
+  shipped gas_water_wgr example is annular at all 125 march points, alpha_g 0.9751 at the
+  sandface and 0.9986 at the choked exit. The gate's worst regime is the tool's main use
+  case. The annular figures also BOUND rather than estimate the downhole error: LSU ran
+  air and water at 832:1 density ratio against 5.6:1 at the WGR sandface, and slip is
+  hardest at the extreme LSU occupies. Do not quote the overall 20.41% as if it applied
+  to a blowout calculation.
 - At zero gas and zero liquid rate the two-phase outflow is the static liquid column,
   the q -> 0+ limit of the loaded column, so a loaded well shows its rising crossing.
 - The kill fluid enters at the stream temperature at z_inj unless rw-2 imposes an
