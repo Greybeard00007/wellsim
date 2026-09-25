@@ -163,10 +163,26 @@ entrainment, core density and core velocity on (d - 2 delta), and the interfacia
 factor f_c = f (1 + 75 f_L) (Eq. 3.58). Test it against G2's annular and 0.20 m rows. Not
 a planned change: a hypothesis with a measurable outcome.**
 
-REWRITTEN TWICE. First 23 Sep 2026 after g2-4, then **25 Sep 2026 after hk-1**, which read
-Hasan & Kabir directly (`out/hk-locations.md`). Both rewrites were forced by evidence
-changing under the item, and the second is the larger: two of the three things this item
-used to assert turned out to be wrong.
+**Order of the Hasan-Kabir leads, settled at hk-2.** This one is first and the rest are
+not queued behind it, they are closed or parked:
+
+    1. annular film friction, sec. 3.3.4     <- THE ONLY LIVE LEAD
+    2. large-diameter C0                     REJECTED hk-2, kept as a limitation
+    3. Hughmark C0(Re), sec. 4.3             future, unscheduled, wrong regime
+    4. annular C0 > 1                        CLOSED hk-1, against changing it
+    5. sin(theta) on bubbly v_d              owner's decision, not a lead
+    6. f(t_D) Eq. 6.10, Cicchitti mu_m       owner's decision, not leads
+
+The film model is first because it is the only one of the six that is a complete, citable
+model aimed at the term G2 actually indicts, on the rows where G2 actually fails.
+
+REWRITTEN THREE TIMES. 23 Sep 2026 after g2-4; **25 Sep 2026 after hk-1**, which read
+Hasan & Kabir directly (`out/hk-locations.md`); and again the same day after **hk-2**,
+which read sec. 3.3.1 in full (`out/hk-c0-diameter.md`) and struck the large-diameter C0
+lead hk-1 had just added. Every rewrite was forced by evidence changing under the item. The
+hk-1 pass was the largest - two of the three things this item asserted turned out to be
+wrong - and the hk-2 pass is the reminder that a lead logged from one paragraph can fail on
+the next four.
 
 ### What hk-1 changed about this item
 
@@ -242,25 +258,78 @@ The alpha-dependent C0 idea is not resurrected by this. If annular holdup is to 
 must come from somewhere other than the distribution parameter, and sec. 3.3.4's core
 model is where the book puts it.
 
-### NEXT G2 HYPOTHESIS: large-diameter C0
+### REJECTED: large-diameter C0 (hk-2, 25 Sep 2026)
 
-Sec. 3.3.1 carries a caveat we do not implement:
+**Investigated and rejected. Not pending, not deferred.** hk-1 logged this as "the next G2
+hypothesis to test"; hk-2 read sec. 3.3.1 in full (`out/hk-c0-diameter.md`) and the lead
+does not survive the reading. Four reasons, any one of which would be enough:
 
-> "An exception to this C_o value occurs for bubbly flow in large-diameter pipes (>100 mm)
-> with stagnant-liquid columns."
+1. **The elevated values attach to STAGNANT liquid, not to diameter.** The trigger sec.
+   3.3.1 states is a conjunction: "bubbly flow in large-diameter pipes (>100 mm) **with
+   stagnant-liquid columns**", and the mechanism it gives - liquid recirculating back down
+   the wall because net liquid movement is zero - requires stagnancy to exist at all. The
+   only quantified threshold in the passage is a velocity one, v_sL < 3.0 mm/s.
+2. **LSU is nowhere near it.** The slowest of the 131 rows is v_sL = 23 mm/s, already
+   **7.7x** the 3 mm/s threshold; the fastest is 4.35 m/s, 1,450x it. Not one G2 row sits
+   in the regime the elevated C0 values were measured in.
+3. **The three elevated sources are not large-diameter pipe data.** From the book's own
+   reference list: Rahman (1984) is an MS thesis on *annular geometry*, not the "127-mm
+   vertical pipe" the prose calls it; Zahradnik and Kast Nek (1979) is *bubble column
+   reactors*, which have zero net liquid throughput by construction; Kabir and Hasan (1994)
+   is *pumping-well testing*, i.e. the near-stagnant annulus of a rod-pumped well. Only the
+   1.6 at 140 mm attaches to moving liquid, and it carries **no citation at all**.
+4. **The book does not carry the effect into its own model.** Chapter 5 is "Overall
+   Modeling Approach"; Table 5.1 is its unified parameter set, and it has no diameter term:
+   bubbly C0 is 1.2 upward cocurrent at every diameter, and the only 2.0 in the table is
+   for *countercurrent* flow. Sec. 5.1.4 restates it without mentioning diameter.
 
-Values cited: C0 = 2.0 for stagnant or near-stagnant columns (Rahman 1984 at 127 mm; Kabir
-and Hasan 1994, also for v_sL < 3.0 mm/s), 1.95 for >127 mm bubble columns, **1.6 for a
-140-mm ID tube at moderate liquid velocities**, against 1.2 for small pipes. The book
-concedes "the precise pipe size at which the change in value for C_o occurs has not been
-investigated, nor do we know if the transition is gradual or abrupt".
+It is also the wrong regime for G2's error. This is a **bubbly-flow** caveat, and it does
+not carry to slug, churn (1.15, on the opposite argument - churning flattens the profile)
+or annular. G2's per-diameter spread is driven by churn and annular rows; the 0.20 m
+block's error is 9 rows above 19.8 ft/s that g2-4 attributed to friction. LSU has 4 Bubbly
+and 3 Bubble rows out of 131. The hypothesis predicts error where G2's error is not.
 
-**All three LSU/G2 test sections are at or above 100 mm** - 0.10, 0.20 and 0.30 m. G2 is
-scored per diameter and the per-diameter spread is real (14.36 / 25.04 / 9.73%). This is a
-better-motivated lead than the annular C0 we reverted, because it is a documented
-dependence on exactly the variable G2 splits on. It is also the riskier one to act on: the
-book gives no functional form, LSU is not stagnant (v_sL to 4.35 m/s), and a C0 above 1
-re-opens the same gas-limit problem in bubbly flow. **Measure first; propose nothing yet.**
+**KEPT AS A LIMITATION, not as work.** Fixed C0 = 1.2 is **unproven in large-diameter
+stagnant or near-stagnant liquid**, and the book says so itself: "the precise pipe size at
+which the change in value for C_o occurs has not been investigated, nor do we know if the
+transition is gradual or abrupt", and "the dependence of C_o on liquid velocity in
+near-stagnant, large-diameter columns needs investigation". Chapter 4 adds the same unease
+for flowing wells: "Further data, especially from large-diameter pipes, are needed to fully
+establish the value of the flow parameter", the validating data being "from 1- to 2-in.-ID
+pipes". That limitation matters where our own liquid is near-stagnant in a large annulus -
+a loaded column, or the static relief annulus of rw-3b - and not on any shipped example
+today. It is recorded in PROVENANCE.md; nothing is planned against it.
+
+### FUTURE, separate item: the Hughmark C0(Re) correlation
+
+Sec. 4.3 ("Flow in Horizontal Pipes and Wells", Intermittent Flow) carries the only C0
+correlation in the book, in text:
+
+    laminar,   Re < 1,000      C_o = 2.0
+    intermediate               C_o = 3.04 - 0.151 ln(Re)
+    turbulent, Re > 200,000    C_o between 1.2 and 1.35
+
+with Re = d v_m rho_L / mu_L, attributed to Hughmark (1965), the turbulent bound also to
+Gregory and Scott (1969). It is self-consistent with its own endpoints, giving 1.997 at
+Re = 1,000 and 1.197 at Re = 200,000.
+
+**Logged as a separate item, deliberately not merged with the rejected one above**, and
+not scheduled. Three things to carry with it:
+
+- it is **Reynolds-based, not diameter-based**: two pipes of different size at the same Re
+  get the same C0, so it is not a diameter dependence even though d sits inside Re;
+- it **runs opposite to the sec. 3.3.1 caveat**. At fixed v_m a larger pipe has a higher
+  Re and therefore a *lower* C0 under Hughmark, while sec. 3.3.1 says larger pipes take a
+  *higher* C0. The two cannot be describing the same effect, which is itself evidence that
+  sec. 3.3.1 is about stagnancy rather than size;
+- it is **outside its own validity window on 105 of the 131 G2 rows**. Only 26 fall inside
+  1,000 < Re < 200,000 (6 of 40 at 0.10 m, 1 of 28 at 0.20 m, 19 of 63 at 0.30 m), and the
+  book gives no formula above the window, only "between 1.2 and 1.35".
+
+It is also for **horizontal and near-horizontal intermittent flow**, which is neither the
+orientation nor the regime of a blowout. Numbers at our diameters are tabulated in
+`out/hk-c0-diameter.md`. Nothing to do unless horizontal or near-horizontal flow becomes a
+use case.
 
 ### Logged for the owner's decision, NOT acted on
 
@@ -482,9 +551,18 @@ Timings before the pass, for the record:
 ## Hand checks still open
 
 - Taitel, Barnea and Dukler 1980 dispersed-bubble constants (v_ms), first on the list
-  since M3-1e; the 0.52 cap and the annular 3.1.
-- Hasan-Kabir deviated wells: sin(theta) on the bubbly drift; churn C0 = 1.15.
-- Hasan-Kabir 1992 annulus Taylor-bubble coefficients (0.30 + 0.22 d_i/d_o).
+  since M3-1e. **hk-1 did not close this**: the book carries only the implicit Eq. 3.10
+  balance, not our explicit 4.0/0.429/0.089/0.072/0.446 form, so AIChE J. 26, 345 is still
+  needed. (The 0.52 cap and the annular 3.1 came off at hk-1, FETCHED.)
+- The slug-flow average rise-velocity blend. Our linear ramp in alpha_g is ours; the book's
+  Eq. 3.28 blends exponentially in a velocity ratio and its own two worked examples
+  contradict both it and each other. Needs Hasan and Kabir (1988b) directly.
+- ~~Hasan-Kabir deviated wells: sin(theta) on the bubbly drift; churn C0 = 1.15.~~
+  **CLOSED at hk-1.** Churn C0 = 1.15 is FETCHED (sec. 3.3.3). The sin(theta) question is
+  answered and answered against us - the book rejects it (sec. 4.2.2) - so it is no longer
+  a hand check but an open decision, logged above.
+- ~~Hasan-Kabir 1992 annulus Taylor-bubble coefficients (0.30 + 0.22 d_i/d_o).~~
+  **CLOSED at hk-1**, and corrected: Eq. 4.75 gives 0.35 + 0.10 d_i/d_o.
 - Firoozabadi-Katz curve-fit attribution.
 - Cullender-Smith primary source and the SPE paper behind the UTP nine-well table.
 - rw-3: the series-resistance form 1/U = r_to/(r_ti h_i) + r_to ln(r_to/r_ti)/k_pipe +

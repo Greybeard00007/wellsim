@@ -325,10 +325,24 @@ book's Eq. 3.28 disagrees with its own two worked examples).
 Recorded, NOT acted on (all in docs/TODO-M4.md): the book prescribes HOMOGENEOUS friction
 and kinetic terms everywhere (Eq. 2.19), so there is no general non-homogeneous fix to
 make and that TODO item was rewritten; annular flow is the one exception and its film
-model is sec. 3.3.4 Eqs. 3.50-3.62, now logged as a hypothesis to test against G2; C0
-rises above 100 mm pipe diameter (1.6 at 140 mm) and all three LSU sections are >= 100 mm,
-logged as the next G2 hypothesis; the book rejects sin(theta) on the bubbly v_d; and its
+model is sec. 3.3.4 Eqs. 3.50-3.62, now logged as a hypothesis to test against G2 and the
+ONLY live Hasan-Kabir lead; the book rejects sin(theta) on the bubbly v_d; and its
 continuous f(t_D) Eq. 6.10 is a different correlation, not a smoothing.
+
+hk-2 (25 Sep 2026, docs only, `out/hk-c0-diameter.md`): the large-diameter C0 caveat that
+hk-1 logged as "the next G2 hypothesis" was read in full and **REJECTED, not left
+pending**. Sec. 3.3.1's elevated values (2.0, 1.95, and an uncited 1.6) attach to STAGNANT
+or near-stagnant columns - the quantified threshold is v_sL < 3.0 mm/s - and to BUBBLY flow
+only. LSU's slowest row is 23 mm/s, 7.7x that threshold; the three elevated sources are an
+annular-geometry MS thesis, bubble-column reactors and pumping-well testing; and the book's
+own Chapter 5 model table (Table 5.1) carries no diameter term at all, C0 = 1.2 upward
+cocurrent at every diameter. It is also the wrong regime: G2's per-diameter spread is churn
+and annular, and LSU has 7 bubbly/bubble rows out of 131. **Kept as a LIMITATION: fixed
+C0 = 1.2 is unproven in large-diameter stagnant or near-stagnant liquid** - which bites a
+loaded column or a static large annulus, not any shipped example. Logged separately and
+unscheduled: the Hughmark C0 = 3.04 - 0.151 ln(Re) of sec. 4.3, which is Reynolds-based
+rather than diameter-based, runs the OPPOSITE way (larger pipe, higher Re, lower C0), is
+for horizontal intermittent flow, and is outside its validity window on 105 of 131 G2 rows.
 
 Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
 - Inverse mode (kh from an observed rate, p_r from a shut-in wellhead pressure) was
