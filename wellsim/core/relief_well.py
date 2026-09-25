@@ -404,7 +404,7 @@ def time_function(t_d: float) -> float:
 
     MEMORY, NEEDS HAND CHECK (docs/PROVENANCE.md). Both branches are written exactly as
     published, and they do NOT meet: at t_D = 1.5 the short-time branch gives 0.873990 and
-    the long-time branch 0.852646, a jump of 0.021344, 2.44%. That is measured and pinned
+    the long-time branch 0.852646, a jump of 0.021344, 2.50% of the smaller. That is pinned
     by the tests rather than closed by tuning a coefficient. The jump does not make the
     kill search jagged: t_D does not depend on rate, so f is a constant for a given case
     and the relaxation length varies only through the mass rate.
@@ -595,7 +595,7 @@ def ramey_arrival(case: "Case", kill: KillFluid, q_k_bpm: float) -> ArrivalProfi
     if abs(t_d - 1.5) < 0.15:
         warnings.append(
             f"t_D = {t_d:.4f} is within 10% of the t_D = 1.5 switch in f(t), where the two published "
-            f"Hasan-Kabir branches disagree by 2.44%; f = {f_t:.6f} here"
+            f"Hasan-Kabir branches disagree by 2.50%; f = {f_t:.6f} here"
         )
     return ArrivalProfile(
         t_arrival_degf=t_arr, t_inlet_degf=t_surface, t_formation_at_bottom_degf=t_form,

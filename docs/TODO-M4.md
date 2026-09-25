@@ -52,7 +52,9 @@ Open on rw-2, carried forward:
   search tolerance rather than at it, so rw-3 below is worth doing.
 - The Hasan-Kabir time function f(t_D) as published is NOT continuous at t_D = 1.5: the
   short-time branch gives 0.87399 and the long-time branch 0.85265, a jump of 0.02134
-  (2.44%). rw-2 implements both branches exactly as published and pins the jump rather
+  (2.50%; was written as 2.44%, which divided by the larger value against our own
+  convention, corrected at hk-1). rw-2 implements both branches exactly as published and
+  pins the jump rather
   than tuning a coefficient to close it. It is on the hand-check list below. The jump does
   not make the kill search jagged: t_D = alpha t / r_w^2 does not depend on rate, so f is a
   constant for a given case and A varies only through the mass rate.
@@ -154,16 +156,135 @@ Open on rw-3, in the order they matter:
   in the output) but a fluid-filled annulus with natural convection is not.
 - Dittus-Boelter and the three-resistance series form are both MEMORY.
 
-## Next: non-homogeneous FRICTION, then annular C0
+## Next: the ANNULAR FILM FRICTION MODEL, as a hypothesis to test
 
-**Non-homogeneous friction in the two-phase gradient (gas core over a slow film), then an
-alpha-dependent annular C0 returning to 1 at the gas limit - in that order. Gated on
-Hasan-Kabir.**
+**Hasan & Kabir sec. 3.3.4, Eqs. 3.50-3.62: gas core over a liquid film, with Wallis
+entrainment, core density and core velocity on (d - 2 delta), and the interfacial friction
+factor f_c = f (1 + 75 f_L) (Eq. 3.58). Test it against G2's annular and 0.20 m rows. Not
+a planned change: a hypothesis with a measurable outcome.**
 
-REWRITTEN 23 Sep 2026 after g2-4. The item used to say "friction and acceleration"; the
-acceleration half is done and was never the march's problem, and the case against the
-annular C0 is now weaker than it was written. Both corrections are below, because the
-evidence they rest on changed under them.
+REWRITTEN TWICE. First 23 Sep 2026 after g2-4, then **25 Sep 2026 after hk-1**, which read
+Hasan & Kabir directly (`out/hk-locations.md`). Both rewrites were forced by evidence
+changing under the item, and the second is the larger: two of the three things this item
+used to assert turned out to be wrong.
+
+### What hk-1 changed about this item
+
+**1. There is no general non-homogeneous friction fix to make. That half of the item is
+deleted, not deferred.** Hasan & Kabir Eq. 2.19 is
+
+    -dp/dz =   f_m v_m^2 rho_m / (2 g_c d)      <- homogeneous friction
+             + (g sin alpha / g_c) rho_m
+             + (rho_m v_m / g_c)(dv_m/dz)       <- homogeneous kinetic
+
+and the book restates it per regime in prose: bubbly (sec. 3.3.1) "using the homogeneous
+model for estimating frictional pressure drop ... without introducing any significant
+inaccuracy"; slug (sec. 3.3.2) "the homogeneous model may be used to estimate these two
+components"; churn (sec. 3.3.3) uses the slug equations. **Our homogeneous friction is
+what Hasan-Kabir prescribe**, not a shortcut we took, and "gated on Hasan-Kabir" was
+gating on a fix the source does not contain.
+
+**2. The annular C0 item is CLOSED, and closed against changing it.** See below.
+
+**3. What survives is narrower and better founded**: annular flow is the one regime where
+the book abandons the homogeneous form, and it supplies a complete film-and-core model to
+replace it. That is now the item.
+
+### The replacement item: the annular film friction model
+
+Sec. 3.3.4, "Frictional loss constitutes a very large fraction of the total pressure
+gradient in annular two-phase flow; consequently, an accurate estimation of the friction
+factor becomes highly important."
+
+    Eq. 3.50/3.51   total gradient written on the gas core
+    Eq. 3.52        Wallis (1969, p.396) entrainment fraction E
+    Eq. 3.53        critical gas velocity v_sgc
+    Eq. 3.54/3.55   superficial core velocity and core density (gas + entrained drops)
+    Eq. 3.56        in-situ core velocity on the reduced area pi(d - 2 delta)^2/4
+    Eq. 3.57/3.58   Wallis interfacial friction factor, f_c = f (1 + 75 f_L),
+                    f = 0.32/Re_c^0.25 smooth, and 4 delta/d = f_L from geometry
+    Eq. 3.59        Whalley-Hewitt (1978) f_c, preferred when E <= 0.9
+    Eq. 3.60-3.62   Ansari film thickness, core and film gradients equated
+
+Eq. 3.58 has the right magnitude for what G2 measures: at a liquid holdup of only 0.05 the
+interfacial friction factor is already 4.75x the smooth-pipe value.
+
+**Test it, do not assume it.** The same section records a fallback that cuts the other
+way: "at the high phase velocities involved in annular flow, the simple homogeneous model
+performs quite well in estimating pressure loss and liquid holdup" (Fig. 3.14, Hasan et
+al. 2010b). So the book itself does not claim the core model is always needed. The
+measurable outcome is the G2 annular MAE (61.08% on 2 rows) and the 0.20 m block (25.04%,
+9 rows carrying 69.9% of it). Note the closure predicts annular on 0 of those 28 rows, so
+a model that only engages in annular flow may not touch the 0.20 m block at all - which
+would itself be informative.
+
+### CLOSED: the annular C0
+
+**Annular C0 = 1.0 with v_d = 0 is Hasan & Kabir's own recommendation.** Sec. 4.4.1:
+
+> "as in the case of annular two-phase flow in vertical and deviated wells, we recommend
+> that liquid holdup in this regime be calculated on the basis of a no-slip approach;
+> that is, f_L = v_sL/v_m."
+
+`f_L = v_sL/v_m` is identical to `alpha_g = v_sg/v_m`, which is exactly what C0 = 1.0 and
+v_d = 0 produce. Sec. 3.3.4 agrees: in annular flow "we do not need to estimate holdup,
+given that we are modeling a true single-phase flow".
+
+**So the 61% annular gradient error is the cost of the prescribed model, not a defect in
+our implementation of it.** G2-2 recorded that "C0_ANNULAR = 1.0 with v_d = 0 is no-slip
+by construction ... and the annular holdup is badly wrong because of it". The first half
+is confirmed and is deliberate. Raising C0 above 1 in annular flow **departs from
+Hasan-Kabir**; it does not restore it. Together with the gas-limit break that survived
+g2-4 (alpha tends to 1/C0 = 0.892857, the M3-2 gas-limit test fails by 41% on pwf), there
+is now no argument left for a constant annular C0 > 1 and one clear argument against.
+
+The alpha-dependent C0 idea is not resurrected by this. If annular holdup is to improve it
+must come from somewhere other than the distribution parameter, and sec. 3.3.4's core
+model is where the book puts it.
+
+### NEXT G2 HYPOTHESIS: large-diameter C0
+
+Sec. 3.3.1 carries a caveat we do not implement:
+
+> "An exception to this C_o value occurs for bubbly flow in large-diameter pipes (>100 mm)
+> with stagnant-liquid columns."
+
+Values cited: C0 = 2.0 for stagnant or near-stagnant columns (Rahman 1984 at 127 mm; Kabir
+and Hasan 1994, also for v_sL < 3.0 mm/s), 1.95 for >127 mm bubble columns, **1.6 for a
+140-mm ID tube at moderate liquid velocities**, against 1.2 for small pipes. The book
+concedes "the precise pipe size at which the change in value for C_o occurs has not been
+investigated, nor do we know if the transition is gradual or abrupt".
+
+**All three LSU/G2 test sections are at or above 100 mm** - 0.10, 0.20 and 0.30 m. G2 is
+scored per diameter and the per-diameter spread is real (14.36 / 25.04 / 9.73%). This is a
+better-motivated lead than the annular C0 we reverted, because it is a documented
+dependence on exactly the variable G2 splits on. It is also the riskier one to act on: the
+book gives no functional form, LSU is not stagnant (v_sL to 4.35 m/s), and a C0 above 1
+re-opens the same gas-limit problem in bubbly flow. **Measure first; propose nothing yet.**
+
+### Logged for the owner's decision, NOT acted on
+
+- **sin(theta) on the bubbly drift velocity.** The book rejects it (sec. 4.2.2): "the
+  terminal rise velocity of small bubbles is not appreciably affected by the inclination
+  angle", and it names and declines Barnea et al. (1985)'s `v_inf sin alpha` as "doubtful".
+  Inclination enters through the area projection instead, putting sin alpha on the whole
+  transition criterion (Eq. 4.7), not on v_d. **Our term exists only to satisfy an M3-1b
+  step-5 test criterion - that horizontal flow must give v_d = 0 in every regime - which
+  is now known to be the wrong criterion.** Vertical results are unaffected (sin 90 = 1),
+  so nothing shipped moves either way. Needs a decision, not a patch.
+- **f(t_D): the book's continuous Eq. 6.10.** Sec. 6.2.2 acknowledges the discontinuity
+  ("Eqs. 6.8 and 6.9 are discontinuous at t_D = 1.5") and supplies
+  `T_D = ln[e^(-0.2 t_D) + (1.5 - 0.3719 e^(-t_D)) sqrt(t_D)]`, saying "For computing T_D,
+  we consistently use Eq. 6.10". **It is not a smoothing of the two branches.** At
+  t_D = 1.5 it gives 0.9068 against 0.8740 and 0.8526 - above both - converging on the
+  long-time branch only at large t_D (0.33% apart at t_D = 200). Adopting it would move
+  every rw-2/rw-3 arrival temperature, not merely close the seam. A judgement call about
+  which correlation to ship, not a bug fix.
+- **Mixture viscosity.** Sec. 2.4 recommends Cicchitti et al. (1960), mass-fraction
+  weighted, `mu_m = x mu_g + (1 - x) mu_L`, and both worked examples use it. Ours is
+  volume-fraction weighted, `alpha mu_g + (1 - alpha) mu_L`. It reaches the answer only
+  through Re and hence the friction factor. Cheap to change, not obviously right to
+  change; logged.
 
 ### What g2-4 changed about this item
 
@@ -254,8 +375,11 @@ wall film, and f rho_m v_m^2 / (2 g_c D) with a Moody f at Re_m assumes a homoge
 mixture moving at v_m, which is the wrong velocity and the wrong density for the shear
 that is actually happening.
 
-Gated on Hasan-Kabir: the annular film and core treatment, and the C0 form that returns to
-1 at the gas limit, both come from there, and this project has never read it directly.
+**No longer gated on Hasan-Kabir: hk-1 read it.** The annular film and core treatment is
+sec. 3.3.4, Eqs. 3.50-3.62, and is the item at the top of this section. The "C0 form that
+returns to 1 at the gas limit" is not in the book and is not wanted: the book's annular
+recommendation is no-slip, C0 = 1. What the book does not settle is the Taitel v_ms
+constants and the slug rise-velocity blend, both still on the hand-check list.
 
 ## M4: black-oil PVT and oil IPR (gate G3)
 
@@ -373,11 +497,14 @@ Timings before the pass, for the record:
   At the shipped tolerance all three give the same 26.3648 bbl/min, which is the search
   quantising to its bracket rather than true insensitivity; the verdict rests on the
   converged 1e-4 spread.)
-- Hasan-Kabir transient time function f(t_D) (rw-2): the 1.1281 and 0.3 of the short-time
-  branch, and the 0.4063, 0.5 and 0.6 of the long-time branch. Both are MEMORY. The two
-  branches disagree by 2.44% at the t_D = 1.5 switch, so at least one of the five
-  constants is not what rw-2 has. The long-time branch is close to the line-source
-  solution 0.5 (ln t_D + 0.80907) times the same (1 + 0.6/t_D) factor, which gives 0.85017
-  at t_D = 1.5, so the short-time branch is the more suspect of the two.
+- ~~Hasan-Kabir transient time function f(t_D) (rw-2)~~ **CLOSED by hk-1.** All five
+  constants are confirmed FETCHED against Hasan & Kabir 2nd ed. Eqs. 6.8 and 6.9, exactly
+  as rw-2 has them: `T_D = 1.1281 sqrt(t_D)(1 - 0.3 sqrt(t_D))` for t_D <= 1.5 and
+  `T_D = (0.4063 + 0.5 ln t_D)(1 + 0.6/t_D)` for t_D > 1.5. **The discontinuity is the
+  book's own and the book says so**: "Eqs. 6.8 and 6.9 are discontinuous at t_D = 1.5". So
+  no constant is wrong and the suspicion that one of the five was mis-remembered is
+  retired. The jump is 2.50% (not 2.44%; see above). The book's own answer is its
+  continuous Eq. 6.10, logged for decision in the section above - it is a different
+  correlation, not a smoothing.
 - Ramey (1962) relaxation length A = w c_p f(t) / (2 pi k_e) and the claim that the
   U -> infinity limit is an upper bound on arrival temperature for downward flow.

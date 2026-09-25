@@ -219,7 +219,10 @@ Cost: 71 to 148 outflow calls, 4.3 to 7.1 s on this (slow) box.
 
 Two defects rw-2 recorded rather than hid (both in docs/TODO-M4.md):
 - the published Hasan-Kabir f(t_D) is NOT continuous at t_D = 1.5: 0.873990 against
-  0.852646, a 2.44% jump. The step asked for 1e-3. Both branches are left exactly as
+  0.852646, a 2.50% jump (divide by the smaller, per the convention above; it was
+  written as 2.44% until hk-1, which divided by the larger). The step asked for 1e-3.
+  hk-1 confirmed all five constants against the book, so no constant is wrong: the
+  discontinuity is the source's own and the book says so. Both branches are left as
   published and the jump is pinned by a test; it is on the hand-check list. It does not
   make the search jagged, because t_D does not depend on rate.
 - `min_kill_rate` was NOT start-independent to its 1% tolerance. FIXED by ks-2, below.
@@ -301,6 +304,31 @@ Known behaviours:
 - DAK departures run a few percent small (marched temperatures 2 to 4 K warm per throttle);
   the sandface throttle is steady-state; no wellbore heat transfer; the gas-region rule
   (Tpr < 1.05 at Ppr > 1, or Tpr < 0.7 or Z < 0.3 at Ppr <= 1) is refused, never interpolated.
+
+hk-1 (25 Sep 2026, `core/vlp/holdup.py`): the annulus Taylor-bubble coefficient pair,
+after reading Hasan & Kabir, *Fluid Flow and Heat Transfer in Wellbores*, 2nd ed. directly
+(located in `out/hk-locations.md`). `TB_ANNULUS_A, TB_ANNULUS_B` 0.30, 0.22 -> **0.35,
+0.10**, per Eq. 4.75. The old pair came from an arXiv secondary and did not collapse to
+the pipe coefficient at d_i = 0, giving 0.30 against `TB_PIPE_COEF = 0.35`, a 14% step at
+the origin that a test had wrongly pinned as "a property of the published forms". The
+book's pair collapses exactly, and sec. 4.4.1 says it must.
+**No shipped number moved, and that is expected, not luck:** every runnable example is
+pipe (`d_i = 0`) - gas_water_wgr, dry_gas_vertical, dry_gas_big_bore_liner, all of G2 -
+and `black_oil_annulus_kill` is the only annular case and raises until M4. The exposure is
+future annular work and the unit tests.
+Also FETCHED at hk-1, off MEMORY: churn C0 = 1.15, annular no-slip C0 = 1/v_d = 0, the
+0.25 bubbly-slug rule and its 0.429/0.357 form, the 0.52 dispersed cap, the 1.08
+slug-churn rule, the 3.1 annular transition, Harmathy 1.53, pipe Taylor 0.35, the deviated
+sqrt(sin)(1+cos)^1.2, and the f(t_D) branch constants. Still open: the explicit Taitel
+v_ms constants (the book has only an implicit form) and the slug rise-velocity blend (the
+book's Eq. 3.28 disagrees with its own two worked examples).
+Recorded, NOT acted on (all in docs/TODO-M4.md): the book prescribes HOMOGENEOUS friction
+and kinetic terms everywhere (Eq. 2.19), so there is no general non-homogeneous fix to
+make and that TODO item was rewritten; annular flow is the one exception and its film
+model is sec. 3.3.4 Eqs. 3.50-3.62, now logged as a hypothesis to test against G2; C0
+rises above 100 mm pipe diameter (1.6 at 140 mm) and all three LSU sections are >= 100 mm,
+logged as the next G2 hypothesis; the book rejects sin(theta) on the bubbly v_d; and its
+continuous f(t_D) Eq. 6.10 is a different correlation, not a smoothing.
 
 Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
 - Inverse mode (kh from an observed rate, p_r from a shut-in wellhead pressure) was

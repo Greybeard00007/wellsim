@@ -26,14 +26,22 @@ annulus paper; every line MEMORY unless noted, see docs/PROVENANCE.md, M3-1):
     slug       C0 = 1.2   v_d = v_H + (v_TB - v_H) min(1, max(0, (alpha_g - 0.25) / 0.27))
                           v_TB = v_TB,vertical sqrt(sin theta) (1 + cos theta)^1.2
                           pipe:    v_TB,vertical = 0.35 sqrt(g d_o (rho_l - rho_g) / rho_l)
-                          annulus: v_TB,vertical = (0.30 + 0.22 d_i / d_o) sqrt(g d_o (rho_l - rho_g) / rho_l)
+                          annulus: v_TB,vertical = (0.35 + 0.10 d_i / d_o) sqrt(g d_o (rho_l - rho_g) / rho_l)
+                                   (FETCHED: Hasan & Kabir 2nd ed. Eq. 4.75; hk-1)
     churn      C0 = 1.15  v_d as slug
     annular    C0 = 1.0   v_d = 0
 
 theta is the inclination from horizontal in degrees (90 = vertical), so sin theta is the
-march's sin_theta. The bubbly and slug rise velocities, the 0.25 transition and the
-annulus v_TB form are FETCHED from a secondary source (arXiv physics/0504083, which
-restates Hasan-Kabir for pumping wells); the churn and annular criteria are MEMORY.
+march's sin_theta. Since hk-1 every coefficient above except the slug ramp is FETCHED
+from Hasan & Kabir, *Fluid Flow and Heat Transfer in Wellbores*, 2nd ed. directly: the
+bubbly C0 and Harmathy (sec. 3.3.1, Eq. 3.6), the pipe Taylor 0.35 (Eqs. 3.41/3.46), the
+ANNULUS pair (Eq. 4.75, which corrected 0.30, 0.22 to 0.35, 0.10), the deviated factor
+(Eq. 4.33), the churn C0 = 1.15 (sec. 3.3.3) and the annular no-slip pair (sec. 4.4.1,
+"we recommend that liquid holdup in this regime be calculated on the basis of a no-slip
+approach"). The sin theta on the bubbly v_d is the one item the book contradicts: it puts
+inclination on the transition criterion instead (Eq. 4.7) and holds the small-bubble rise
+velocity independent of angle. Left as-is pending the owner's decision; see
+docs/TODO-M4.md and out/hk-locations.md.
 
 Slug drift ramp (M3-1d, COMPUTED, our choice). Hasan-Kabir step the slug drift from the
 Harmathy bubble velocity to the Taylor-bubble velocity at the bubbly-slug switch, which
@@ -120,7 +128,10 @@ C0_CHURN = 1.15  # MEMORY: Hasan-Kabir 1988
 C0_ANNULAR = 1.0  # MEMORY: Hasan-Kabir 1988 (no slip in the core)
 HARMATHY_COEF = 1.53  # MEMORY: Harmathy 1960 (FETCHED via arXiv physics/0504083 eq. 4)
 TB_PIPE_COEF = 0.35  # MEMORY: Davies-Taylor / Nicklin (FETCHED via arXiv physics/0504083 eq. 6)
-TB_ANNULUS_A, TB_ANNULUS_B = 0.30, 0.22  # MEMORY: Hasan-Kabir 1992 annulus (FETCHED via arXiv)
+TB_ANNULUS_A, TB_ANNULUS_B = 0.35, 0.10  # FETCHED: Hasan & Kabir, Fluid Flow and Heat
+# Transfer in Wellbores, 2nd ed., Eq. 4.75 (sec. 4.4.1). Was 0.30, 0.22 (MEMORY, via an
+# arXiv secondary) until hk-1; see out/hk-locations.md. The book's form collapses to
+# TB_PIPE_COEF at d_i = 0, which the old pair did not: 0.30 against 0.35.
 ALPHA_BUBBLY_TO_SLUG = 0.25  # owner rule; Hasan et al. 1988 (FETCHED via arXiv)
 ALPHA_DISPERSED_MAX = 0.52  # MEMORY: Taitel et al. 1980
 DISPERSED_COEF = 4.0  # MEMORY: Taitel et al. 1980 eq. for the dispersed-bubble line
@@ -173,9 +184,19 @@ def harmathy_rise_velocity(rho_g: float, rho_l: float, sigma: float) -> float:
 
 
 def taylor_bubble_velocity(rho_g: float, rho_l: float, d_o: float, d_i: float = 0.0) -> float:
-    """Vertical Taylor-bubble rise velocity, ft/s. Pipe (d_i = 0): 0.35 sqrt(g d_o dr/rho_l);
-    annulus: (0.30 + 0.22 d_i/d_o) sqrt(g d_o dr/rho_l), d_o the outer (casing ID) and d_i
-    the inner (string OD) diameter in inches (MEMORY: Hasan-Kabir 1988 / 1992)."""
+    """Vertical Taylor-bubble rise velocity, ft/s.
+
+        pipe (d_i = 0):  0.35                sqrt(g d_o (rho_l - rho_g)/rho_l)
+        annulus:         0.35 + 0.10 d_i/d_o  x same
+
+    ``d_o`` is the outer (casing ID) and ``d_i`` the inner (string OD) diameter, in inches.
+    The length scale is d_o, not the hydraulic diameter, as the source writes it.
+
+    FETCHED: Hasan & Kabir, *Fluid Flow and Heat Transfer in Wellbores*, 2nd ed., Eq. 4.75
+    (sec. 4.4.1) for the annulus, Eq. 3.46 for the pipe. The annulus pair was 0.30, 0.22
+    until hk-1, taken from a secondary source; the book's own pair is the one that makes
+    the two branches agree in the limit they must, since 0.35 + 0.10 x 0 is exactly the
+    pipe coefficient. The old pair gave 0.30 there, a 14% step at d_i -> 0."""
     rl, rg = rho_l * _KG_M3_PER_LBM_FT3, rho_g * _KG_M3_PER_LBM_FT3
     base = math.sqrt(G_SI * d_o * _M_PER_IN * (rl - rg) / rl)
     coef = TB_PIPE_COEF if d_i <= 0.0 else TB_ANNULUS_A + TB_ANNULUS_B * d_i / d_o
