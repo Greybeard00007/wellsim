@@ -61,14 +61,37 @@ def test_taylor_bubble_pipe_hand_value_and_inclination():
 
 
 def test_taylor_bubble_annulus_uses_outer_diameter_and_ratio():
-    # COMPUTED: (0.30 + 0.22 * 0.5) = 0.41 against the pipe 0.35 on the same sqrt(g d_o ...).
+    # FETCHED: Hasan & Kabir 2nd ed. Eq. 4.75, [0.35 + 0.1 d_i/d_o]; at d_i/d_o = 0.5 that
+    # is 0.40, against the pipe 0.35 on the same sqrt(g d_o (rho_l - rho_g)/rho_l).
     pipe = taylor_bubble_velocity(RHO_G, RHO_L, D_O)
     ann = taylor_bubble_velocity(RHO_G, RHO_L, D_O, d_i=3.0)
-    assert ann / pipe == pytest.approx(0.41 / 0.35)
-    # d_i = 0 selects the pipe form (0.35), not the annulus limit (0.30): the two
-    # correlations do not meet at d_i -> 0, which is a property of the published forms.
-    assert taylor_bubble_velocity(RHO_G, RHO_L, D_O, d_i=0.0) == pipe
-    assert taylor_bubble_velocity(RHO_G, RHO_L, D_O, d_i=1e-9) / pipe == pytest.approx(0.30 / 0.35, rel=1e-6)
+    assert ann / pipe == pytest.approx(0.40 / 0.35)
+    # and it scales linearly in d_i/d_o, which is the whole content of the correction
+    assert taylor_bubble_velocity(RHO_G, RHO_L, D_O, d_i=6.0) / pipe == pytest.approx(0.45 / 0.35)
+
+
+def test_taylor_bubble_annulus_meets_the_pipe_form_at_d_i_zero():
+    """hk-1. The two branches MUST agree as d_i -> 0, and now do, exactly.
+
+    Until hk-1 the annulus pair was (0.30, 0.22), taken from a secondary source, and this
+    test asserted the opposite: that the limit was 0.30/0.35 and that the two correlations
+    "do not meet at d_i -> 0, which is a property of the published forms". It is not a
+    property of the published forms. Hasan & Kabir Eq. 4.75 is [0.35 + 0.1 d_i/d_o], and
+    sec. 4.4.1 says so in as many words: "for a circular channel, when there is no inner
+    tubing, d_i is zero, and Eq. 4.75 collapses to Eq. 4.32". The old pair put a 14% step
+    at the origin of a continuous physical quantity.
+    """
+    for d_o in (2.992, 6.0, 8.681, 12.0, 9.625):
+        pipe = taylor_bubble_velocity(RHO_G, RHO_L, d_o)
+        # the branch is selected by d_i <= 0, so check the limit is approached, not just
+        # that the other branch is taken
+        assert taylor_bubble_velocity(RHO_G, RHO_L, d_o, d_i=0.0) == pipe
+        for eps in (1e-6, 1e-9, 1e-12):
+            assert taylor_bubble_velocity(RHO_G, RHO_L, d_o, d_i=eps * d_o) == pytest.approx(
+                pipe, rel=1e-5 * max(eps / 1e-6, 1.0))
+        # and the coefficient itself is exactly the pipe one in the limit
+        assert taylor_bubble_velocity(RHO_G, RHO_L, d_o, d_i=1e-12) / pipe == pytest.approx(
+            1.0, rel=1e-9)
 
 
 def test_slug_drift_ramp_shape():

@@ -8,7 +8,7 @@ check below prints v, Re, f and every term so the whole balance can be redone on
 
 rw-2 adds Ramey (1962), MEMORY, and the Hasan-Kabir time function f(t_D), MEMORY and on
 the hand-check list. Note what test 3c records: the two published f(t_D) branches do NOT
-meet at t_D = 1.5, they differ by 2.44%, so the continuity the step asked for at 1e-3 does
+meet at t_D = 1.5, they differ by 2.50%, so the continuity the step asked for at 1e-3 does
 not hold. The coefficients are left exactly as published and the jump is pinned.
 """
 
@@ -447,11 +447,18 @@ def test_ramey_limits_are_the_inlet_and_the_formation(capsys):
 
 
 def test_hasan_kabir_time_function_is_not_continuous_at_td_1p5(capsys):
-    """3c (MEMORY, NEEDS HAND CHECK). The step asked for continuity at t_D = 1.5 to 1e-3.
-    It does not hold: the two published branches disagree by 0.021344 absolute, 2.44%
-    relative. The coefficients are written exactly as published and the jump is PINNED here
-    rather than closed by tuning one of them, per the working convention that a value which
-    cannot be confirmed keeps its stated assumption and the gap is recorded.
+    """3c. FETCHED at hk-1: Hasan & Kabir 2nd ed. Eqs. 6.9 (short) and 6.8 (long), sec.
+    6.2.2. All five constants are exactly as implemented, so the jump is NOT a
+    mis-remembered coefficient - the book prints the two branches and then says of them,
+    in as many words, "Eqs. 6.8 and 6.9 are discontinuous at t_D = 1.5".
+
+    The step asked for continuity at t_D = 1.5 to 1e-3. It does not hold: the two published
+    branches disagree by 0.021344 absolute, 2.50% of the smaller. The coefficients are
+    written exactly as published and the jump is PINNED here rather than closed by tuning
+    one of them. The book's own remedy is its continuous Eq. 6.10, which is a DIFFERENT
+    correlation rather than a smoothing (0.9068 at t_D = 1.5, above both branches);
+    adopting it would move arrival temperatures, so it is logged in docs/TODO-M4.md for the
+    owner rather than taken here.
 
     The jump does not make the kill search jagged: t_D = alpha t / r_w^2 does not depend on
     rate, so f is a constant for a given case."""
