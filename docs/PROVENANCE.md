@@ -574,6 +574,20 @@ blowing well stays adiabatic. Both correlations are MEMORY and on the hand-check
 
 ## G2 step 2b: data consistency screen on Table A.1 (23 Sep 2026)
 
+> **SUPERSEDED IN PART by the g2-4 section below (26 Sep 2026 note).** The rows in this
+> section that count screened rows or quote screened holdup errors were measured with the
+> gate's own homogeneous gradient, which g2-4 deleted. Superseded figures: **54 rows kept /
+> 39 excluded** (now 58 / 35), per-diameter screened holdup MAE **46.95 -> 42.35 / 12.59 ->
+> 2.72 / 16.81 -> 12.60%** (now 42.77 / 8.25 / 13.80%), and overall **28.59 -> 31.89%** (now
+> 28.73%). Quote the g2-4 section, `## g2-4: the gate now runs the march's gradient`, for
+> all of those. What this section establishes is NOT superseded and still stands: the two
+> reported columns of Table A.1 contradict each other, the divergence grows with mixture
+> velocity, its sign flips between the 3.83 in section and the two larger ones, row 1 is
+> kinematically impossible, and the remedy is to score gradient on all 131 rows and holdup
+> only on the rows that pass. The screen's logic and verdict are unchanged; only its
+> membership and the numbers derived from it moved. Rows are kept, not deleted, so the
+> measurement history stays readable.
+
 Run before any scoring. Nothing was tuned to either reported column.
 
 | Item | Source | Tag |

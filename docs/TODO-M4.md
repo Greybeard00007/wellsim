@@ -156,25 +156,82 @@ Open on rw-3, in the order they matter:
   in the output) but a fluid-filled annulus with natural convection is not.
 - Dittus-Boelter and the three-resistance series form are both MEMORY.
 
-## Next: the ANNULAR FILM FRICTION MODEL, as a hypothesis to test
+## M4: black-oil PVT and oil IPR (gate G3)
+
+**`docs/M4-design.md` is the authoritative M4 plan** (owner design session, 25 Sep 2026;
+committed b53e56e). It carries the owner decisions -- water always its own phase,
+Vasquez-Beggs primary with Standing as the toggle, the A/B/C fluid input tiers, the tight
+emulsion default and its oil-water no-slip consequence, the required `pvt_sensitivity`
+run and its 25% shoe-margin criterion -- and the M4-0 to M4-5 sequence. Do not plan M4
+from this section; it records only what M4 owes the rest of this file.
+
+- Black-oil hand checks gate M4 and come first (M4-0, `docs/validation/M4-pins.md`):
+  Vasquez-Beggs, Standing, Beggs-Robinson, McCain water and the Woelflin emulsion curve,
+  each against its source (`docs/PROVENANCE.md`, hand-check list).
+- Oil IPR (`core/ipr/oil.py`) is M4-3; the `black_oil_annulus_kill` example is unblocked
+  by M4-1/M4-2. Note the design supersedes the old "`Case.liquid` filled from the
+  black-oil PVT" framing: water does not fold into a single liquid, it becomes a typed
+  phase of its own, and the WGR example's generic `Liquid` is migrated and repinned.
+
+### G3, the oil gate
+
+- **G3 as defined, and it stays the primary gate: published blowout-rate cases (Oudeman,
+  the Norwegian studies) reproduced within 15%.**
+- **Macondo is an extrapolation CHECK, not pass/fail.** Compare the model's rate against
+  the FRTG (Flow Rate Technical Group) estimate range and report where it lands; do not
+  assert a tolerance on it. Its GOR near 3,000 scf/stb sits above Vasquez-Beggs' fit
+  range (roughly 2,200 scf/stb; the exact range is confirmed in M4-0), so a miss here is
+  evidence about the correlation's range, not about the model.
+
+Per case, whether it is an oil well and whether it sits inside the Vasquez-Beggs fit
+range, **if the source says so**. UNREAD means the source has not been read in-session
+and nothing is being asserted about it:
+
+| Case | Oil well? | Inside VB fit range? |
+| --- | --- | --- |
+| Oudeman | UNREAD | UNREAD |
+| Norwegian studies | UNREAD | UNREAD |
+| Macondo | yes (light crude) | **no** -- GOR near 3,000 scf/stb against a VB range near 2,200 |
+
+The Macondo row restates `docs/M4-design.md` §Gates, which is where that GOR claim is
+recorded; the exact VB range is an M4-0 deliverable. The two UNREAD rows must be filled
+from the papers before G3 is run -- G3's 15% bar is only meaningful on an oil well whose
+fluid is inside the correlation being gated, and if neither Oudeman nor the Norwegian
+studies turns out to be an in-range oil well, the design doc's "second oil case, dataset
+TBD" is the item that closes that gap.
+
+## After M4: the ANNULAR FILM FRICTION MODEL, as a hypothesis to test
+
+**GATED (26 Sep 2026, per `docs/M4-design.md` §Deferred): this comes AFTER M4, and
+it is gated on finding an annular dataset with more than G2's two annular rows.**
+Air-water at 14.7 psia is a poor proxy for a blowout: LSU's liquid-to-gas density
+ratio is about 832:1 against 5.6:1 at the `gas_water_wgr` sandface, a factor of 150,
+and slip is hardest at the extreme LSU occupies. Two rows at the wrong density ratio
+cannot decide between the homogeneous form and a core-film model, so testing against
+G2 alone would be a measurement of the dataset, not of the model. Until such a
+dataset is read this item is a standing hypothesis, not scheduled work; the section
+below is kept in full because the evidence assembled for it is still current.
 
 **Hasan & Kabir sec. 3.3.4, Eqs. 3.50-3.62: gas core over a liquid film, with Wallis
 entrainment, core density and core velocity on (d - 2 delta), and the interfacial friction
-factor f_c = f (1 + 75 f_L) (Eq. 3.58). Test it against G2's annular and 0.20 m rows. Not
-a planned change: a hypothesis with a measurable outcome.**
+factor f_c = f (1 + 75 f_L) (Eq. 3.58). Not a planned change: a hypothesis with a
+measurable outcome, and no dataset yet adequate to measure it on.**
 
-**Order of the Hasan-Kabir leads, settled at hk-2.** This one is first and the rest are
-not queued behind it, they are closed or parked:
+**Order of the Hasan-Kabir leads, settled at hk-2, re-gated 26 Sep 2026.** This one is
+first among the six and the rest are not queued behind it, they are closed or parked --
+but first among them no longer means next: M4 is ahead of all six.
 
-    1. annular film friction, sec. 3.3.4     <- THE ONLY LIVE LEAD
+    1. annular film friction, sec. 3.3.4     <- the only live lead, AFTER M4,
+                                                gated on a new annular dataset
     2. large-diameter C0                     REJECTED hk-2, kept as a limitation
     3. Hughmark C0(Re), sec. 4.3             future, unscheduled, wrong regime
     4. annular C0 > 1                        CLOSED hk-1, against changing it
     5. sin(theta) on bubbly v_d              owner's decision, not a lead
     6. f(t_D) Eq. 6.10, Cicchitti mu_m       owner's decision, not leads
 
-The film model is first because it is the only one of the six that is a complete, citable
-model aimed at the term G2 actually indicts, on the rows where G2 actually fails.
+The film model is first among the six because it is the only one that is a complete,
+citable model aimed at the term G2 actually indicts. What it lacks is data to be judged
+on: "the rows where G2 actually fails" are two annular rows, which is the gate above.
 
 REWRITTEN THREE TIMES. 23 Sep 2026 after g2-4; **25 Sep 2026 after hk-1**, which read
 Hasan & Kabir directly (`out/hk-locations.md`); and again the same day after **hk-2**,
@@ -449,14 +506,6 @@ sec. 3.3.4, Eqs. 3.50-3.62, and is the item at the top of this section. The "C0 
 returns to 1 at the gas limit" is not in the book and is not wanted: the book's annular
 recommendation is no-slip, C0 = 1. What the book does not settle is the Taitel v_ms
 constants and the slug rise-velocity blend, both still on the hand-check list.
-
-## M4: black-oil PVT and oil IPR (gate G3)
-
-- Black-oil hand checks before anything else: Standing (Rs, Pb, Bo) and Vasquez-Beggs
-  against the original papers (`docs/PROVENANCE.md`, hand-check list). These gate M4.
-- Oil IPR (`core/ipr/oil.py`); `Case.liquid` filled from the black-oil PVT instead of the
-  explicit rho_l, mu_l, cp_l, sigma, c_l block; the `black_oil_annulus_kill` example.
-- G3: published blowout-rate cases (Oudeman, Norwegian studies) within 15%.
 
 ## Performance pass (done 22 Sep 2026; before Monte Carlo in M7)
 

@@ -93,7 +93,10 @@ keep the test on the stated assumption and record the gap; never tune inputs to 
   narrower ones, or print one case per block; never let a row wrap.
 - Every end-of-step summary is also written to `out/last_summary.md` (`out/` is
   gitignored), so the last report survives the terminal.
-- Commit messages end with `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`.
+- Commit messages end with a `Co-Authored-By:` trailer that NAMES THE MODEL ACTUALLY
+  USED FOR THE COMMIT, e.g. `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`
+  or `Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>`. The trailer is
+  a record of who did the work, not a fixed string: do not copy the previous commit's.
 
 ## Environment traps (Windows 11, project .venv, Python 3.13)
 
@@ -114,13 +117,21 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: `27e2cec` "G2: gate now runs the march gradient" on top of `39d7ee0` ("pvt:
-thermodynamic interface for the march gradient"). Tests: 782 in the default run (219 s),
-1 behind `-m perf` (the wall-time budget), 10 behind `-m slow` (33.5 min: the rho_k kill
+HEAD: `b53e56e` "docs: M4 black-oil design record", on top of `9204250` (hk-2),
+`ecf0d53` (hk-1) and `7d3ab7a`/`27e2cec` (G2 on the march path). Tests: **783 in the default
+run, 11 deselected** -- 1 behind `-m perf` (the wall-time budget) and 10 behind
+`-m slow` (33.5 min: the rho_k kill
 sweep, the mc-1 worker-invariance kill pass, the mc_wgr example at full size, the rw-2
 arrival temperature, rw-1 through mc-1, the ks-2 start-independence check, the rw-3b
 k_annulus plausible range, the G2 full run and its pressure sensitivity). Perf pins in
-`tests/test_perf_pins.py`.
+`tests/test_perf_pins.py`. Default-run wall time 252 s, measured 26 Sep 2026 with
+nothing else heavy on the box; the previous reference was 219 s for 782 tests, and that
++15% has NOT been diagnosed, so re-measure before reading a regression into it (see the
+timing note below). All 59,670 warnings in the default run are `RangeWarning`;
+no other warning class appears. By count of summary lines the largest are DAK Ppr,
+Lee-Gonzalez-Eakin p and T, the ideal-gas cp range, and DAK Tpr, with single hits from
+McCain cw and Baker-Swerdloff oil. M4-1 moves these onto a once-per-solve collector.
+`docs/M4-design.md` is the authoritative M4 plan.
 Gate G1 (gas VLP) holds against the Cullender-Smith example and the nine-well table.
 
 **Timing note (22 Sep 2026), read before chasing a performance regression:** this box ran
@@ -447,7 +458,10 @@ Open items (`docs/TODO-M4.md`, hand-check list in `docs/PROVENANCE.md`):
   so the remaining lever is the forward solve itself, not the kill search.
 - G1/G2 gate tests for the multiphase march, pending the LSU/BOEM data
   (`docs/validation/G2-lsu-boem.md` lists the fields needed).
-- Black-oil hand checks (Standing, Vasquez-Beggs) gate M4.
+- Black-oil hand checks gate M4. **Vasquez-Beggs is the primary oil correlation and
+  Standing is the toggle** (owner decision, `docs/M4-design.md`, which is the
+  authoritative M4 plan); VB needs separator-corrected gas gravity, so separator
+  conditions are an input and a defaulted one is flagged in the summary.
 - Performance pass done (22 Sep 2026): dry gas 0.30 s, WGR nodal 0.55 s, kill search
   4.3 s (warm-started residual minimum, 71 outflow calls), 19-row sweep 60 s. Remaining
   lever: carry the minimiser across sweep rows or Monte Carlo samples (each row's first

@@ -61,16 +61,40 @@ This file records decisions and their reasons. Milestone prompts live in `docs/p
 - **M4-3 — oil IPR.** Straight-line PI above pb, Vogel below; water via water cut / WOR; reuses the
   all-roots nodal (highest-rate stable root = operating point).
 - **M4-4 — kill on an oil well.** Liquid on a kill = oil + water + kill fluid, each tracked. Reports shoe
-  pressure during the kill against fracture pressure. Schema likely needs shoe depth and LOT/FIT — confirm
-  what exists with Code before writing the prompt.
+  pressure during the kill against fracture pressure.
+  **Schema confirmed against the code, 26 Sep 2026: both inputs are ABSENT and both are new.**
+  Nothing in `wellsim/cases/schema.py` carries a casing shoe, a leak-off/formation-integrity test or a
+  fracture gradient; the only adjacent fields are `HoleSection.top_md/bottom_md/kind` (`casing` /
+  `liner` / `open_hole`) and the equipment ratings in `ReliefRatings` / `Pumps`, which are pipe and
+  iron strength, not formation strength. Decisions:
+  - **Shoe is DERIVED, not entered: the `bottom_md` of the deepest section with `kind == "casing"`,
+    with its TVD taken from the survey** (the same MD-to-TVD path the relief string already uses, so a
+    deviated well needs no extra input). A case with no casing section has no shoe and the shoe-pressure
+    report is omitted with a warning rather than defaulted.
+  - **Formation strength is a NEW input, accepting either form: LOT/FIT as an equivalent mud weight
+    (ppg) or as a pressure.** Exactly one of the two, no default, converted to a fracture pressure at
+    the shoe TVD at load; supplying both is refused, supplying neither omits the comparison with a
+    warning. Follows the `bit_tfa` / `intersection_k` precedent in `ReliefRestriction`: one of two
+    forms, never a silent default.
+  - EMW-to-pressure uses the project's exact `rho * TVD / 144` basis, not 0.052, per the Blount-Soeiinah
+    convention already in `core/relief_well.py`; the 0.10% difference is stated where it is printed.
 - **M4-5 — `pvt_sensitivity`** per decision 5.
 
 ## Gates
 
-- **Macondo** — public flow-rate estimates, geometry and fluid data. Its GOR (near 3,000 scf/stb) sits
-  above VB's fit range (roughly 2,200 scf/stb; exact range confirmed in M4-0), so this is an
-  **extrapolation** test, not a clean validation.
-- **Second oil case, within VB's fit range** — dataset TBD.
+- **G3 is the primary gate, as `docs/TODO-M4.md` defines it: published blowout-rate cases
+  (Oudeman, the Norwegian studies) reproduced within 15%.** This design session did not
+  change G3 and does not replace it; the entries below sit under it.
+- **Macondo — an extrapolation CHECK, not pass/fail.** Compare the model's rate against the
+  FRTG (Flow Rate Technical Group) estimate range and report where it lands; assert no
+  tolerance on it. It is an oil well, and its GOR (near 3,000 scf/stb) sits above VB's fit
+  range (roughly 2,200 scf/stb; exact range confirmed in M4-0), so a miss is evidence about
+  the correlation's range rather than about the model.
+- **Second oil case, within VB's fit range — dataset TBD. KEPT (26 Sep 2026).** The
+  condition for dropping this line was that one of the G3 cases turn out to be an in-range
+  oil well. Neither Oudeman nor the Norwegian studies has been read in-session, so neither
+  can be claimed as one: both are UNREAD in the G3 table in `docs/TODO-M4.md`. Fill that
+  table from the papers first; if a G3 case is then an in-range oil well, this line goes.
 
 ## Deferred (recorded, not in M4)
 
