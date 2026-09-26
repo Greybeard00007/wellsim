@@ -124,10 +124,11 @@ run, 11 deselected** -- 1 behind `-m perf` (the wall-time budget) and 10 behind
 sweep, the mc-1 worker-invariance kill pass, the mc_wgr example at full size, the rw-2
 arrival temperature, rw-1 through mc-1, the ks-2 start-independence check, the rw-3b
 k_annulus plausible range, the G2 full run and its pressure sensitivity). Perf pins in
-`tests/test_perf_pins.py`. Default-run wall time 252 s, measured 26 Sep 2026 with
-nothing else heavy on the box; the previous reference was 219 s for 782 tests, and that
-+15% has NOT been diagnosed, so re-measure before reading a regression into it (see the
-timing note below). All 59,670 warnings in the default run are `RangeWarning`;
+`tests/test_perf_pins.py`. Default-run wall time 252 s (26 Sep 2026, ONE run,
+so not a median and not to be quoted as one): same code as the 230 s run at
+`9204250` -- b53e56e differs from it only by `docs/M4-design.md` -- so this is
+single-run box variance, not a regression. All 59,670 warnings in the default
+run are `RangeWarning`;
 no other warning class appears. By count of summary lines the largest are DAK Ppr,
 Lee-Gonzalez-Eakin p and T, the ideal-gas cp range, and DAK Tpr, with single hits from
 McCain cw and Baker-Swerdloff oil. M4-1 moves these onto a once-per-solve collector.
@@ -140,7 +141,9 @@ rw-1 or rw-2 is on the slow box and is not comparable with anything before or af
 tell was that `git stash` on HEAD reproduced the slow figure exactly, so it was the machine.
 Quiet-box figures, measured back to back during ks-2: the 12 ppg WGR kill search 4.23 s
 (71 outflow calls, 60 ms each) before ks-2 and 7.09 s (148 calls, 48 ms each) after; the
-default suite 210 s for 765 tests. Always re-measure before believing a wall-time number.
+default suite 210 s for 765 tests.
+**Quote runtime as the median of three quiet runs.** A single run is not a
+measurement: report it as one, and never read a regression out of it.
 
 rw-1 (22 Sep 2026, `core/relief_well.py`, `relief_well` case block): one relief well.
 p_pump = p_zinj - hydrostatic(string) + friction(string) + friction(surface lines) +
