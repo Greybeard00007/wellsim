@@ -10,7 +10,7 @@ import math
 
 from wellsim.reports.document import (Bullets, Callout, Document, Image, Para, Section, SignOff, Steps, Table)
 
-__all__ = ["trip_out_procedure", "kill_procedure"]
+__all__ = ["trip_out_procedure", "kill_procedure", "backream_procedure"]
 
 TEMPLATE_NOTE = ("The numbered steps are a template written around the computed limits. Align the wording, "
                  "flow-check durations and reporting lines with the operator's drilling and well-control "
@@ -176,6 +176,101 @@ def trip_out_procedure(case, sched: dict) -> Document:
                                               "Company representative"])]))
     return Document(f"Trip out of hole: {case.name}", "Swab-controlled trip schedule and pump-out procedure",
                     _meta(case, "Tripping procedure"), secs)
+
+
+def _emw_chart(rows, case) -> bytes:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    d = [r["bit_md"] for r in rows]
+    fig, ax = plt.subplots(figsize=(6.4, 4.2), dpi=150)
+    for key, lab, sty in (("static", "static mud column", "k:"), ("pump_out", "pumping out", "o-"),
+                          ("backream", "backreaming, pulling", "s-"), ("backream_held", "backreaming, pipe held", "^--")):
+        ax.plot([r[key]["emw_td"] for r in rows], d, sty, label=lab, ms=4)
+    tdv = case.well.md_to_tvd(case.well.total_depth_md)
+    from wellsim.core.hydraulics.surge import _window
+
+    pore, frac = _window(case.drilling, tdv, [])
+    tr = case.drilling.trip
+    ax.axvline(pore + tr.swab_margin, color="#B03A2E", ls=":", lw=1, label="pore + swab margin at TD")
+    ax.axvline(frac - tr.surge_margin, color="#1F3A5F", ls=":", lw=1, label="fracture - surge margin at TD")
+    ax.invert_yaxis()
+    ax.set_xlabel("Equivalent mud weight at TD, ppg")
+    ax.set_ylabel("Bit depth, ft MD")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=7, loc="lower left")
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def backream_procedure(case, an: dict) -> Document:
+    bk = an["settings"]
+    tr = case.drilling.trip
+    rows = an["rows"]
+    slip = an["slip"]
+    secs: list[Section] = []
+    secs.append(Section("Purpose and scope", [
+        Para(f"Backream from {_f(rows[0]['bit_md'])} ft MD to the shoe at {bk.pump_rate:g} gpm, {bk.rpm:g} rpm and "
+             f"{bk.pull_speed:g} ft/min average, keeping the open hole above pore pressure plus {tr.swab_margin:g} ppg and "
+             f"below fracture less {tr.surge_margin:g} ppg, and keeping the cuttings moving."),
+        Callout("note", TEMPLATE_NOTE),
+    ]))
+    bad_swab = [r for r in rows if not r["ok_swab"]]
+    bad_frac = [r for r in rows if not r["ok_frac"]]
+    poor = [r for r in rows if r["poor_cleaning"]]
+    t_rows, hl = [], []
+    for i, r in enumerate(rows):
+        if not (r["ok_swab"] and r["ok_frac"]) or r["poor_cleaning"]:
+            hl.append(i)
+        t_rows.append([_f(r["bit_md"]), f"{r['static']['emw_td']:.2f}", f"{r['pump_out']['emw_td']:.2f}",
+                       f"{r['backream']['emw_td']:.2f}", f"{r['backream_held']['emw_td']:.2f}",
+                       f"{r['backream_held']['emw_shoe']:.2f}", _f(r["backream"]["swab_margin_psi"]),
+                       _f(r["backream_held"]["frac_margin_psi"]), f"{r['transport']['worst']['transport_ratio']:.2f}"])
+    secs.append(Section("Downhole conditions", [
+        Para("Equivalent mud weight at TD in four states at each bit depth, the margins over the whole open hole, and "
+             "the worst cuttings transport ratio in the annulus. Margins are in psi; negative means the limit is crossed."),
+        Table(["Bit, ft MD", "Static", "Pump out", "Backream", "Held", "Shoe, held", "Swab margin", "Frac margin", "Rt"],
+              t_rows, widths=[1, 0.8, 0.8, 0.9, 0.8, 0.9, 1, 1, 0.6], highlight_rows=hl,
+              caption="EMW in ppg. 'Held' is pumping and rotating with the pipe stopped, the ECD peak between stands."),
+        Image(_emw_chart(rows, case), "EMW at TD against bit depth for each state.", 6.0),
+        Table(["Cuttings load", *[f"{int(c * 100)}%" for c in (0.01, 0.03, 0.05)]],
+              [[f"EMW at TD, bit at {_f(r['bit_md'])} ft"] + [f"{r['cuttings_sensitivity'][c]['emw_td']:.2f}"
+                                                            for c in (0.01, 0.03, 0.05)] for r in rows[:3]],
+              widths=[2.4, 1, 1, 1], caption="Pipe held, pumps and rotation on: the effect of the cuttings load."),
+        Para(f"Cuttings ({bk.cuttings_diameter:g} in, SG {bk.cuttings_sg:g}) slip at {slip.v_slip * 60:.1f} ft/min in this "
+             f"mud (particle Re {slip.re_p:.2g}). Yield-stress suspension number {an['suspension_y']:.3f} against "
+             f"{an['suspension_threshold']:g} for a sphere at rest."),
+    ]))
+    steps = [
+        "Confirm the mud properties, the trip sheet, and the torque, drag and standpipe-pressure baselines on bottom.",
+        f"Bring the pumps up in stages to {bk.pump_rate:g} gpm, watching standpipe pressure; then bring rotation up to "
+        f"{bk.rpm:g} rpm.",
+        f"Pull at no more than {bk.pull_speed:g} ft/min average, working each stand through tight spots without "
+        "exceeding the torque limit.",
+        "Treat a rise in standpipe pressure, a torque spike or a loss of returns as a pack-off: stop pulling, keep "
+        "rotating if torque allows, reduce the pump rate, and work the pipe down before continuing.",
+        "Circulate the hole clean at the shoe before pulling into the casing on elevators per the trip schedule.",
+    ]
+    proc = [Steps(steps, start=1)]
+    if bad_swab:
+        proc.append(Callout("warning", f"The swab margin is crossed while backreaming at {len(bad_swab)} depth(s): "
+                            "raise the pump rate or pull slower there."))
+    if bad_frac:
+        proc.append(Callout("warning", f"The ECD reaches fracture less the margin at {len(bad_frac)} depth(s): lower the "
+                            "pump rate or rotation, or clean up the cuttings load before continuing."))
+    if poor:
+        proc.append(Callout("warning", f"The transport ratio is below {0.5:g} somewhere in the annulus at {len(poor)} "
+                            "depth(s): cuttings are not being carried; increase the rate or improve the rheology."))
+    secs.append(Section("Procedure", proc))
+    secs.append(Section("Assumptions and limitations", [Bullets(an["warnings"])]))
+    secs.append(Section("Approval", [SignOff(["Drilling engineer", "Drilling superintendent", "Company representative"])]))
+    return Document(f"Backreaming: {case.name}", "Backreaming parameters, downhole conditions and procedure",
+                    _meta(case, "Backreaming procedure"), secs)
 
 
 def kill_procedure(case, result) -> Document:

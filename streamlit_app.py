@@ -40,6 +40,7 @@ page = st.navigation(
         ],
         "Drilling": [
             st.Page("wellsim/ui/app_pages/tripping.py", title="Tripping and pump-out", icon=":material/swap_vert:"),
+            st.Page("wellsim/ui/app_pages/backreaming.py", title="Backreaming", icon=":material/rotate_right:"),
         ],
         "Studies": [
             st.Page("wellsim/ui/app_pages/sweep.py", title="Parameter sweep", icon=":material/tune:"),

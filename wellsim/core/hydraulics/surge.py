@@ -118,13 +118,35 @@ def _a_od(d_in: float) -> float:
     return math.pi * (d_in / 12.0) ** 2 / 4.0
 
 
-def _ann_friction_psi(hb, rho, geom: Geometry, vp: float, q_of_area) -> list[float]:
+def _ann_g(hb, rho, q, vp, d_hole, od, rpm, stats):
+    """Annulus gradient with the pipe turning at ``rpm``: the concentric helical solution where the
+    flow is laminar, the non-rotating value (counted in ``stats``) where it is not."""
+    fs = flow.annulus(hb, rho, q, vp, d_hole, od)
+    if rpm <= 0.0:
+        return fs.g
+    if fs.regime != "laminar":
+        stats["turbulent_no_rotation"] = stats.get("turbulent_no_rotation", 0) + 1
+        return fs.g
+    from wellsim.core.hydraulics.helical import slot_gradient_helical
+
+    do, di = d_hole / 12.0, od / 12.0
+    h = 0.5 * (do - di)
+    w = 0.5 * math.pi * (do + di)
+    r = slot_gradient_helical(hb, q / w, vp, rpm * 2.0 * math.pi / 60.0 * di / 2.0, h)
+    stats["plug_broken"] = stats.get("plug_broken", 0) + int(r["plug_broken"])
+    stats["n"] = stats.get("n", 0) + 1
+    return r["g"]
+
+
+def _ann_friction_psi(hb, rho, geom: Geometry, vp: float, q_of_area, rpm: float = 0.0,
+                      stats: dict | None = None) -> list[float]:
     """Frictional psi of each interval, q_of_area(A_od) -> annulus ft3/s."""
+    stats = stats if stats is not None else {}
     out = []
     for iv in geom.intervals:
-        g_body = flow.annulus(hb, rho, q_of_area(_a_od(iv.od)), vp, iv.d_hole, iv.od).g
+        g_body = _ann_g(hb, rho, q_of_area(_a_od(iv.od)), vp, iv.d_hole, iv.od, rpm, stats)
         if iv.tj_frac > 0.0:
-            g_tj = flow.annulus(hb, rho, q_of_area(_a_od(iv.tj_od)), vp, iv.d_hole, iv.tj_od).g
+            g_tj = _ann_g(hb, rho, q_of_area(_a_od(iv.tj_od)), vp, iv.d_hole, iv.tj_od, rpm, stats)
             g = (1.0 - iv.tj_frac) * g_body + iv.tj_frac * g_tj
         else:
             g = g_body
@@ -206,10 +228,15 @@ def check_points(well, drilling) -> list[float]:
 
 
 def profile(well, drilling, hb: HerschelBulkley, geom: Geometry, vp: float, q_pump: float = 0.0,
-            points_md: list[float] | None = None, warns: list[str] | None = None) -> Profile:
-    """Annulus pressures at the open-hole check points for pipe speed ``vp`` (ft/s, + up) and pump
-    rate ``q_pump`` (ft3/s)."""
+            points_md: list[float] | None = None, warns: list[str] | None = None, *, rpm: float = 0.0,
+            cuttings: tuple[float, float] | None = None, ecd_add_ppg: float = 0.0,
+            stats: dict | None = None) -> Profile:
+    """Annulus pressures at the open-hole check points for pipe speed ``vp`` (ft/s, + up), pump
+    rate ``q_pump`` (ft3/s), rotation ``rpm`` (D4), a cuttings load ``cuttings`` = (rho_c - rho_m in
+    lbm/ft3, volume fraction) over the annulus above the bit, and ``ecd_add_ppg`` (a measured rotation
+    ECD increase, applied as EMW over TVD)."""
     warns = warns if warns is not None else []
+    stats = stats if stats is not None else {}
     rho_ppg = drilling.mud.density
     rho = rho_ppg * LBM_FT3_PER_PPG
     tr = drilling.trip
@@ -231,9 +258,9 @@ def profile(well, drilling, hb: HerschelBulkley, geom: Geometry, vp: float, q_pu
             flo, fhi = resid(lo), resid(hi)
             k += 1
         q_rel = brent(resid, lo, hi, fa=flo, fb=fhi, xtol=1e-9 * scale, rtol=1e-8)
-        fr = _ann_friction_psi(hb, rho, geom, vp, lambda a: -vp * a - q_rel)
+        fr = _ann_friction_psi(hb, rho, geom, vp, lambda a: -vp * a - q_rel, rpm, stats)
     else:
-        fr = _ann_friction_psi(hb, rho, geom, vp, lambda a: q_pump - vp * a)
+        fr = _ann_friction_psi(hb, rho, geom, vp, lambda a: q_pump - vp * a, rpm, stats)
     # cumulative friction at each interval bottom
     cum, acc = [], 0.0
     for iv, f in zip(geom.intervals, fr):
@@ -256,6 +283,10 @@ def profile(well, drilling, hb: HerschelBulkley, geom: Geometry, vp: float, q_pu
     for md in (points_md if points_md is not None else check_points(well, drilling)):
         tvd = well.md_to_tvd(md)
         p = tr.surface_pressure + rho * tvd / 144.0 + friction_above(min(md, geom.bit_md))
+        if cuttings is not None and cuttings[1] > 0.0:
+            p += cuttings[0] * cuttings[1] * min(tvd, well.md_to_tvd(geom.bit_md)) / 144.0
+        if ecd_add_ppg:
+            p += PSI_PER_PPG_FT * ecd_add_ppg * tvd
         pore, frac = _window(drilling, tvd, warns)
         p_pore = P_ATM + PSI_PER_PPG_FT * pore * tvd
         p_frac = P_ATM + PSI_PER_PPG_FT * frac * tvd
