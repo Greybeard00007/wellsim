@@ -1,0 +1,10 @@
+[server]
+# Local use only. Remove or change this line to reach the app from another machine.
+address = "localhost"
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+primaryColor = "#c0392b"
