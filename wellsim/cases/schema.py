@@ -1258,6 +1258,11 @@ class TripSettings(WellsimModel):
         default=500.0, description="ft MD between bit depths in the schedule (plus the shoe and TD)")
     surface_pressure: Annotated[float, Field(gt=0)] = Field(
         default=14.696, description="psia at the flowline (atmospheric for a surface stack)")
+    accel_time: Annotated[float, Field(gt=0)] = Field(
+        default=3.0, description="Q3b: seconds to bring each stand from rest to peak speed (transient check; warned "
+        "when defaulted)")
+    decel_time: Annotated[float, Field(gt=0)] = Field(
+        default=3.0, description="Q3b: seconds to stop each stand (transient check; warned when defaulted)")
 
 
 class BackreamSettings(WellsimModel):

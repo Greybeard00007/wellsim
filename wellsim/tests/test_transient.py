@@ -39,7 +39,10 @@ def test_joukowsky_jump_at_the_bit(case):
     rho = case.drilling.mud.density * surge.LBM_FT3_PER_PPG
     jouk = rho * a_i / (T.G_C * area) * (-1.0 * T._a(iv.od)) / 144.0  # psi, pulling: a drop
     assert r["points"][0]["dp_psi"][1] == pytest.approx(jouk, rel=1e-12)
-    assert abs(a_i / r["wave_speed_ft_s"] - 1.0) <= T.WAVE_TOL
+    # the time-step rule: long reaches within WAVE_TOL of the true wave speed, surface-to-TD travel time
+    # within TRAVEL_TOL; a short BHA reach may carry more (it only shifts its own timing by milliseconds)
+    assert r["wave_speed_adjustment"] <= T.WAVE_TOL
+    assert r["travel_time_error"] <= T.TRAVEL_TOL
 
 
 def test_wave_front_travel_time(case):
@@ -96,3 +99,36 @@ def test_pump_start_reaches_the_steady_ecd(case):
     geom = surge.build_geometry(case.well, case.drilling, 12000.0)
     steady = surge.profile(case.well, case.drilling, hb, geom, 0.0, q, [12000.0]).friction_psi
     assert dp[t > 100.0].mean() == pytest.approx(steady, rel=1e-4)  # COMPUTED: measured 2e-5
+
+
+@pytest.mark.slow
+def test_time_step_convergence(case):
+    """The default step (0.02 s, short reaches adjusted) against a ten-times finer one: the peak swab of
+    a fast stand agrees to 0.5% (measured 0.12%)."""
+    mo = T.trip_stand_motion(1.5, 93.0, 3.0, 3.0, 10.0)
+    coarse = T.simulate(case.well, case.drilling, 12000.0, mo)["points"][-1]["min_dp_psi"]
+    fine = T.simulate(case.well, case.drilling, 12000.0, mo, dt=0.0021)["points"][-1]["min_dp_psi"]
+    assert coarse == pytest.approx(fine, rel=5e-3)
+
+
+def test_dynamic_speed_is_proven_at_td(case):
+    """Q3b: the transient-checked pulling speed at TD is (1) no faster than the steady limit, (2) a
+    simulated pass when re-run independently, and (3) bracketed by a simulated failure above it."""
+    from wellsim.core.hydraulics import dynamic_schedule as D
+
+    st = surge.schedule(case.well, case.drilling)
+    pts, hb = st["check_points_md"], st["mud"]
+    sw, sg = D._allowances(case.well, case.drilling, pts)
+    geom = surge.build_geometry(case.well, case.drilling, 12000.0)
+    tr = case.drilling.trip
+    v0 = st["rows"][0]["pull_avg_ft_min"] / 60.0 * tr.peak_factor
+    rt = 2.0 * 12000.0 / T.wave_speed(case.drilling.mud.density * surge.LBM_FT3_PER_PPG,
+                                      T.DEFAULT_MUD_COMPRESSIBILITY + T.DEFAULT_WALL_COMPLIANCE)
+    d = D._direction(case.well, case.drilling, hb, geom, pts, sw, sg, v0, 1.0, tr.accel_time, tr.decel_time, rt, [])
+    assert 0.0 < d["v_peak"] <= v0
+    mo = D.stand_motion_for_check(d["v_peak"], tr.stand_length, tr.accel_time, tr.decel_time, rt)
+    r = T.simulate(case.well, case.drilling, 12000.0, mo, record_md=pts)
+    assert all(-p["min_dp_psi"] <= a + 1e-6 for p, a in zip(r["points"], sw))
+    assert all(p["max_dp_psi"] <= a + 1e-6 for p, a in zip(r["points"], sg))
+    assert d["v_fail"] is not None and d["v_fail"] > d["v_peak"]
+    assert any(not h["ok"] and h["v_peak_ft_s"] == d["v_fail"] for h in d["history"])

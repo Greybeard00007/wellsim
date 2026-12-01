@@ -796,3 +796,13 @@ field data with rotation, Hemphill and Ravi, Ahmed and Miska (rotation in eccent
 | transient :: test_pump_start_reaches_the_steady_ecd (slow) | late pressure = steady ECD, 1e-4 (measured 2e-5 at 100-120 s) | COMPUTED | lightly damped: 0.9% overshoot still at 30-40 s |
 | Mud compressibility 3e-6 1/psi, wall compliance 1e-6 1/psi | defaults | MEMORY, NEEDS HAND CHECK | inputs; a lab density table supplies the mud value |
 | Rigid string, closed end, quasi-steady friction, no gel breaking | modelling choices | stated on every result | the rigid string overstates the peaks (conservative) |
+
+## Q3b: the trip schedule checked against the transient model (1 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| transient :: test_dynamic_speed_is_proven_at_td | the reported speed <= the steady limit, re-simulated it passes every open-hole limit, and a simulated failure sits above it | COMPUTED | the speed search keeps a bracket between a simulated pass and a simulated failure (3%, at most 8 runs; a wider bracket is warned and the proven lower speed reported) |
+| transient :: test_time_step_convergence (slow) | default step 0.02 s vs 0.0021 s: peak swab within 0.5% (measured 0.12%) | COMPUTED | the time-step rule changed: LONG reaches (>= 5% of the well) within 3% of the wave speed and the surface-to-TD travel time within 0.5%; short BHA reaches may carry more (measured 15%), shifting only their own timing |
+| hydraulics :: test_trip_procedure_uses_transient_speeds_when_checked | the procedure prints the checked speeds, the stand timing and the hold point | COMPUTED | wiring |
+| Friction tables | PCHIP in flow, linear in speed; every held state's exact flow is a grid point | COMPUTED | linear-in-flow on the sinh grid was 2.6e-4 off at the pump-start hold (a laminar-turbulent corner); with exact held points the hold is exact |
+| drilling_trip, transient-checked (3 s up, 3 s down) | pull limits fall 15-45% (overshoot factors 1.12-1.45); pump-out extends from TD only to TD up to 11,000 ft; running limits are set by the SWAB REBOUND on stopping, not by surge | COMPUTED | illustrative example |
