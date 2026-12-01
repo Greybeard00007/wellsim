@@ -1076,6 +1076,9 @@ class DrillstringComponent(WellsimModel):
     tool_joint_od: Optional[Annotated[Diameter, Field(gt=0)]] = None
     tool_joint_length: Annotated[Length, Field(ge=0)] = Field(default=0.0, description="ft per joint")
     joint_length: Annotated[Length, Field(gt=0)] = Field(default=31.0, description="ft per joint")
+    eccentricity: Optional[Annotated[float, Field(ge=0, lt=1)]] = Field(
+        default=None, description="D4b: pipe offset / (R_hole - R_pipe) for this component; None uses the "
+        "drilling-block value (a stabilised BHA is typically 0)")
 
     @model_validator(mode="after")
     def _check(self) -> "DrillstringComponent":
@@ -1138,6 +1141,9 @@ class Drilling(WellsimModel):
     bit: Bit = Field(default_factory=Bit)
     trip: TripSettings = Field(default_factory=TripSettings)
     backream: Optional[BackreamSettings] = None
+    eccentricity: Annotated[float, Field(ge=0, lt=1)] = Field(
+        default=0.0, description="D4b: pipe offset / (R_hole - R_pipe), 0 concentric to just under 1 on the wall; "
+        "applied to every component without its own value. Concentric (0) is warned when defaulted")
 
     @model_validator(mode="after")
     def _check(self) -> "Drilling":

@@ -94,6 +94,8 @@ def trip_out_procedure(case, sched: dict) -> Document:
             ["Bit TFA", "-" if not dr.bit.tfa else f"{dr.bit.tfa:.3f} in2"],
             ["Casing shoe", "-" if shoe is None else f"{shoe:,.0f} ft MD"],
             ["Stand length", f"{tr.stand_length:g} ft"],
+            ["Pipe eccentricity", f"{dr.eccentricity:g} (components may override)" if dr.eccentricity
+             else "0: concentric, the highest-friction case"],
         ], widths=[1.6, 5]),
         Table(["TVD, ft", "Pore, ppg EMW", "Fracture, ppg EMW"],
               [[_f(w.tvd), f"{w.pore_emw:.2f}", f"{w.frac_emw:.2f}"] for w in dr.window], widths=[1, 1, 1],
@@ -169,7 +171,7 @@ def trip_out_procedure(case, sched: dict) -> Document:
     ]))
     secs.append(Section("Assumptions and limitations", [Bullets(sched["warnings"] + [
         "Steady-state swab and surge: mud incompressible, pipe rigid, no acceleration or gel-breaking pressure peaks.",
-        "Annulus concentric, gauge hole: washouts reduce swab and surge, an eccentric string reduces both.",
+        "Gauge hole: washouts reduce swab and surge. Eccentricity as stated above (laminar flow only).",
         "Herschel-Bulkley laminar flow solved exactly; turbulence by a generalised-Reynolds friction factor (correlation).",
     ])]))
     secs.append(Section("Approval", [SignOff(["Drilling engineer", "Drilling superintendent", "Toolpusher",

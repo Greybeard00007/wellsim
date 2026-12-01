@@ -37,7 +37,7 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   numerics.py          own brent()/bracket (no scipy in the solver path)
   hydraulics/          D2-D3: rheology.py (Herschel-Bulkley, Fann fit), laminar.py (EXACT slot/pipe flow
                        with a moving wall), flow.py (turbulence blend), surge.py (swab/surge, trip schedule,
-                       pump-out window), helical.py (rotation, D4), cuttings.py, backream.py
+                       pump-out window), helical.py (rotation, D4), cuttings.py, backream.py, eccentric.py (D4b)
 wellsim/reports/      D5: document.py (one model, PDF via reportlab), docx_writer.py (Word with stdlib only:
                        lxml is blocked on this box), procedures.py (trip-out and kill procedures)
 wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml and mc_wgr.json
@@ -87,8 +87,11 @@ keep the test on the stated assumption and record the gap; never tune inputs to 
 
 ## Working conventions
 
-- Diagnostics are printed and reported, not committed. Commit only what the owner asks
-  for, with the message they give.
+- Diagnostics are printed and reported, not committed. Commit and push each finished step
+  WITHOUT asking (owner, 1 Dec 2026: "we are a team"), once the full default suite passes on
+  the exact tree being committed; never commit a red suite, a half-done step or scratch
+  files. Message: the step id and a short summary, e.g. "D4b: eccentric annulus". Say in the
+  report what was committed and pushed.
 - Tolerances are never loosened without the owner's explicit approval; an outlier is
   documented and tested as an outlier (see D40 in PROVENANCE.md).
 - Assumptions become warnings on the result, never silent defaults (defaulted exit
@@ -129,8 +132,8 @@ keep the test on the stated assumption and record the gap; never tune inputs to 
 ## Git
 
 Remote `origin` is `a private homelab remote (address not published)` (homelab,
-SSH, works without prompts). Branch `main` only. Push after each commit the owner asks
-to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
+SSH, works without prompts). Branch `main` only. Push after every commit; confirm
+`git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
@@ -141,7 +144,8 @@ pore/frac window, drillstring with tool joints, bit/float, trip settings), the e
 Herschel-Bulkley engine (checked against Buckingham-Reiner, Bingham slot, power-law pipe to 1e-9),
 steady-state swab/surge with closed or open end, the trip schedule and pump-out window, PDF + Word
 trip and kill procedures, the Tripping page and the Drilling tab (commit 0ea738e). D4 backreaming
-(helical.py, cuttings.py, backream.py, Backreaming page and procedure) is UNCOMMITTED. NOT yet: eccentricity, transient surge, kick tolerance, any swab/surge validation dataset.
+(helical.py, cuttings.py, backream.py) is `e004ae2`. D4b eccentricity (eccentric.py: exact slot flow
+per strip, laminar only) is committed with the CLAUDE.md commit-rule change. NOT yet: transient surge, kick tolerance, any swab/surge validation dataset.
 
 **M4 (black oil), 1 Dec 2026, committed `1a66a8e`; the M6 UI is `0e915dc`.**
 Default run 800 passed, 13 deselected (the 11 below plus the slow oil kill and the full
