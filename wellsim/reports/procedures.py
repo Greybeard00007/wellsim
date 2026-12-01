@@ -74,8 +74,14 @@ def trip_out_procedure(case, sched: dict) -> Document:
     hb = sched["mud"]
     rows = sched["rows"]
     shoe = well.shoe_md
-    pump_rows = [r for r in rows if r["pump_out"]]
-    deepest_safe_elev = next((r for r in rows if not r["pump_out"]), None)
+    dyn = bool(sched.get("dynamic"))
+    # with the transient check the governing speeds and pump-out rows are the checked ones (Q3b)
+    PULL, PULLS, RUN, RUNS, PUMP = (("pull_dyn_avg_ft_min", "pull_dyn_s_per_stand", "run_dyn_avg_ft_min",
+                                     "run_dyn_s_per_stand", "pump_out_dynamic") if dyn else
+                                    ("pull_avg_ft_min", "pull_s_per_stand", "run_avg_ft_min", "run_s_per_stand",
+                                     "pump_out"))
+    pump_rows = [r for r in rows if r[PUMP]]
+    deepest_safe_elev = next((r for r in rows if not r[PUMP]), None)
     secs: list[Section] = []
 
     secs.append(Section("Purpose and scope", [
@@ -109,7 +115,7 @@ def trip_out_procedure(case, sched: dict) -> Document:
     sched_rows, hl = [], []
     for i, r in enumerate(rows):
         pump = "-"
-        if r["pump_out"]:
+        if r[PUMP]:
             hl.append(i)
             if r.get("feasible"):
                 pump = f"pump out {_f(r['q_min_gpm'])} to {_f(r['q_max_gpm'])} gpm"
@@ -117,16 +123,23 @@ def trip_out_procedure(case, sched: dict) -> Document:
                 pump = "pump rate cannot hold swab margin"
             else:
                 pump = "no pump rate inside the window"
-        sched_rows.append([_f(r["bit_md"]), _f(r["pull_avg_ft_min"], ".0f"), _f(r["pull_s_per_stand"], ".0f"),
-                           _f(r["run_avg_ft_min"], ".0f"), _f(r["run_s_per_stand"], ".0f"), pump])
+        sched_rows.append([_f(r["bit_md"]), _f(r[PULL], ".0f"), _f(r[PULLS], ".0f"),
+                           _f(r[RUN], ".0f"), _f(r[RUNS], ".0f"), pump])
     secs.append(Section("Trip schedule", [
         Para(f"Limits are on the PEAK pipe speed; the table gives AVERAGE speed over a stand, the peak divided by "
              f"{tr.peak_factor:g}. Seconds per stand are the minimum time for a {tr.stand_length:g} ft stand. Shaded "
              f"rows are slower than the practical pulling speed of {tr.practical_pull_speed:g} ft/min: pump out there."),
+        Callout("hold" if dyn else "warning",
+                (f"TRANSIENT-CHECKED speeds: every row is a simulated stand, brought to speed over no less than "
+                 f"{tr.accel_time:g} s and stopped over no less than {tr.decel_time:g} s, whose pressure peaks stay inside "
+                 "every open-hole limit. Faster acceleration or a harder stop than this voids the schedule.") if dyn else
+                ("STEADY-STATE speeds: the acceleration and stop of each stand can overshoot these swab and surge values "
+                 "by 10 to 45%. Run the transient check before this schedule is issued.")),
         Table(["Bit, ft MD", "Pull, ft/min", "Pull, s/stand", "Run, ft/min", "Run, s/stand", "Pulling method"],
               sched_rows, widths=[1, 1, 1, 1, 1, 2.2], highlight_rows=hl,
               caption="Each row applies from that bit depth up to the next row."),
-        Image(_speed_chart(rows, tr.practical_pull_speed), "Maximum average trip speed against bit depth.", 6.0),
+        Image(_speed_chart([{**r, "pull_avg_ft_min": r[PULL], "run_avg_ft_min": r[RUN]} for r in rows],
+                           tr.practical_pull_speed), "Maximum average trip speed against bit depth.", 6.0),
     ]))
     steps_pre = [
         "Hold a pre-job meeting: review this schedule, the pump-out interval, the trip sheet and the stop-work triggers.",
@@ -163,6 +176,8 @@ def trip_out_procedure(case, sched: dict) -> Document:
         steps.append(Callout("note", "No pump-out interval: the schedule allows pulling on elevators from TD at or "
                              f"above the practical speed of {tr.practical_pull_speed:g} ft/min."))
     steps.append(Steps([
+        (f"Bring each stand to speed over at least {tr.accel_time:g} s and stop it over at least {tr.decel_time:g} s. "
+         if dyn else "") +
         "Pull on elevators at or below the schedule speed for each depth. Time each stand; the limit is the "
         "seconds-per-stand column.",
         f"Flow check with the bit at the shoe ({'-' if shoe is None else _f(shoe)} ft MD) and before the BHA enters the stack.",

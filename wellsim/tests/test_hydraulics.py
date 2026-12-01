@@ -231,3 +231,22 @@ def test_kill_procedure_without_design_rate_says_so(trip_case):
                                 "static_hold": {"ok": True, "margin_psi": 1200.0}, "blount_soeiinah": {"q_bpm": 30.0}})
     body = zipfile.ZipFile(io.BytesIO(to_docx(kill_procedure(c, res)))).read("word/document.xml").decode()
     assert "NOT SET" in body and "40.00 bbl/min" in body
+
+
+def test_trip_procedure_uses_transient_speeds_when_checked(trip_case):
+    """Q3b wiring, on a schedule dict marked dynamic (the transient search itself is proven in
+    test_transient): the procedure must print the checked speeds, the stand timing, and the hold
+    point, and must not print the steady speeds as the schedule."""
+    from wellsim.reports.document import to_docx
+    from wellsim.reports.procedures import trip_out_procedure
+
+    s = surge.schedule(trip_case.well, trip_case.drilling)
+    for r in s["rows"]:
+        r.update({"pull_dyn_avg_ft_min": 0.5 * r["pull_avg_ft_min"], "pull_dyn_s_per_stand": 2 * r["pull_s_per_stand"],
+                  "run_dyn_avg_ft_min": 0.5 * r["run_avg_ft_min"], "run_dyn_s_per_stand": 2 * r["run_s_per_stand"],
+                  "pump_out_dynamic": True, "q_min_gpm": 100.0, "q_max_gpm": 500.0, "feasible": True})
+    s["dynamic"] = True
+    body = zipfile.ZipFile(io.BytesIO(to_docx(trip_out_procedure(trip_case, s)))).read("word/document.xml").decode()
+    assert "TRANSIENT-CHECKED" in body and "HOLD POINT" in body and "Bring each stand to speed over at least 3 s" in body
+    td = s["rows"][0]
+    assert f">{td['pull_dyn_avg_ft_min']:.0f}<" in body

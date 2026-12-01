@@ -151,7 +151,10 @@ arc interpolation; MD/TVD surveys unchanged), HoleSection.caliper (flow_id), the
 Q2: hydraulics/mud_pvt.py, downhole mud density (constant | compositional from the retort with McCain brine |
 lab table) and rheology interpolated in temperature, on a static geothermal profile; constant mode is the
 old arithmetic bit for bit. drilling_hpht example (`1b6d858`). Q3: hydraulics/transient.py, method of
-characteristics on the annulus with quasi-steady exact friction tables; Transient surge page. NOT yet:
+characteristics on the annulus with quasi-steady exact friction tables; Transient surge page (`059f521`).
+Q3b: hydraulics/dynamic_schedule.py, every station's pull and run speed proven by a simulated stand
+(bracketed search), trip.accel_time / decel_time, the Tripping page's transient check and the procedure's
+checked speeds. Transient core vectorised over all nodes; about 100 s for a 12-station schedule. NOT yet:
 drillstring elasticity, open-end transient, gel breaking, circulating temperature, transient surge, kick tolerance, any swab/surge validation dataset.
 
 **M4 (black oil), 1 Dec 2026, committed `1a66a8e`; the M6 UI is `0e915dc`.**

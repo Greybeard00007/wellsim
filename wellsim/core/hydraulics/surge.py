@@ -252,6 +252,23 @@ def check_points(well, drilling) -> list[float]:
     return sorted(pts)
 
 
+def interval_props(well, drilling, geom: Geometry) -> list | None:
+    """Q2: each annulus interval's (rheology, density) at its own static downhole state; None when the
+    mud is constant (the caller then uses the surface values). Friction feeds back on density by well
+    under 0.1% and is not iterated."""
+    from wellsim.core.hydraulics.mud_pvt import mud_state
+
+    ms = mud_state(drilling, well)
+    if ms.constant:
+        return None
+    out = []
+    for iv in geom.intervals:
+        tvd_mid = well.md_to_tvd(0.5 * (iv.top + iv.bottom))
+        t_mid = ms.temperature(tvd_mid)
+        out.append((ms.rheology(t_mid), ms.density(ms.static_pressure(tvd_mid, drilling.trip.surface_pressure), t_mid)))
+    return out
+
+
 def profile(well, drilling, hb: HerschelBulkley, geom: Geometry, vp: float, q_pump: float = 0.0,
             points_md: list[float] | None = None, warns: list[str] | None = None, *, rpm: float = 0.0,
             cuttings: tuple[float, float] | None = None, ecd_add_ppg: float = 0.0,
@@ -270,15 +287,8 @@ def profile(well, drilling, hb: HerschelBulkley, geom: Geometry, vp: float, q_pu
     from wellsim.core.hydraulics.mud_pvt import mud_state
 
     ms = mud_state(drilling, well)
-    props = None
-    if not ms.constant:
-        # Q2: each interval at its own static downhole state (friction feeds back on density by well
-        # under 0.1%, not iterated)
-        props = []
-        for iv in geom.intervals:
-            tvd_mid = well.md_to_tvd(0.5 * (iv.top + iv.bottom))
-            t_mid = ms.temperature(tvd_mid)
-            props.append((ms.rheology(t_mid), ms.density(ms.static_pressure(tvd_mid, tr.surface_pressure), t_mid)))
+    props = interval_props(well, drilling, geom)
+    if props is not None:
         for w_ in ms.warnings:
             if w_ not in warns:
                 warns.append(w_)

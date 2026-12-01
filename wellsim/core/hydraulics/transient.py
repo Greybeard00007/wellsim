@@ -49,7 +49,9 @@ __all__ = ["MotionProfile", "trip_stand_motion", "simulate", "wave_speed", "G_C"
 G_C = 32.174
 DEFAULT_MUD_COMPRESSIBILITY = 3.0e-6  # 1/psi, MEMORY: water-based mud is about 3e-6, oil-based 4e-6 to 6e-6
 DEFAULT_WALL_COMPLIANCE = 1.0e-6  # 1/psi, MEMORY: casing and formation give, order of magnitude
-WAVE_TOL = 0.03  # largest allowed wave-speed adjustment of any reach
+WAVE_TOL = 0.03  # largest wave-speed adjustment of a LONG reach
+LONG_REACH_FRACTION = 0.05  # a reach at least this fraction of the well counts as long
+TRAVEL_TOL = 0.005  # surface-to-TD wave travel time, relative
 DT_MIN = 2.0e-4  # s
 
 
@@ -95,52 +97,116 @@ class _Reach:
     q_grid: np.ndarray = field(default=None)
     v_grid: np.ndarray = field(default=None)
     g_table: np.ndarray = field(default=None)  # [len(v_grid), len(q_grid)] lbf/ft3
+    slopes: np.ndarray = field(default=None)  # PCHIP slopes of each row in q
+    dx: np.ndarray = field(default=None)
+    last: tuple = field(default=(None, None, None))
 
 
 def _a(d_in: float) -> float:
     return math.pi * (d_in / 12.0) ** 2 / 4.0
 
 
-def _tabulate(r: _Reach, hb, rho, v_lo: float, v_hi: float, q_max: float, nq: int = 241) -> None:
-    if r.iv is None:  # open hole below the bit, no pipe: Newtonian-free estimate from a pipe of the hole size
+_ROW_CACHE: dict = {}  # (reach geometry and fluid, q_max) -> {v: row}; reused across stations and runs
+N_Q = 161
+_BASE_V = sorted({0.0} | {x * sgn for x in np.geomspace(0.02, surge.V_MAX, 16) for sgn in (-1.0, 1.0)})
+
+
+def _q_grid(q_max: float) -> np.ndarray:
+    """Symmetric, dense near zero (sinh spacing): small trips and large ones both resolved."""
+    x = np.linspace(-1.0, 1.0, N_Q)
+    return q_max * np.sinh(4.0 * x) / np.sinh(4.0)
+
+
+def _point(r: _Reach, hb, rho, v: float, q: float, stats: dict) -> float:
+    iv = r.iv
+    # q is the annulus flow beside the pipe BODY; the tool joint carries q - v (A_tj - A_body)
+    g_body = surge._ann_g(hb, rho, q, v, iv.d_hole, iv.od, 0.0, stats, iv.ecc)
+    if iv.tj_frac > 0.0:
+        q_tj = q - v * (_a(iv.tj_od) - _a(iv.od))
+        g_tj = surge._ann_g(hb, rho, q_tj, v, iv.d_hole, iv.tj_od, 0.0, stats, iv.ecc)
+        return (1.0 - iv.tj_frac) * g_body + iv.tj_frac * g_tj
+    return g_body
+
+
+def _tabulate(r: _Reach, hb, rho, speeds: list[float], qg: np.ndarray) -> None:
+    """Friction table of a reach: speed rows on a fixed grid plus the motion's own speeds (a held speed
+    is an exact row), against the flow grid ``qg`` (a sinh-spaced base plus the exact flows of every
+    held state, so a hold is an exact point, not an interpolation across the laminar-turbulent
+    corners). Every (speed, flow) point is cached by reach geometry and fluid, so the stations of a
+    schedule and the runs of a speed search share them."""
+    if r.iv is None:  # open hole below the bit, no pipe
         from wellsim.core.hydraulics import flow
 
-        r.q_grid = np.linspace(-q_max, q_max, nq)
-        r.v_grid = np.array([0.0])
+        r.q_grid, r.v_grid = qg, np.array([0.0])
         d_hole = math.sqrt(4.0 * r.area / math.pi) * 12.0
-        r.g_table = np.array([[flow.pipe(hb, rho, q, d_hole).g if q != 0.0 else 0.0 for q in r.q_grid]])
+        r.g_table = np.array([[flow.pipe(hb, rho, q, d_hole).g if q != 0.0 else 0.0 for q in qg]])
         return
     iv = r.iv
-    vs = sorted({v_lo, v_hi, 0.0, 0.5 * (v_lo + v_hi), 0.25 * v_lo, 0.25 * v_hi, 0.75 * v_lo, 0.75 * v_hi})
-    r.v_grid = np.array(vs)
-    r.q_grid = np.linspace(-q_max, q_max, nq)
-    tab = np.empty((len(vs), nq))
+    key = (round(iv.d_hole, 9), iv.od, iv.tj_od, round(iv.tj_frac, 12), iv.ecc, hb.tau_y, hb.k, hb.n, round(rho, 9))
+    pts = _ROW_CACHE.setdefault(key, {})
+    if len(_ROW_CACHE) > 256:
+        _ROW_CACHE.clear()
+        pts = _ROW_CACHE.setdefault(key, {})
+    lo, hi = min(min(speeds), 0.0), max(max(speeds), 0.0)
+    vs = sorted({v for v in _BASE_V if lo - 1e-12 <= v <= hi + 1e-12} | {round(v, 12) for v in speeds} | {0.0})
+    tab = np.empty((len(vs), len(qg)))
     stats: dict = {}
     for i, v in enumerate(vs):
-        for j, q in enumerate(r.q_grid):
-            # q is the annulus flow beside the pipe BODY; the tool joint carries q - v (A_tj - A_body)
-            g_body = surge._ann_g(hb, rho, q, v, iv.d_hole, iv.od, 0.0, stats, iv.ecc)
-            if iv.tj_frac > 0.0:
-                q_tj = q - v * (_a(iv.tj_od) - _a(iv.od))
-                g_tj = surge._ann_g(hb, rho, q_tj, v, iv.d_hole, iv.tj_od, 0.0, stats, iv.ecc)
-                tab[i, j] = (1.0 - iv.tj_frac) * g_body + iv.tj_frac * g_tj
-            else:
-                tab[i, j] = g_body
-    r.g_table = tab
+        for j, q in enumerate(qg):
+            k = (v, float(q))
+            g = pts.get(k)
+            if g is None:
+                g = pts[k] = _point(r, hb, rho, v, float(q), stats)
+            tab[i, j] = g
+    r.v_grid, r.q_grid, r.g_table = np.array(vs), qg, tab
+
+
+def _pchip_slopes(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Fritsch-Carlson monotone cubic slopes (PCHIP): shape-preserving, so a monotone friction curve
+    is never interpolated into a non-monotone one."""
+    h = np.diff(x)
+    dlt = np.diff(y) / h
+    d = np.zeros_like(y)
+    w1, w2 = 2 * h[1:] + h[:-1], h[1:] + 2 * h[:-1]
+    same = (dlt[:-1] * dlt[1:]) > 0
+    with np.errstate(divide="ignore", invalid="ignore"):
+        hm = (w1 + w2) / (w1 / dlt[:-1] + w2 / dlt[1:])
+    d[1:-1] = np.where(same, hm, 0.0)
+    d[0], d[-1] = dlt[0], dlt[-1]
+    return d
 
 
 def _g_now(r: _Reach, vp: float, q: np.ndarray) -> np.ndarray:
-    if len(r.v_grid) == 1:
-        row = r.g_table[0]
-    else:
-        k = int(np.clip(np.searchsorted(r.v_grid, vp) - 1, 0, len(r.v_grid) - 2))
-        w = (vp - r.v_grid[k]) / (r.v_grid[k + 1] - r.v_grid[k])
-        w = min(max(w, 0.0), 1.0)
-        row = (1.0 - w) * r.g_table[k] + w * r.g_table[k + 1]
-    return np.interp(q, r.q_grid, row)
+    """Linear in pipe speed between table rows (held speeds are exact rows), monotone cubic in flow.
+    The blended row is cached while the pipe speed does not change (the hold is most of a stand)."""
+    if r.slopes is None:
+        r.slopes = np.array([_pchip_slopes(r.q_grid, row) for row in r.g_table])
+        r.dx = np.diff(r.q_grid)
+        r.last = (None, None, None)
+    if r.last[0] != vp:
+        if len(r.v_grid) == 1:
+            row, sl = r.g_table[0], r.slopes[0]
+        else:
+            k = int(np.searchsorted(r.v_grid, vp)) - 1
+            k = 0 if k < 0 else (len(r.v_grid) - 2 if k > len(r.v_grid) - 2 else k)
+            w = (vp - r.v_grid[k]) / (r.v_grid[k + 1] - r.v_grid[k])
+            w = 0.0 if w < 0.0 else (1.0 if w > 1.0 else w)
+            row = r.g_table[k] + w * (r.g_table[k + 1] - r.g_table[k])
+            sl = r.slopes[k] + w * (r.slopes[k + 1] - r.slopes[k])
+        r.last = (vp, row, sl)
+    _, row, sl = r.last
+    x = r.q_grid
+    i = np.searchsorted(x, q) - 1
+    np.clip(i, 0, len(x) - 2, out=i)
+    h = r.dx[i]
+    t = (q - x[i]) / h
+    t2 = t * t
+    t3 = t2 * t
+    return ((2 * t3 - 3 * t2 + 1) * row[i] + (t3 - 2 * t2 + t) * h * sl[i] + (3 * t2 - 2 * t3) * row[i + 1]
+            + (t3 - t2) * h * sl[i + 1])
 
 
-def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float = 0.01,
+def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float = 0.02,
              mud_compressibility: float | None = None, wall_compliance: float | None = None,
              frictionless: bool = False, record_md: list[float] | None = None) -> dict[str, Any]:
     """Simulate the motion with the bit at ``bit_md``. Returns time histories of the dynamic pressure
@@ -167,14 +233,31 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
     lengths = [iv.length for iv in geom.intervals] + ([well.total_depth_md - bit_md]
                                                        if well.total_depth_md - bit_md > 1.0 else [])
 
-    def worst(dt_):
-        return max(abs(L_ / (max(1, round(L_ / (a0 * dt_))) * dt_) / a0 - 1.0) for L_ in lengths)
+    total = sum(lengths)
+    long_ones = [L_ for L_ in lengths if L_ >= LONG_REACH_FRACTION * total]
 
-    while worst(dt) > WAVE_TOL and dt > DT_MIN:
+    def adjust(L_, dt_):
+        return L_ / (max(1, round(L_ / (a0 * dt_))) * dt_) / a0 - 1.0
+
+    def travel_err(dt_):
+        t_true = total / a0
+        t_grid = sum(L_ / (a0 * (1.0 + adjust(L_, dt_))) for L_ in lengths)
+        return abs(t_grid / t_true - 1.0)
+
+    def ok(dt_):
+        return max(abs(adjust(L_, dt_)) for L_ in long_ones) <= WAVE_TOL and travel_err(dt_) <= TRAVEL_TOL
+
+    while not ok(dt) and dt > DT_MIN:
         dt *= 0.8
-    adj = worst(dt)
-    if adj > WAVE_TOL:
-        warns.append(f"a reach is too short for the time step: its wave speed is adjusted by {adj:.1%}")
+    adj = max(abs(adjust(L_, dt)) for L_ in long_ones)
+    adj_short = max(abs(adjust(L_, dt)) for L_ in lengths)
+    t_err = travel_err(dt)
+    if not ok(dt):
+        warns.append(f"time step at its floor: long-reach wave speed adjusted {adj:.1%}, travel time {t_err:.2%}")
+    if adj_short > WAVE_TOL:
+        warns.append(f"short reaches (under {LONG_REACH_FRACTION:.0%} of the well) carry wave-speed adjustments up to "
+                     f"{adj_short:.0%}; it shifts their local timing by milliseconds, the surface-to-TD travel time is "
+                     f"within {t_err:.2%}")
     dx = a0 * dt
     reaches: list[_Reach] = []
     for iv in geom.intervals:
@@ -190,74 +273,109 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
         a_i = (td - bit_md) / (n * dt)
         reaches.append(_Reach(bit_md, td, area, 0.0, n, a_i, rho * a_i / (G_C * area), None))
     v_lo, v_hi = float(min(motion.vp.min(), 0.0)), float(max(motion.vp.max(), 0.0))
-    q_max = 2.0 * (max(abs(v_lo), abs(v_hi)) * max(r.a_od for r in reaches) + float(np.abs(motion.q_pump).max())) + 1e-3
+    # one flow range for every run on this well (the cache key), covering the fastest trip and the pumps
+    a_max = max(max(r.a_od for r in reaches), max(_a(rr.iv.tj_od) for rr in reaches if rr.iv is not None))
+    q_max = 1.5 * (surge.V_MAX * a_max + drilling.trip.max_pump_rate / surge.GPM_PER_FT3S)
+    speeds = sorted({float(v) for v in motion.vp})
+    # the exact flows of every held state (each distinct pipe speed and pump rate of the motion) in every
+    # reach join the base grid, so a hold reads an exact table point
+    held = {(float(v), float(qp)) for v, qp in zip(motion.vp, motion.q_pump)}
+    extra = {round(qp - v * r.a_od, 12) for v, qp in held for r in reaches if r.iv is not None}
+    qg = np.array(sorted(set(_q_grid(q_max).round(12)) | {e for e in extra if abs(e) < q_max}))
     if not frictionless:
-        for r in reaches:
-            _tabulate(r, hb, rho, v_lo, v_hi, q_max)
-    p = [np.zeros(r.n + 1) for r in reaches]
-    q = [np.zeros(r.n + 1) for r in reaches]
-    # start from the steady state at the initial motion (normally rest)
+        props = surge.interval_props(well, drilling, geom)
+        for k, r in enumerate(reaches):
+            hb_r, rho_r = (hb, rho) if (props is None or r.iv is None) else props[k]
+            _tabulate(r, hb_r, rho_r, speeds, qg)
+    # every node of every reach in ONE set of arrays: a step is a few array operations whatever the
+    # number of reaches; reach ends (junctions, surface, TD / bit) are fixed by index afterwards
+    sizes = [r.n + 1 for r in reaches]
+    starts = np.cumsum([0] + sizes[:-1])
+    ends = starts + np.array(sizes) - 1
+    N = int(sum(sizes))
+    Bn = np.concatenate([np.full(sz, r.B) for r, sz in zip(reaches, sizes)])
+    An = np.concatenate([np.full(sz, r.a) for r, sz in zip(reaches, sizes)])
+    reach_of = np.concatenate([np.full(sz, k) for k, sz in enumerate(sizes)])
+    interior = np.ones(N, dtype=bool)
+    interior[starts] = False
+    interior[ends] = False
+    ii = np.nonzero(interior)[0]
+    p = np.zeros(N)
     vp0, qp0 = motion.at(0.0)
-    for k, r in enumerate(reaches):
-        q[k][:] = qp0 - vp0 * r.a_od if r.iv is not None else 0.0
+    q = np.concatenate([np.full(sz, (qp0 - vp0 * r.a_od) if r.iv is not None else 0.0) for r, sz in zip(reaches, sizes)])
     rec_md = record_md if record_md is not None else sorted({well.shoe_md or 0.0, bit_md, td})
     loc = []
     for md in rec_md:
         for k, r in enumerate(reaches):
             if r.top - 1e-9 <= md <= r.bottom + 1e-9:
-                j = int(round((md - r.top) / (r.bottom - r.top) * r.n))
-                loc.append((k, j))
+                loc.append(int(starts[k] + round((md - r.top) / (r.bottom - r.top) * r.n)))
                 break
         else:
-            loc.append((len(reaches) - 1, reaches[-1].n))
+            loc.append(N - 1)
+    loc = np.array(loc)
     t_end = float(motion.t[-1])
     nsteps = int(math.ceil(t_end / dt))
-    times = np.empty(nsteps + 1)
+    times = np.arange(nsteps + 1) * dt
     hist = np.empty((nsteps + 1, len(rec_md)))
-    times[0] = 0.0
-    hist[0] = [p[k][j] for k, j in loc]
-    for s in range(1, nsteps + 1):
-        t = s * dt
-        vp, qp = motion.at(t)
-        vp_old, _ = motion.at(t - dt)
-        newp = [np.empty_like(x) for x in p]
-        newq = [np.empty_like(x) for x in q]
-        cps, cms = [], []
-        for k, r in enumerate(reaches):
-            g = np.zeros(r.n + 1) if frictionless else _g_now(r, vp_old, q[k])
-            agdt = r.a * g * dt
-            cp = p[k][:-1] - r.B * q[k][:-1] + agdt[:-1]  # C+ arriving at nodes 1..n
-            cm = p[k][1:] + r.B * q[k][1:] - agdt[1:]  # C- arriving at nodes 0..n-1
-            if r.n > 1:
-                newq[k][1:-1] = (cm[1:] - cp[:-1]) / (2.0 * r.B)
-                newp[k][1:-1] = 0.5 * (cp[:-1] + cm[1:])
-            cps.append(cp[-1])  # at node n (bottom of the reach)
-            cms.append(cm[0])  # at node 0 (top of the reach)
-        # surface: p' = 0
-        newp[0][0] = 0.0
-        newq[0][0] = cms[0] / reaches[0].B
-        # junctions between reach k (above) and k+1 (below)
+    hist[0] = p[loc]
+    vps = np.interp(times, motion.t, motion.vp)
+    qps = np.interp(times, motion.t, motion.q_pump)
+    qg = reaches[0].q_grid if not frictionless else None
+    if not frictionless:
+        assert all(np.array_equal(r.q_grid, qg) for r in reaches), "reaches must share one flow grid"
+        dxg = np.diff(qg)
+        R = np.empty((len(reaches), len(qg)))
+        S = np.empty((len(reaches), len(qg)))
+        last_vp = None
+    g = np.zeros(N)
+    cp = np.zeros(N)
+    cm = np.zeros(N)
+    for st in range(1, nsteps + 1):
+        vp, qp, vp_old = vps[st], qps[st], vps[st - 1]
+        if not frictionless:
+            if vp_old != last_vp:  # restack the blended rows only when the pipe speed changes
+                for k, r in enumerate(reaches):
+                    _g_now(r, vp_old, q[starts[k]:starts[k] + 1])  # refreshes r.last for this speed
+                    R[k], S[k] = r.last[1], r.last[2]
+                last_vp = vp_old
+            i = np.searchsorted(qg, q) - 1
+            np.clip(i, 0, len(qg) - 2, out=i)
+            h = dxg[i]
+            tt = (q - qg[i]) / h
+            t2 = tt * tt
+            t3 = t2 * tt
+            g = ((2 * t3 - 3 * t2 + 1) * R[reach_of, i] + (t3 - 2 * t2 + tt) * h * S[reach_of, i]
+                 + (3 * t2 - 2 * t3) * R[reach_of, i + 1] + (t3 - t2) * h * S[reach_of, i + 1])
+        agdt = An * g * dt
+        cp[1:] = p[:-1] - Bn[1:] * q[:-1] + agdt[:-1]  # C+ arriving at node i from i-1 (valid unless i starts a reach)
+        cm[:-1] = p[1:] + Bn[:-1] * q[1:] - agdt[1:]  # C- arriving at node i from i+1 (valid unless i ends a reach)
+        newq = np.empty(N)
+        newp = np.empty(N)
+        newq[ii] = (cm[ii] - cp[ii]) / (2.0 * Bn[ii])
+        newp[ii] = 0.5 * (cp[ii] + cm[ii])
+        newp[0] = 0.0
+        newq[0] = cm[0] / Bn[0]
         for k in range(len(reaches) - 1):
             ra, rb = reaches[k], reaches[k + 1]
+            e, s0 = ends[k], starts[k + 1]
             s_flow = -vp * (ra.a_od - rb.a_od)
             if ra.iv is not None and rb.iv is None:
-                s_flow += qp  # the bit: closed-end displacement (a_od of the open hole is 0) plus the pump
-            q_b = (cms[k + 1] - cps[k] - ra.B * s_flow) / (ra.B + rb.B)
-            newq[k + 1][0] = q_b
-            newq[k][-1] = q_b + s_flow
-            newp[k][-1] = newp[k + 1][0] = cms[k + 1] - rb.B * q_b
+                s_flow += qp  # the bit: closed-end displacement plus the pump
+            q_b = (cm[s0] - cp[e] - ra.B * s_flow) / (ra.B + rb.B)
+            newq[s0] = q_b
+            newq[e] = q_b + s_flow
+            newp[e] = newp[s0] = cm[s0] - rb.B * q_b
         last = reaches[-1]
         if last.iv is None:
-            newq[-1][-1] = 0.0  # TD is closed
-            newp[-1][-1] = cps[-1]
+            newq[-1] = 0.0  # TD is closed
+            newp[-1] = cp[-1]
         else:
-            # bit on bottom: the closed-end displacement and the pump enter at the last node
-            q_bit = qp - vp * last.a_od
-            newq[-1][-1] = q_bit
-            newp[-1][-1] = cps[-1] + last.B * q_bit
+            q_bit = qp - vp * last.a_od  # bit on bottom: displacement and pump at the last node
+            newq[-1] = q_bit
+            newp[-1] = cp[-1] + last.B * q_bit
         p, q = newp, newq
-        times[s] = t
-        hist[s] = [p[k][j] for k, j in loc]
+        hist[st] = p[loc]
+    del reach_of, qg
     out_pts = []
     tr = drilling.trip
     for idx, md in enumerate(rec_md):
@@ -276,6 +394,6 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
         warns.append("the case has no float: the transient treats the pipe as closed-ended, which overstates surge "
                      "and swab against an open-ended string")
     return {"t": times, "points": out_pts, "wave_speed_ft_s": a0, "dt": dt, "reaches": len(reaches),
-            "wave_speed_adjustment": adj,
+            "wave_speed_adjustment": adj, "wave_speed_adjustment_short": adj_short, "travel_time_error": t_err,
             "nodes": sum(r.n + 1 for r in reaches), "c_eff_per_psi": c_mud + c_wall, "warnings": warns,
             "motion": motion}
