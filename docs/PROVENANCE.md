@@ -784,3 +784,15 @@ field data with rotation, Hemphill and Ravi, Ahmed and Miska (rotation in eccent
 | Base-oil c_o 5e-6 1/psi, alpha_o 4.5e-4 1/degF, SG 0.80 | defaults | MEMORY, NEEDS HAND CHECK | inputs; warned when defaulted |
 | Static geothermal temperature | linear in TVD | modelling choice | circulating temperature not modelled, warned |
 | Rheology held at test temperature with one set | overstates friction downhole | stated | conservative for swab, surge and ECD alike |
+
+## Q3: transient surge and swab (1 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| transient :: test_joukowsky_jump_at_the_bit | first-step dp = B dQ = rho a dv / g_c, 1e-12 with the reach's own wave speed; that speed within 3% of a | COMPUTED | the time step is chosen so no reach is adjusted more than WAVE_TOL = 3% (a 60 ft BHA reach was 15% off at dt = 0.01 s) |
+| transient :: test_wave_front_travel_time | arrival at 6,000 ft = (11,400 - 6,000)/a | COMPUTED | the whole string moves, so the nearest OD change (collar top), not the bit, launches the first wave |
+| transient :: test_long_hold_equals_steady_model (slow) | late-hold pressure = steady model, 1e-4 (measured 1e-5); ramp overshoot about 14% | COMPUTED | the scheme's steady state is exactly sum G dx |
+| transient :: test_slow_acceleration_has_little_overshoot (slow) | 40 s ramp < 3% overshoot < 1 s ramp | COMPUTED | |
+| transient :: test_pump_start_reaches_the_steady_ecd (slow) | late pressure = steady ECD, 1e-4 (measured 2e-5 at 100-120 s) | COMPUTED | lightly damped: 0.9% overshoot still at 30-40 s |
+| Mud compressibility 3e-6 1/psi, wall compliance 1e-6 1/psi | defaults | MEMORY, NEEDS HAND CHECK | inputs; a lab density table supplies the mud value |
+| Rigid string, closed end, quasi-steady friction, no gel breaking | modelling choices | stated on every result | the rigid string overstates the peaks (conservative) |

@@ -42,6 +42,7 @@ page = st.navigation(
             st.Page("wellsim/ui/app_pages/well_design.py", title="Well design", icon=":material/stacked_line_chart:"),
             st.Page("wellsim/ui/app_pages/tripping.py", title="Tripping and pump-out", icon=":material/swap_vert:"),
             st.Page("wellsim/ui/app_pages/backreaming.py", title="Backreaming", icon=":material/rotate_right:"),
+            st.Page("wellsim/ui/app_pages/transient.py", title="Transient surge", icon=":material/waves:"),
         ],
         "Studies": [
             st.Page("wellsim/ui/app_pages/sweep.py", title="Parameter sweep", icon=":material/tune:"),

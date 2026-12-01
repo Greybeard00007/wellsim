@@ -12,7 +12,7 @@ st_testing = pytest.importorskip("streamlit.testing.v1")
 from wellsim.ui.state import list_examples, load_example_dict  # noqa: E402
 
 APP = str(Path(__file__).resolve().parents[2] / "streamlit_app.py")
-PAGES = ["model", "well_design", "blowout", "kill", "tripping", "backreaming", "sweep", "pvt_sensitivity", "monte_carlo"]
+PAGES = ["model", "well_design", "blowout", "kill", "tripping", "backreaming", "transient", "sweep", "pvt_sensitivity", "monte_carlo"]
 
 
 @pytest.mark.parametrize("example", list_examples())
