@@ -697,3 +697,31 @@ is weaker than FETCHED and is treated as MEMORY for gating.
 - Woelflin (1942) or a text that prints the fit: the three coefficient pairs (they cross as given) and an inversion-point basis.
 - Vogel (1968) and the 141.2 field constant.
 - G3 itself: Oudeman and the Norwegian studies are still UNREAD.
+
+# D1-D5: drilling hydraulics, swab / surge, trip schedule, procedures (1 Dec 2026)
+
+Design record: `docs/drilling-design.md`. Tests: `tests/test_hydraulics.py`, `tests/test_ui_smoke.py`.
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| hydraulics :: test_slot_newtonian_couette_poiseuille | q = V_p h/2 + G h^3/(12 mu) to 1e-9 | COMPUTED | the general Herschel-Bulkley slot solution against the plane Couette-Poiseuille closed form |
+| hydraulics :: test_pipe_newtonian_hagen_poiseuille | Q = pi G R^4/(8 mu) | COMPUTED | |
+| hydraulics :: test_pipe_bingham_buckingham_reiner | Q = pi R^4 G/(8 mu)(1 - 4x/3 + x^4/3), x = tau_y/tau_w | COMPUTED against a standard closed form (MEMORY as printed) | above the yield gradient only; below it the solver returns exactly 0 |
+| hydraulics :: test_slot_bingham_stationary_walls | q = G h^3/(12 mu)(1 - 3x/2 + x^3/2) | COMPUTED, same | |
+| hydraulics :: test_pipe_power_law | Q = pi R^3 n/(3n+1) (tau_w/K)^(1/n) | COMPUTED, same | |
+| hydraulics :: test_api_fit_reproduces_its_own_points | tau_y = 2 theta_3 - theta_6; fit through the 300 reading exactly, 600 to 0.2% | MEMORY form (API RP 13D 2010 style), NEEDS HAND CHECK | the 0.2% is the 3.32 vs 1/log10(2) = 3.3219 rounding in the printed n formula |
+| Fann conversions | gamma = 1.7023 rpm; dial = lbf/100 ft2 | MEMORY | the 1.066 dial factor of the exact R1B1 geometry is NOT applied; stated here |
+| flow.py turbulence | Re_1 = 3470 - 1370 n, Re_2 = 4270 - 1370 n; Fanning a/Re^b with a = (log n + 3.93)/50, b = (1.75 - log n)/7 | MEMORY, NEEDS HAND CHECK | API RP 13D / Dodge-Metzner style; generalised Re built from the exact laminar solution |
+| hydraulics :: test_closed_end_newtonian_surge_matches_hand_formula | profile friction = G L / 144 with G from Couette-Poiseuille and closed-end displacement | COMPUTED | continuity plus the slot solution, end to end through the profile code |
+| hydraulics :: test_static_profile_is_the_mud_column | EMW = mud weight at every point | COMPUTED | a fluid at rest transmits no friction (the yield band is not mistaken for friction) |
+| hydraulics :: test_trip_schedule_example | pull 43.6 ft/min at TD, pump-out needed and feasible | COMPUTED regression pin at the 0.5% speed bisection (1% asserted) | illustrative example, not validation |
+| Bit nozzle loss in the open-end split | rho q^2/(12031 TFA^2) | MEMORY | the form rw-1 already uses |
+| Trip margins, peak factor 1.5, practical speed | inputs | owner / operator choice | defaulted values are listed as warnings |
+
+**Not validated yet:** no field or laboratory swab / surge dataset has been read. Candidates for a
+gate: Burkhardt (1961) field measurements, Clark (1955), Wagner et al. (1993) surge data, and the
+API RP 13D worked examples for the friction side.
+**Environment:** python-docx was installed and removed in the same session: its lxml DLL is blocked
+by the machine's application-control policy (persistent, unlike the earlier transient scipy block).
+Word output is written with the standard library (`reports/docx_writer.py`) and was confirmed to
+open in Word (4 pages, 8 tables, 1 picture) through COM.

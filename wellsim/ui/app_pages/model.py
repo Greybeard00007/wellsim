@@ -4,6 +4,7 @@ import streamlit as st
 import yaml
 
 from wellsim.cases import schema as S
+from wellsim.ui import drilling_tab
 from wellsim.ui import forms as F
 from wellsim.ui.state import validate
 
@@ -33,7 +34,7 @@ def apply(new_case: dict, what: str) -> None:
     st.rerun()
 
 
-tabs = st.tabs(["Case", "Reservoir", "Fluid", "Well", "Exit and temperature", "Kill", "Advanced (YAML)"])
+tabs = st.tabs(["Case", "Reservoir", "Fluid", "Well", "Exit and temperature", "Kill", "Drilling", "Advanced (YAML)"])
 
 # --- case ------------------------------------------------------------------------------------
 with tabs[0]:
@@ -301,8 +302,12 @@ with tabs[5]:
                 case["relief_well"] = None
             apply(case, "Kill")
 
-# --- advanced --------------------------------------------------------------------------------
+# --- drilling ---
 with tabs[6]:
+    drilling_tab.render(case, apply)
+
+# --- advanced --------------------------------------------------------------------------------
+with tabs[7]:
     st.caption("The remaining blocks as YAML: relief_well, mc (Monte Carlo), observed (inverse mode), "
                "kill, and options (correlations, numerics). Leave a block as null to switch it off.")
     adv_keys = ["relief_well", "mc", "observed", "kill", "options"]

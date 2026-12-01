@@ -1,0 +1,247 @@
+"""Procedures built from computed results (D5). Every number in a procedure comes from a result
+object; the operational steps are a TEMPLATE written around those numbers and say so, because
+the operator's own standards govern the wording of a rig procedure."""
+
+from __future__ import annotations
+
+import datetime as _dt
+import io
+import math
+
+from wellsim.reports.document import (Bullets, Callout, Document, Image, Para, Section, SignOff, Steps, Table)
+
+__all__ = ["trip_out_procedure", "kill_procedure"]
+
+TEMPLATE_NOTE = ("The numbered steps are a template written around the computed limits. Align the wording, "
+                 "flow-check durations and reporting lines with the operator's drilling and well-control "
+                 "standards before issue.")
+
+
+def _f(x, spec=",.0f", none="n/a"):
+    if x is None or (isinstance(x, float) and not math.isfinite(x)):
+        return none
+    return format(x, spec)
+
+
+def _meta(case, kind: str) -> list[tuple[str, str]]:
+    return [("Well / case", case.name), ("Document", kind), ("Date", _dt.date.today().isoformat()),
+            ("Revision", "A (draft)"), ("Prepared by", ""), ("Approved by", "")]
+
+
+def _string_table(drilling) -> Table:
+    rows = []
+    for c in drilling.string:
+        rows.append([c.name or "-", "to surface" if c.length is None else _f(c.length), f"{c.od:.3f}",
+                     f"{c.id:.3f}", "-" if not c.tool_joint_od else f"{c.tool_joint_od:.3f} x {c.tool_joint_length:g} ft"])
+    return Table(["Component (bit up)", "Length, ft", "OD, in", "ID, in", "Tool joint"], rows,
+                 widths=[2.2, 1.1, 0.9, 0.9, 1.6])
+
+
+def _hole_table(well) -> Table:
+    return Table(["Section", "Top, ft MD", "Bottom, ft MD", "ID, in"],
+                 [[h.kind.replace("_", " "), _f(h.top_md), _f(h.bottom_md), f"{h.id:.3f}"] for h in well.hole],
+                 widths=[2, 1.3, 1.3, 1])
+
+
+def _speed_chart(rows, practical: float) -> bytes:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    d = [r["bit_md"] for r in rows]
+    fig, ax = plt.subplots(figsize=(6.4, 4.2), dpi=150)
+    ax.plot([min(r["pull_avg_ft_min"], 400) for r in rows], d, "o-", color="#1F3A5F", label="max average pulling speed")
+    ax.plot([min(r["run_avg_ft_min"], 400) for r in rows], d, "s--", color="#7A8C9E", label="max average running speed")
+    ax.axvline(practical, color="#B03A2E", lw=1.2, ls=":", label=f"practical pulling speed {practical:g} ft/min")
+    ax.invert_yaxis()
+    ax.set_xlabel("Average pipe speed, ft/min (capped at 400 on the chart)")
+    ax.set_ylabel("Bit depth, ft MD")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8, loc="lower right")
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def trip_out_procedure(case, sched: dict) -> Document:
+    dr = case.drilling
+    tr = dr.trip
+    well = case.well
+    hb = sched["mud"]
+    rows = sched["rows"]
+    shoe = well.shoe_md
+    pump_rows = [r for r in rows if r["pump_out"]]
+    deepest_safe_elev = next((r for r in rows if not r["pump_out"]), None)
+    secs: list[Section] = []
+
+    secs.append(Section("Purpose and scope", [
+        Para(f"Pull the drillstring from {_f(well.total_depth_md)} ft MD to surface without swabbing the open hole "
+             f"below the pore pressure plus a {tr.swab_margin:g} ppg trip margin, and run back in without surging it "
+             f"above the fracture pressure less {tr.surge_margin:g} ppg. The speeds below are steady-state limits "
+             "computed for this string, hole and mud."),
+        Callout("note", TEMPLATE_NOTE),
+    ]))
+    secs.append(Section("Well and string data", [
+        _hole_table(well),
+        _string_table(dr),
+        Table(["Item", "Value"], [
+            ["Mud weight", f"{dr.mud.density:.2f} ppg"],
+            ["Rheology", hb.describe() + (f" (fit RMS {hb.fit_rms:.2f} lbf/100ft2)" if hb.fit_rms is not None else "")],
+            ["Float in string", "yes (closed-end displacement)" if dr.bit.float_valve else "no (open-ended)"],
+            ["Bit TFA", "-" if not dr.bit.tfa else f"{dr.bit.tfa:.3f} in2"],
+            ["Casing shoe", "-" if shoe is None else f"{shoe:,.0f} ft MD"],
+            ["Stand length", f"{tr.stand_length:g} ft"],
+        ], widths=[1.6, 5]),
+        Table(["TVD, ft", "Pore, ppg EMW", "Fracture, ppg EMW"],
+              [[_f(w.tvd), f"{w.pore_emw:.2f}", f"{w.frac_emw:.2f}"] for w in dr.window], widths=[1, 1, 1],
+              caption="Pore and fracture pressure used for the limits (linear in TVD between points)."),
+    ]))
+    sched_rows, hl = [], []
+    for i, r in enumerate(rows):
+        pump = "-"
+        if r["pump_out"]:
+            hl.append(i)
+            if r.get("feasible"):
+                pump = f"pump out {_f(r['q_min_gpm'])} to {_f(r['q_max_gpm'])} gpm"
+            elif r.get("q_min_gpm") is None:
+                pump = "pump rate cannot hold swab margin"
+            else:
+                pump = "no pump rate inside the window"
+        sched_rows.append([_f(r["bit_md"]), _f(r["pull_avg_ft_min"], ".0f"), _f(r["pull_s_per_stand"], ".0f"),
+                           _f(r["run_avg_ft_min"], ".0f"), _f(r["run_s_per_stand"], ".0f"), pump])
+    secs.append(Section("Trip schedule", [
+        Para(f"Limits are on the PEAK pipe speed; the table gives AVERAGE speed over a stand, the peak divided by "
+             f"{tr.peak_factor:g}. Seconds per stand are the minimum time for a {tr.stand_length:g} ft stand. Shaded "
+             f"rows are slower than the practical pulling speed of {tr.practical_pull_speed:g} ft/min: pump out there."),
+        Table(["Bit, ft MD", "Pull, ft/min", "Pull, s/stand", "Run, ft/min", "Run, s/stand", "Pulling method"],
+              sched_rows, widths=[1, 1, 1, 1, 1, 2.2], highlight_rows=hl,
+              caption="Each row applies from that bit depth up to the next row."),
+        Image(_speed_chart(rows, tr.practical_pull_speed), "Maximum average trip speed against bit depth.", 6.0),
+    ]))
+    steps_pre = [
+        "Hold a pre-job meeting: review this schedule, the pump-out interval, the trip sheet and the stop-work triggers.",
+        "Circulate bottoms up (or until the hole is clean and the mud is in specification) with the string "
+        "rotating and reciprocating. Confirm the mud weight in and out is "
+        f"{dr.mud.density:.2f} ppg.",
+        "Record slow circulating rates and pressures on each pump.",
+        "Flow check on bottom. Line up the trip tank and fill the trip sheet before the first stand.",
+    ]
+    steps = [Steps(steps_pre, start=1)]
+    if pump_rows:
+        top = min(r["bit_md"] for r in pump_rows)
+        feas = [r for r in pump_rows if r.get("feasible")]
+        if feas:
+            q_lo = max(r["q_min_gpm"] for r in feas)
+            q_hi = min(r["q_max_gpm"] for r in feas)
+            if q_lo <= q_hi:
+                q_txt = f"between {_f(q_lo)} and {_f(q_hi)} gpm (the window common to every pump-out row)"
+            else:
+                q_txt = "inside each row's own window from the schedule table (no single rate fits every row)"
+        else:
+            q_txt = "NOT AVAILABLE: no rate holds the swab margin inside fracture; see the warning below"
+        steps.append(Steps([
+            f"PUMP OUT from TD to {_f(top)} ft MD at {q_txt}, pulling no faster than "
+            f"{tr.practical_pull_speed:g} ft/min average. Do not rotate unless backreaming is planned separately.",
+            "Monitor the trip tank continuously; stop and flow check on any gain or on fill below the calculated displacement.",
+            f"At {_f(top)} ft MD stop the pumps, flow check, and confirm the well is static before pulling on elevators.",
+        ]))
+        if not feas or any(not r.get("feasible") for r in pump_rows):
+            steps.append(Callout("warning", "At least one depth has no pump rate that both holds the swab margin while "
+                                 "pulling at the practical speed and keeps the ECD below fracture. Pull slower than the "
+                                 "practical speed there or revise the mud or the margins."))
+    else:
+        steps.append(Callout("note", "No pump-out interval: the schedule allows pulling on elevators from TD at or "
+                             f"above the practical speed of {tr.practical_pull_speed:g} ft/min."))
+    steps.append(Steps([
+        "Pull on elevators at or below the schedule speed for each depth. Time each stand; the limit is the "
+        "seconds-per-stand column.",
+        f"Flow check with the bit at the shoe ({'-' if shoe is None else _f(shoe)} ft MD) and before the BHA enters the stack.",
+        "Pump a slug only if required, and only after the flow check at the shoe; record its volume on the trip sheet.",
+        "Continue to surface, filling the hole and reconciling the trip sheet every five stands.",
+    ]))
+    secs.append(Section("Procedure", steps))
+    secs.append(Section("Running back in", [
+        Para("Run in no faster than the running column of the schedule; the surge limit is the fracture pressure less "
+             f"{tr.surge_margin:g} ppg over the whole open hole. Break circulation slowly at the shoe and on bottom."),
+    ]))
+    secs.append(Section("Assumptions and limitations", [Bullets(sched["warnings"] + [
+        "Steady-state swab and surge: mud incompressible, pipe rigid, no acceleration or gel-breaking pressure peaks.",
+        "Annulus concentric, gauge hole: washouts reduce swab and surge, an eccentric string reduces both.",
+        "Herschel-Bulkley laminar flow solved exactly; turbulence by a generalised-Reynolds friction factor (correlation).",
+    ])]))
+    secs.append(Section("Approval", [SignOff(["Drilling engineer", "Drilling superintendent", "Toolpusher",
+                                              "Company representative"])]))
+    return Document(f"Trip out of hole: {case.name}", "Swab-controlled trip schedule and pump-out procedure",
+                    _meta(case, "Tripping procedure"), secs)
+
+
+def kill_procedure(case, result) -> Document:
+    k = result.kill or {}
+    dk = case.dynamic_kill
+    q = (k.get("q_k_min") or {}).get("q_k_min_bpm")
+    st = k.get("static_hold") or {}
+    bs = k.get("blount_soeiinah") or {}
+    shoe = k.get("shoe")
+    rw = k.get("relief_well")
+    oil = result.fluid_type == "black_oil"
+    design = dk.rate_bpm
+    secs: list[Section] = []
+    secs.append(Section("Purpose and scope", [
+        Para(f"Kill the {('oil' if oil else 'gas')} blowout on {case.name} dynamically by injecting "
+             f"{k.get('rho_k_ppg', 0):.2f} ppg kill fluid at {_f(k.get('z_inj_tvd_ft'))} ft TVD, at a rate high enough that "
+             "the well has no flowing solution, then hold it with the static kill column."),
+        Callout("note", TEMPLATE_NOTE),
+    ]))
+    rate_rows = [
+        ["Blowout rate", (f"{_f(result.oil_rate)} stb/d oil, " if oil else "") +
+         f"{_f(result.gas_rate)} Mscf/d gas, {_f(result.water_rate)} stb/d water"],
+        ["Sandface flowing pressure", f"{_f(result.pwf)} psia (reservoir {_f(result.reservoir_pressure)} psia)"],
+        ["Minimum kill rate", f"{_f(q, '.2f')} bbl/min (the smallest rate proven to kill, to 1%)"],
+        ["Design kill rate", f"{design:g} bbl/min (case input)" if design else
+         "NOT SET: the operator's margin over the minimum must be chosen and entered"],
+        ["Blount-Soeiinah single-phase rate", f"{_f(bs.get('q_bpm'), '.2f')} bbl/min"],
+        ["Static hold", ("holds, margin " if st.get("ok") else "FAILS, margin ") + f"{_f(st.get('margin_psi'))} psi"],
+    ]
+    if shoe:
+        rate_rows += [["Shoe during kill", f"{_f(shoe.get('p_dynamic_psia'))} psia against fracture "
+                       f"{_f(shoe['p_fracture_psia'])} psia (margin {_f(shoe.get('dynamic_margin_psi'))} psi)"],
+                      ["Shoe after kill (static column)", f"{_f(shoe['p_static_kill_column_psia'])} psia "
+                       f"(margin {_f(shoe['static_margin_psi'])} psi)"]]
+    secs.append(Section("Kill design", [Table(["Item", "Value"], rate_rows, widths=[2, 4.6])]))
+    if rw:
+        ak = rw.get("at_kill") or {}
+        sched = rw.get("schedule") or []
+        secs.append(Section("Relief-well pumping", [
+            Table(["Item", "Value"], [["Pump pressure at the minimum rate", f"{_f(ak.get('p_pump_psig'))} psig"],
+                                      ["Hydraulic horsepower", f"{_f(ak.get('hhp'))} hp"],
+                                      ["Pressure at the intersection", f"{_f(rw.get('p_zinj_psia'))} psia"]],
+                  widths=[2.4, 4.2]),
+            Table(["Rate, bbl/min", "Pump, psig", "HHP", "Over a limit"],
+                  [[_f(p["q_bpm"], ".2f"), _f(p["p_pump_psig"]), _f(p["hhp"]),
+                    "yes" if any(v is True for v in p["limits"].values()) else "no"] for p in sched],
+                  widths=[1, 1, 1, 1], caption="Pump schedule from the minimum kill rate upward."),
+        ]))
+    steps = [
+        "Confirm kill-fluid volume on location, its density and rheology, and pump and line integrity tests.",
+        "Confirm the intersection / injection path and that all returns and well-site positions are as planned.",
+        f"Bring the pumps on and up to the design rate as fast as the equipment allows; the well is NOT dead below "
+        f"{_f(q, '.2f')} bbl/min.",
+        "Hold the design rate until the blowout flow has stopped and returns are kill fluid only.",
+        ("Reduce rate in steps only once the static kill column is established; the static column holds "
+         f"with a {_f(st.get('margin_psi'))} psi margin." if st.get("ok") else
+         "The static kill column does NOT hold reservoir pressure: keep pumping and plan the heavier fluid or "
+         "mechanical barrier before stopping."),
+        "Monitor the well for flow after stopping; follow with the permanent barrier programme.",
+    ]
+    secs.append(Section("Procedure", [Steps(steps, start=1)]))
+    if shoe and not shoe.get("ok"):
+        secs[-1].blocks.append(Callout("warning", "A shoe margin is negative: the kill as specified risks breaking down "
+                                       "the shoe. Revise the kill fluid, the rate or the injection depth."))
+    secs.append(Section("Assumptions and warnings", [Bullets(list(result.warnings))]))
+    secs.append(Section("Approval", [SignOff(["Well-control engineer", "Relief-well superintendent",
+                                              "Company representative"])]))
+    return Document(f"Dynamic kill: {case.name}", "Dynamic kill design and pumping procedure",
+                    _meta(case, "Kill procedure"), secs)
