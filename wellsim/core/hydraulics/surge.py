@@ -155,11 +155,14 @@ def _ann_g(hb, rho, q, vp, d_hole, od, rpm, stats, ecc=0.0):
 
 
 def _ann_friction_psi(hb, rho, geom: Geometry, vp: float, q_of_area, rpm: float = 0.0,
-                      stats: dict | None = None) -> list[float]:
-    """Frictional psi of each interval, q_of_area(A_od) -> annulus ft3/s."""
+                      stats: dict | None = None, props: list | None = None) -> list[float]:
+    """Frictional psi of each interval, q_of_area(A_od) -> annulus ft3/s. ``props`` (Q2) gives each
+    interval its own (rheology, density) at its downhole state; None uses ``hb``, ``rho`` throughout."""
     stats = stats if stats is not None else {}
     out = []
-    for iv in geom.intervals:
+    for i, iv in enumerate(geom.intervals):
+        if props is not None:
+            hb, rho = props[i]
         g_body = _ann_g(hb, rho, q_of_area(_a_od(iv.od)), vp, iv.d_hole, iv.od, rpm, stats, iv.ecc)
         if iv.tj_frac > 0.0:
             g_tj = _ann_g(hb, rho, q_of_area(_a_od(iv.tj_od)), vp, iv.d_hole, iv.tj_od, rpm, stats, iv.ecc)
@@ -170,8 +173,10 @@ def _ann_friction_psi(hb, rho, geom: Geometry, vp: float, q_of_area, rpm: float 
     return out
 
 
-def _bore_friction_psi(hb, rho, geom: Geometry, q_rel: float) -> float:
-    return sum(flow.pipe(hb, rho, q_rel, iv.id).g * iv.length / 144.0 for iv in geom.intervals)
+def _bore_friction_psi(hb, rho, geom: Geometry, q_rel: float, props: list | None = None) -> float:
+    if props is None:
+        return sum(flow.pipe(hb, rho, q_rel, iv.id).g * iv.length / 144.0 for iv in geom.intervals)
+    return sum(flow.pipe(pr[0], pr[1], q_rel, iv.id).g * iv.length / 144.0 for iv, pr in zip(geom.intervals, props))
 
 
 def _nozzle_psi(rho_ppg: float, q_ft3s: float, tfa: float | None) -> float:
@@ -262,12 +267,27 @@ def profile(well, drilling, hb: HerschelBulkley, geom: Geometry, vp: float, q_pu
     tr = drilling.trip
     open_end = (not drilling.bit.float_valve) and q_pump == 0.0
     q_rel = None
+    from wellsim.core.hydraulics.mud_pvt import mud_state
+
+    ms = mud_state(drilling, well)
+    props = None
+    if not ms.constant:
+        # Q2: each interval at its own static downhole state (friction feeds back on density by well
+        # under 0.1%, not iterated)
+        props = []
+        for iv in geom.intervals:
+            tvd_mid = well.md_to_tvd(0.5 * (iv.top + iv.bottom))
+            t_mid = ms.temperature(tvd_mid)
+            props.append((ms.rheology(t_mid), ms.density(ms.static_pressure(tvd_mid, tr.surface_pressure), t_mid)))
+        for w_ in ms.warnings:
+            if w_ not in warns:
+                warns.append(w_)
     if not geom.intervals:
         fr = []
     elif open_end and vp != 0.0:
         def resid(qr):
-            ann = sum(_ann_friction_psi(hb, rho, geom, vp, lambda a: -vp * a - qr))
-            return ann - _bore_friction_psi(hb, rho, geom, qr) - _nozzle_psi(rho_ppg, qr, drilling.bit.tfa)
+            ann = sum(_ann_friction_psi(hb, rho, geom, vp, lambda a: -vp * a - qr, props=props))
+            return ann - _bore_friction_psi(hb, rho, geom, qr, props) - _nozzle_psi(rho_ppg, qr, drilling.bit.tfa)
 
         scale = abs(vp) * _a_od(max(iv.tj_od for iv in geom.intervals)) + 1e-6
         lo, hi = -4.0 * scale, 4.0 * scale
@@ -278,9 +298,9 @@ def profile(well, drilling, hb: HerschelBulkley, geom: Geometry, vp: float, q_pu
             flo, fhi = resid(lo), resid(hi)
             k += 1
         q_rel = brent(resid, lo, hi, fa=flo, fb=fhi, xtol=1e-9 * scale, rtol=1e-8)
-        fr = _ann_friction_psi(hb, rho, geom, vp, lambda a: -vp * a - q_rel, rpm, stats)
+        fr = _ann_friction_psi(hb, rho, geom, vp, lambda a: -vp * a - q_rel, rpm, stats, props)
     else:
-        fr = _ann_friction_psi(hb, rho, geom, vp, lambda a: q_pump - vp * a, rpm, stats)
+        fr = _ann_friction_psi(hb, rho, geom, vp, lambda a: q_pump - vp * a, rpm, stats, props)
     # cumulative friction at each interval bottom
     cum, acc = [], 0.0
     for iv, f in zip(geom.intervals, fr):
@@ -302,7 +322,10 @@ def profile(well, drilling, hb: HerschelBulkley, geom: Geometry, vp: float, q_pu
     pts = []
     for md in (points_md if points_md is not None else check_points(well, drilling)):
         tvd = well.md_to_tvd(md)
-        p = tr.surface_pressure + rho * tvd / 144.0 + friction_above(min(md, geom.bit_md))
+        if props is None:
+            p = tr.surface_pressure + rho * tvd / 144.0 + friction_above(min(md, geom.bit_md))
+        else:
+            p = ms.static_pressure(tvd, tr.surface_pressure) + friction_above(min(md, geom.bit_md))
         if cuttings is not None and cuttings[1] > 0.0:
             p += cuttings[0] * cuttings[1] * min(tvd, well.md_to_tvd(geom.bit_md)) / 144.0
         if ecd_add_ppg:

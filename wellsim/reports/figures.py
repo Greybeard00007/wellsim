@@ -81,7 +81,7 @@ def window_png(case, q_gpm: float, pull_ft_min: float, run_ft_min: float) -> byt
     ax.plot(pores, tv, color="#B03A2E", lw=1.6, label="pore pressure")
     ax.plot([p + dr.trip.swab_margin for p in pores], tv, color="#E59866", lw=1, ls="--", label="pore + trip margin")
     ax.plot(fracs, tv, color="#1F3A5F", lw=1.6, label="fracture pressure")
-    for lab, vp, q, sty in (("mud weight (static)", 0.0, 0.0, ("k", "-")),
+    for lab, vp, q, sty in (("static mud column (ESD)", 0.0, 0.0, ("k", "-")),
                             (f"ECD at {q_gpm:g} gpm", 0.0, q_gpm / surge.GPM_PER_FT3S, ("#27AE60", "-")),
                             (f"swab EMW at {pull_ft_min:g} ft/min", pull_ft_min / 60.0 * pf, 0.0, ("#8E44AD", ":")),
                             (f"surge EMW at {run_ft_min:g} ft/min", -run_ft_min / 60.0 * pf, 0.0, ("#D35400", ":"))):
@@ -90,7 +90,7 @@ def window_png(case, q_gpm: float, pull_ft_min: float, run_ft_min: float) -> byt
     if well.shoe_md:
         st = well.md_to_tvd(well.shoe_md)
         ax.axhline(st, color="#666", lw=0.8, ls=(0, (2, 2)))
-        ax.text(ax.get_xlim()[0], st, f" shoe {st:,.0f} ft TVD", fontsize=7, va="bottom", color="#444")
+        ax.text(ax.get_xlim()[1], st, f"shoe {st:,.0f} ft TVD ", fontsize=7, va="bottom", ha="right", color="#444")
     ax.invert_yaxis()
     ax.set_xlabel("Equivalent mud weight, ppg")
     ax.set_ylabel("TVD, ft")

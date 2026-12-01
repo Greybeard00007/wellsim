@@ -1121,6 +1121,51 @@ class Options(WellsimModel):
 
 # --- drilling: mud, pressure window, drillstring, tripping (D1) ----------------------
 
+class DensityPoint(WellsimModel):
+    pressure: Annotated[Pressure, Field(gt=0)]
+    temperature: Temperature
+    density: Annotated[MudWeight, Field(gt=0, description="ppg")]
+
+
+class MudPVT(WellsimModel):
+    """Q2: how the mud's density changes downhole. 'constant' keeps the surface weight; 'compositional'
+    builds it from the retort; 'table' fits measured HPHT densities."""
+    mode: Literal["constant", "compositional", "table"] = "constant"
+    oil_fraction: Annotated[float, Field(ge=0, lt=1)] = Field(default=0.0, description="Retort oil, volume fraction")
+    water_fraction: Annotated[float, Field(ge=0, lt=1)] = Field(default=0.0, description="Retort water, volume fraction")
+    water_salinity: Salinity = Field(default=0.0, description="Brine salinity, ppm (OBM: the CaCl2 water phase)")
+    base_oil_sg: Annotated[float, Field(gt=0.6, lt=1.0)] = Field(
+        default=0.80, description="Base-oil specific gravity at 60 degF (warned when defaulted)")
+    base_oil_compressibility: Annotated[float, Field(gt=0, lt=1e-4)] = Field(
+        default=5.0e-6, description="1/psi (MEMORY typical for diesel and mineral oils; warned when defaulted)")
+    base_oil_expansion: Annotated[float, Field(gt=0, lt=5e-3)] = Field(
+        default=4.5e-4, description="1/degF (MEMORY typical; warned when defaulted)")
+    table: Optional[list[DensityPoint]] = Field(default=None, description="Measured density points, mode 'table'")
+
+    @model_validator(mode="after")
+    def _check(self) -> "MudPVT":
+        if self.mode == "compositional" and self.oil_fraction + self.water_fraction >= 1.0:
+            raise ValueError("oil_fraction + water_fraction must leave room for solids (sum below 1)")
+        if self.mode == "compositional" and self.oil_fraction + self.water_fraction <= 0.0:
+            raise ValueError("compositional mud needs the retort oil and/or water fraction")
+        if self.mode == "table" and (not self.table or len(self.table) < 3):
+            raise ValueError("mode 'table' needs at least three measured density points")
+        return self
+
+
+class RheologySet(WellsimModel):
+    temperature: Temperature
+    fann: dict[int, Annotated[float, Field(ge=0)]]
+
+
+class DrillingTemperature(WellsimModel):
+    """Q2: static (geothermal) mud temperature, linear in TVD."""
+    surface: Temperature = Field(default=70.0, description="degF at surface")
+    bottomhole: Temperature = Field(description="degF at the bottom (static formation temperature)")
+    bottomhole_tvd: Optional[Annotated[Length, Field(gt=0)]] = Field(
+        default=None, description="TVD of the bottomhole temperature; None means TD")
+
+
 class DrillingMud(WellsimModel):
     """The drilling fluid. Rheology from viscometer (Fann) readings, fitted to Herschel-Bulkley,
     or from PV/YP (Bingham plastic); exactly one."""
@@ -1134,6 +1179,13 @@ class DrillingMud(WellsimModel):
     fit: Literal["api", "least_squares"] = Field(
         default="api", description="Herschel-Bulkley fit: the API RP 13D three-point fit, or least squares "
         "over every reading")
+    reference_temperature: Optional[Temperature] = Field(
+        default=None, description="Q2: temperature the mud weight was measured at, degF")
+    rheology_temperature: Optional[Temperature] = Field(
+        default=None, description="Q2: temperature of the main viscometer readings, degF")
+    rheology_sets: Optional[list[RheologySet]] = Field(
+        default=None, description="Q2: viscometer readings at other temperatures (interpolated in temperature)")
+    pvt: Optional[MudPVT] = Field(default=None, description="Q2: density against pressure and temperature")
 
     @model_validator(mode="after")
     def _one(self) -> "DrillingMud":
@@ -1234,6 +1286,8 @@ class Drilling(WellsimModel):
     bit: Bit = Field(default_factory=Bit)
     trip: TripSettings = Field(default_factory=TripSettings)
     backream: Optional[BackreamSettings] = None
+    temperature: Optional[DrillingTemperature] = Field(
+        default=None, description="Q2: static mud temperature profile; needed by mud.pvt and rheology_sets")
     eccentricity: Annotated[float, Field(ge=0, lt=1)] = Field(
         default=0.0, description="D4b: pipe offset / (R_hole - R_pipe), 0 concentric to just under 1 on the wall; "
         "applied to every component without its own value. Concentric (0) is warned when defaulted")
