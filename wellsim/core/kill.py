@@ -69,7 +69,8 @@ if TYPE_CHECKING:
 
 __all__ = ["KillFluid", "kill_mass_rate", "mixed_liquid", "injection_md", "static_hold", "blount_soeiinah",
            "outflow_with_kill", "kill_nodal", "min_kill_rate", "kill_analysis", "kill_sweep", "PSI_PER_PPG_FT",
-           "z_inj_state", "residual_minimum", "geothermal_at", "KillSearchError"]
+           "z_inj_state", "residual_minimum", "geothermal_at", "KillSearchError", "shoe_report",
+           "kill_profile_at"]
 
 class KillSearchError(RuntimeError):
     """The kill search returned a rate that is not the answer by its own definition
@@ -363,6 +364,8 @@ def kill_nodal(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: 
     tvd_res = case.well.md_to_tvd(res.depth_md)
 
     def outflow_pwf(pwf: float) -> float:
+        if getattr(ipr, "black_oil", False):
+            return ipr.kill_outflow_pwf(case, pvt, pwf, kill, w_k, md_inj, None, outflows)
         q_g = ipr.rate(pwf)
         q_l = _formation_liquid_rate(case, pwf, q_g)
         if q_g <= 0.0 and q_l <= 0.0 and w_k <= 0.0:
@@ -395,6 +398,11 @@ def _residual_fn(case: "Case", pvt, ipr, kill: KillFluid, w_k: float, md_inj: fl
 
     def f(pwf: float) -> float:
         if pwf in cache:
+            return cache[pwf]
+        if getattr(ipr, "black_oil", False):
+            # M4-4: the oil well's formation stream follows its own IPR (kill_black_oil.py)
+            v = ipr.kill_outflow_pwf(case, pvt, pwf, kill, w_k, md_inj, counter)
+            cache[pwf] = v - pwf
             return cache[pwf]
         q_g = ipr.rate(pwf)
         q_l = _formation_liquid_rate(case, pwf, q_g)
@@ -639,6 +647,8 @@ def z_inj_state(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj:
         return None
     _, p_min = residual_minimum(case, pvt, ipr, kill, q_k_bpm, md_inj, liq_form, counter=counter,
                                 p_start=p_start)
+    if getattr(ipr, "black_oil", False):
+        return ipr.kill_state(case, pvt, p_min, kill, q_k_bpm, md_inj, counter)
     q_g = ipr.rate(p_min)
     q_l = _formation_liquid_rate(case, p_min, q_g)
     rho_l = liq_form.rho_l if liq_form is not None else kill.rho
@@ -697,6 +707,7 @@ def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float
             warnings.append(out["q_k_min"]["note"])
         if temperature is not None:
             _close_arrival_runs(case, pvt, ipr, kill, md_inj, liq_form, out, temperature, warnings)
+    out["shoe"] = shoe_report(case, pvt, ipr, kill, md_inj, liq_form, out, warnings)
     if dk.rate_bpm is not None:
         nodal = kill_nodal(case, pvt, ipr, kill, dk.rate_bpm, md_inj, liq_form, derivatives=True)
         out["at_rate"] = {"q_k_bpm": dk.rate_bpm, "killed": killed(nodal), "nodal": nodal.as_dict()}
@@ -911,3 +922,72 @@ def kill_sweep(case: "Case", pvt, ipr, rho_values, **kw) -> list[dict[str, Any]]
                      "evaluations": a["q_k_min"]["evaluations"], "seconds": a["q_k_min"]["seconds"]})
         q_prev = qm if qm else q_prev
     return rows
+
+
+# --- M4-4: shoe pressure during the kill against fracture pressure --------------------------------
+
+def kill_profile_at(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
+                    liq_form: tp.LiquidProps | None):
+    """(outflow, pwf) at the kill condition: the residual minimiser at q_k (the state the
+    relief-well hydraulics already use, rw-1). None when not evaluable."""
+    if q_k_bpm is None or not math.isfinite(q_k_bpm):
+        return None
+    _, p_min = residual_minimum(case, pvt, ipr, kill, q_k_bpm, md_inj, liq_form)
+    w_k = kill_mass_rate(q_k_bpm, kill.rho)
+    if getattr(ipr, "black_oil", False):
+        out = ipr.kill_outflow(case, pvt, p_min, kill, w_k, md_inj)
+    else:
+        q_g = ipr.rate(p_min)
+        q_l = _formation_liquid_rate(case, p_min, q_g)
+        rho_l = liq_form.rho_l if liq_form is not None else kill.rho
+        out = outflow_with_kill(case, pvt, q_g, tp.liquid_mass_rate_stbd(q_l, rho_l), kill, w_k, md_inj, liq_form,
+                                p_inj_guess=p_min if md_inj >= case.reservoir.depth_md - 1e-6 else None)
+    if out is None or out.profile is None or not out.profile.ok:
+        return None
+    return out, p_min
+
+
+def shoe_report(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_form: tp.LiquidProps | None,
+                kill_out: dict[str, Any], warnings: list[str]) -> dict[str, Any] | None:
+    """M4-4 (docs/M4-design.md): the pressure at the casing shoe during the kill against the
+    fracture pressure there. Two states: DYNAMIC, the blowing well's own pressure at the
+    shoe at q_k_min (residual minimiser, one extra minimum and one outflow call), and STATIC,
+    the kill-fluid column after the kill (p_exit + rho_k TVD_shoe / 144, exact basis). The
+    shoe is the bottom of the deepest casing section; no shoe or no formation strength omits
+    the comparison with a warning, never a default."""
+    from wellsim.core.vlp.march import pressure_at
+
+    md_shoe = case.well.shoe_md
+    p_frac = case.well.fracture_pressure_at_shoe()
+    if md_shoe is None:
+        warnings.append("no casing section, so no shoe: the shoe-pressure check against fracture is omitted")
+        return None
+    if p_frac is None:
+        warnings.append(
+            "well.formation_strength not given: the shoe-pressure check against fracture pressure during the "
+            "kill is omitted (supply lot_emw or fracture_pressure)"
+        )
+        return None
+    tvd_shoe = case.well.md_to_tvd(md_shoe)
+    p_static = case.exit.ambient_pressure + kill.rho * tvd_shoe / 144.0
+    rep: dict[str, Any] = {
+        "md_shoe_ft": md_shoe, "tvd_shoe_ft": tvd_shoe, "p_fracture_psia": p_frac,
+        "p_static_kill_column_psia": p_static, "static_margin_psi": p_frac - p_static,
+        "basis": "fracture from formation_strength at the shoe TVD; static column p_exit + rho_k TVD/144",
+    }
+    q_k = (kill_out.get("q_k_min") or {}).get("q_k_min_bpm")
+    got = kill_profile_at(case, pvt, ipr, kill, q_k, md_inj, liq_form) if q_k else None
+    if got is not None:
+        out, p_min = got
+        p_dyn = float(pressure_at(out.profile, md_shoe))
+        rep.update({"q_k_bpm": q_k, "pwf_psia": p_min, "p_dynamic_psia": p_dyn,
+                    "dynamic_margin_psi": p_frac - p_dyn})
+    margins = [m for m in (rep.get("dynamic_margin_psi"), rep["static_margin_psi"]) if m is not None]
+    rep["ok"] = all(m >= 0.0 for m in margins)
+    if not rep["ok"]:
+        worst = min(margins)
+        warnings.append(
+            f"shoe pressure exceeds the fracture pressure at the shoe ({p_frac:.0f} psia at {tvd_shoe:.0f} ft TVD) "
+            f"by {-worst:.0f} psi during or after the kill: the kill as specified risks breaking down the shoe"
+        )
+    return rep

@@ -294,7 +294,9 @@ def test_make_pvt_black_oil_from_schema(oil_case_dict):
     case = Case.model_validate(oil_case_dict)
     pvt = make_pvt(case.fluid, case.options.correlations)
     assert isinstance(pvt, BlackOilPVT)
-    assert pvt.rs_pb_method == "vasquez_beggs" and pvt.bo_method == "standing"
+    # M4-1: the schema default is Vasquez-Beggs for both (owner decision, docs/M4-design.md 2);
+    # this test set only rs_pb, so bo now comes from the new default (was 'standing')
+    assert pvt.rs_pb_method == "vasquez_beggs" and pvt.bo_method == "vasquez_beggs"
     assert pvt.water_cut == 0.1 and pvt.water_salinity == 50000.0
     st = pvt.state(case.reservoir.pressure, case.reservoir.temperature)
     assert st.rho_o > 0 and st.bw is not None

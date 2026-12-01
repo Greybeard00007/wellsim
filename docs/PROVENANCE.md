@@ -643,3 +643,57 @@ Run before any scoring. Nothing was tuned to either reported column.
 | Why it is separate: `mixture_state` needs `pvt.state(p, t)`, `pvt.gas_sg` and the real-gas thermo departures (cp, Joule-Thomson, sound speed). `AirIdealGas` implements none of those, by design, since it is an ideal-gas path that refuses the hydrocarbon correlations. Routing air through the march would mean giving air a full PVTState-shaped thermo | | COMPUTED. Recorded so the duplication is a known choice rather than an accident. |
 | **Blowout conditions are annular, so the gate's worst regime is the tool's main use case.** The shipped `gas_water_wgr` example is annular at all 125 march points, alpha_g 0.9751 at the sandface and 0.9986 at the choked exit (157.9 psia). G2 gradient MAE is 3.99% (bubble), 5.39% (bubbly), 4.36% (slug/churn) against 18.17% (churn), 61.08% (annular), 54.35% (churn/annular) | | COMPUTED. Re-measured through the march gradient at g2-4; the closeout figures were 3.44 / 5.31 / 4.21 against 28.99 / 61.07 / 88.82. The overall 14.42% must not be quoted as if it applied to a blowout calculation. Note that g2-4 widened the gap: the overall figure improved by a third and the annular figure did not move. |
 | **The annular errors BOUND the downhole error rather than estimate it.** LSU ran air and water at about 14.7 psia, liquid-to-gas density ratio about 832:1. The WGR example is 103:1 at the exit and 5.6:1 at the sandface, a factor of 150. Slip, drift velocity and the distribution parameter all depend on that ratio and all are hardest at the extreme LSU occupies, a near-weightless gas over a heavy film | | COMPUTED. No large-diameter annular data at a downhole density ratio has been read, so nothing here can say what the downhole annular error actually is. |
+
+# M4: black oil (M4-1 to M4-5, 1 Dec 2026)
+
+Sources consulted in this session. FETCHED means a page was read through the fetch tool;
+SEARCH SUMMARY means only a search engine's summary was seen and no page was read, which
+is weaker than FETCHED and is treated as MEMORY for gating.
+
+| Source | What it gave | Status |
+|---|---|---|
+| Harmony Enterprise 2026.1 documentation, "Oil correlations" (ihsenergy.ca, revised 8/10/2026) | Vasquez-Beggs C1/C2/C3 for API <= 30 and > 30 (0.0362/1.0937/25.7240, 0.0178/1.1870/23.9310) and saturated-Bo A1/A2/A3 (4.677e-4/1.751e-5/-1.811e-8, 4.670e-4/1.100e-5/1.337e-9); VB ranges gamma_g 0.511 to 1.351, API 15.3 to 59.5, p 140.7 to 9514.7 | FETCHED, secondary. The equations themselves are images on that page and were not read; only the coefficient tables and ranges. |
+| LSU PVT documentation (creditmonitor.lsu.edu) | nothing: the host does not resolve | NOT READ |
+| Eng-Tips forum post on VB | gamma_gs = gamma_g [1 + 5.912e-5 API T_sep log10(p_sep/114.7)] | SEARCH SUMMARY of a forum post; MEMORY for gating |
+| A search summary of an unnamed emulsion review | Woelflin (1942) mu_e/mu_o = exp(a phi + b phi^2), tight 2.1102/5.2456, medium 1.6691/5.1920, loose 2.4740/2.6672; the summary itself flagged a typo in the printed equation | SEARCH SUMMARY. The MDPI Energies 19(16) 3823 paper was read in-session and does NOT contain Woelflin. NEEDS HAND CHECK. |
+
+## Values (M4)
+
+| Test (file :: function) | Value(s) | Tag | Notes |
+|---|---|---|---|
+| black_oil_m4 :: test_vb_gravity_correction_is_identity_at_reference | gamma_gs = gamma_g at 114.7 psia | COMPUTED | log10(1) = 0 |
+| black_oil_m4 :: test_vb_gravity_correction_direction | above 100 psig raises the gravity | COMPUTED | sign of the log term; the 5.912e-5 is SEARCH SUMMARY |
+| black_oil_m4 :: test_separator_default_is_warned_and_uncorrected | no correction and a warning when separator conditions are missing | COMPUTED | owner decision 2: a defaulted separator is flagged |
+| black_oil_m4 :: test_emulsion_forms | Woelflin pairs; none = volume-weighted; mu_w above inversion | SEARCH SUMMARY (pairs), COMPUTED (forms) | **The pairs cross: loose > tight at phi 0.1, loose > medium at 0.3; tight is highest only above about phi 0.15.** Recorded as a defect of the unverified table and pinned so a corrected table shows. Inversion default 0.6 is SEARCH SUMMARY (viscosity peaks at 40 to 60% WC in the summaries), warned. |
+| black_oil_m4 :: test_oil_props_equals_separate_calls | exact equality | COMPUTED | perf refactor, bit-identical |
+| black_oil_m4 :: test_stream_conserves_mass | (w_g + w_l)/w_total = 1 to 1e-13 | COMPUTED | |
+| black_oil_m4 :: test_stream_split_trends | no free gas above Pb; monotone release below | COMPUTED | |
+| black_oil_m4 :: test_stream_values_pinned | w_g 3.44177, rho_l 50.3825, mu_l 1.72711 at 1500 psia / 190 degF; w_g 5.88364, rho_l 53.7783 at 100 / 150 | COMPUTED regression pins at 1e-6 | |
+| black_oil_m4 :: test_dead_oil_liquid_limit | march 3227.594 psia within 3226.932 to 3227.905 from an independent RK4 (hydrostatic + Colebrook with the oil's Bo and viscosity) at the march's exit and sandface temperatures | COMPUTED | The M4-2 proving check, counterpart of the M3-2 200 gpm liquid limit. The bracket is the 1.1 degF temperature spread, not a fitted tolerance. |
+| black_oil_m4 :: test_oil_ipr_composite_vogel | J = kh/(141.2 Bo mu ln-term); continuity at Pb; q_max = J(p_r - Pb) + J Pb/1.8; saturated q_max = J p_r/1.8 | MEMORY (141.2, Vogel 1968 form, composite form), COMPUTED (identities) | NEEDS HAND CHECK: Vogel (1968) JPT 20(1) 83-92. |
+| black_oil_m4 :: test_black_oil_annulus_example_solves | q_o 35,359.7 stb/d, pwf 3,375.6 psia, choked exit | COMPUTED regression pins at the nodal rate tolerance 1e-3 | illustrative example, not validation |
+| black_oil_m4 :: test_formation_strength_exactly_one / test_shoe_and_fracture_pressure | p_frac = 14.696 + EMW x 7.480519480 x TVD / 144 | COMPUTED | exact basis per the design; the 14.696 makes a gauge EMW absolute |
+| black_oil_m4 :: test_black_oil_kill_example (slow) | q_k_min 7.7006 bbl/min at 12.5 ppg, pinned at the 1% search tolerance; bracket proven by the always-on ks-2 check | COMPUTED | 115 outflow calls, about 140 s |
+| black_oil_m4 :: test_pvt_sensitivity_verdict_logic | ratio 200/2800 under 25% | COMPUTED on a stub solver | criterion 25% owner-confirmed 25 Sep 2026 |
+| pvt_oil :: test_make_pvt_black_oil_from_schema | bo default now 'vasquez_beggs' (was 'standing') | COMPUTED | changed by the owner decision, not a regression |
+| solver :: test_black_oil_solves_since_m4 | replaces test_black_oil_not_implemented | COMPUTED | |
+
+## Equation forms and modelling choices (M4)
+
+| Item | Tag | Notes |
+|---|---|---|
+| Free gas w_g = m_scf [q_o (R_p - R_s) + q_w (R_sw,in - R_sw)], one m_scf for dissolved and free gas | COMPUTED | mass conserved exactly; m_scf is the Z = 1 standard-condition density, as `exit.gas_mass_rate` |
+| Dissolved gas carries the free-gas enthalpy at the same (p, T): heat of solution neglected | design M4-2 | flagged on every black-oil result |
+| 2x2 coefficients a = -F_p/(144 g_c A), b = -F_T/(144 g_c A), e_p = -H_p, e_t = H_T with F the slip momentum flux; F and KE partials by central difference of the local split (1e-4 p, 0.01 degF), rho_g moved on its analytic partials | COMPUTED | reduces to the M3-2 analytic coefficients when the split is constant; the M3 path does not reach this code |
+| Oil-water no-slip, one liquid for the closure; emulsion sets only the transport viscosity | owner decision 4 | |
+| Oil cp default 0.5 Btu/(lbm degF), water cp 1.0 | MEMORY | oil cp warned when defaulted |
+| Rsw of the produced water: McCain at reservoir conditions, released as pressure falls | FETCHED form earlier (pengtools), polynomial MEMORY | extrapolated below 1000 psia with a RangeWarning |
+| Black-oil choke: the singular point of the flashing 2x2 system (homogeneous equilibrium) | COMPUTED | Henry-Fauske not implemented; warned when choked |
+| Shoe: bottom of the deepest 'casing' section; fracture from formation_strength; dynamic shoe pressure at the residual minimiser at q_k_min | design M4-4 | omitted with a warning when either input is missing |
+
+## Still NEEDS HAND CHECK after M4 (adds to the lists above)
+
+- Vasquez-Beggs (1980) JPT 32(6): the equations themselves (coefficients now FETCHED from a secondary), the separator correction and its 5.912e-5, the co and undersaturated viscosity forms, and one published numeric example.
+- Woelflin (1942) or a text that prints the fit: the three coefficient pairs (they cross as given) and an inversion-point basis.
+- Vogel (1968) and the 141.2 field constant.
+- G3 itself: Oudeman and the Norwegian studies are still UNREAD.

@@ -134,7 +134,10 @@ def _static_warnings(case: Case) -> list[str]:
                 "(Crane TP-410, MEMORY)"
             )
     if case.options.correlations.vlp not in (None, [single_phase_gas.NAME]):
-        w.append(f"only {single_phase_gas.NAME!r} is available in M2; requested {case.options.correlations.vlp}")
+        w.append(
+            f"options.correlations.vlp {case.options.correlations.vlp} ignored: the VLP is the single-phase gas "
+            "march for dry gas and the drift-flux march (with mass transfer for black oil) otherwise"
+        )
     return w
 
 
@@ -167,8 +170,10 @@ def build_ipr(case: Case, pvt) -> tuple[GasIPR, str]:
 
 def solve(case: Case) -> Result:
     t0 = time.perf_counter()
+    if case.fluid.type == "black_oil":
+        return _solve_black_oil(case, t0)
     if case.fluid.type != "dry_gas":
-        raise NotImplementedError("black-oil blowout rate lands in M4; M2 solves dry gas only")
+        raise NotImplementedError(f"fluid type {case.fluid.type!r} is not supported")
     opts = case.options
     num = opts.numerics
     res = case.reservoir
@@ -500,3 +505,22 @@ def solve(case: Case) -> Result:
         elapsed_s=time.perf_counter() - t0,
         kill=kill_info,
     )
+
+
+def _solve_black_oil(case: Case, t0: float) -> Result:
+    """M4: black-oil blowout rate (oil IPR, black-oil march with mass transfer) and, when the
+    case asks for it, the dynamic kill of the oil well."""
+    from wellsim.core.solver_black_oil import solve_black_oil
+
+    warnings = _static_warnings(case)
+    with collect_range_warnings() as range_warnings:
+        pvt = make_pvt(case.fluid, case.options.correlations)
+        result = solve_black_oil(case, pvt, [], warnings, t0)
+        if case.dynamic_kill is not None:
+            from wellsim.core.kill_black_oil import kill_analysis_bo
+
+            result.kill = kill_analysis_bo(case, pvt)
+            result.warnings.extend(w for w in result.kill["warnings"] if w not in result.warnings)
+            result.elapsed_s = time.perf_counter() - t0
+    result.range_warnings = [str(w) for w in range_warnings]
+    return result

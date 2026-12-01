@@ -1,0 +1,38 @@
+# Example: vertical black-oil well blowing out through open casing (no string), with a
+# dynamic kill at the sandface and a shoe check against a leak-off EMW.
+# Illustrative numbers only; not a validation case.
+name: black_oil_kill_example
+description: Vertical black-oil blowout up 7 in casing, dynamic kill at the sandface, LOT 14.5 ppg at the shoe.
+reservoir:
+  pressure: 4500 psia
+  temperature: 200 degF
+  depth_md: 9000
+  net_pay: 50
+  permeability: 150
+  wellbore_radius: 0.354
+  drainage_radius: 1500
+  skin: 0
+fluid:
+  type: black_oil
+  oil_api: 32
+  gas_sg: 0.75
+  gor: 600 scf/stb
+  water_cut: 0.2
+  water_salinity: 35000 ppm
+  separator_pressure: 114.7 psia
+  separator_temperature: 80 degF
+  oil_cp: 0.5
+  c_l: 4300
+well:
+  total_depth_md: 9050
+  hole:
+    - {top_md: 0, bottom_md: 8500, id: 6.276, kind: casing}
+    - {top_md: 8500, bottom_md: 9050, id: 6.125, kind: open_hole}
+  formation_strength:
+    lot_emw: 14.5
+flow_path: no_string
+dynamic_kill:
+  rho_k: 12.5
+  mu_k: 15.0
+  sigma: 30
+  c_k: 4900

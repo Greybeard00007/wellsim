@@ -222,6 +222,8 @@ class MixtureState:
     e_t: float  # energy coefficient of T'
     det: float  # 2x2 determinant / cp_mix: the march's singular point is det = 0
     mach_ode: float  # sqrt(1 - det): 1 where the system is singular (the choke criterion)
+    mflux: float = math.nan  # w_g v_g + w_l v_l, lbm ft/s2: the slip momentum flux times area (M4-2)
+    entropy: float = math.nan  # mixture entropy, Btu/(lbm degR); filled by a variable stream only (M4-2)
 
 
 def _gas_state(pvt, p, t):
@@ -235,6 +237,9 @@ def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: fl
     """All mixture properties at (p, t) for the mass rates in ``geom``. ``closure`` defaults
     to the module's CLOSURE (the drift-flux holdup)."""
     closure = CLOSURE if closure is None else closure
+    if getattr(liq, "variable", False):
+        # M4-2: a stream whose phase split depends on (p, T) (black oil with mass transfer)
+        return liq.mixture_state(pvt, p, t, geom, sensitivity=sensitivity, closure=closure)
     st = _gas_state(pvt, p, t)
     th = pvt.thermo(p, t, st)   # st is reused: one Z solve per gradient, as before
     rho_g, mu_g = st.rho_g, st.mu_g
@@ -289,7 +294,7 @@ def mixture_state(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: fl
         regime=hd.regime, rho_m=rho_m, mu_m=mu_m, v_g=v_g, v_l=v_l, c_g=c_g, c_m=c_m, mach=v_m / c_m,
         x_g=x_g, cp_g=cp_g, cp_mix=cp_mix, h_mix=h_mix, ke=ke, h_total=h_mix + ke, alpha_rho=alpha_rho,
         k_kin=k_kin, iterations=hd.iterations, m_coef=m_coef, m_coef_homogeneous=m_coef_homogeneous,
-        a=a, b=b, e_p=e_p, e_t=e_t, det=det, mach_ode=mach_ode,
+        a=a, b=b, e_p=e_p, e_t=e_t, det=det, mach_ode=mach_ode, mflux=w_g * v_g + w_l * v_l,
     )
 
 
@@ -377,7 +382,7 @@ def temperature_from_total_enthalpy_mix(pvt, liq, p, w_g, w_l, geom, h_total, t_
 
     def g_and_dg(t):
         ms = mixture_state(pvt, liq, p, t, w_g, w_l, geom)
-        return ms.h_total - h_total, ms.x_g * ms.cp_g + (1.0 - ms.x_g) * liq.cp_l + ms.k_kin * ms.th.rho_t
+        return ms.h_total - h_total, ms.e_t  # e_t = x_g cp_g + x_l cp_l + K rho_T, same arithmetic
 
     t = t_guess
     for _ in range(30):
@@ -519,14 +524,14 @@ def expansion_mix(pvt, liq, w_g, w_l, geom_large, geom_small, p_large, t_large, 
     expansion: Borda-Carnot with the slip momentum flux w_g v_g + w_l v_l on both sides
     (COMPUTED, M3-2b)."""
     ms_l = mixture_state(pvt, liq, p_large, t_large, w_g, w_l, geom_large, sensitivity=False)
-    rhs = p_large * geom_large.area * 144.0 + (w_g * ms_l.v_g + w_l * ms_l.v_l) / G_C
+    rhs = p_large * geom_large.area * 144.0 + ms_l.mflux / G_C
 
     def residual(p_s):
         try:
             ms = _state_energy(pvt, liq, p_s, w_g, w_l, geom_small, h_total, t_large)
         except (RuntimeError, ValueError, OverflowError, ZeroDivisionError):
             raise ValueError("state outside the gas region")
-        return p_s * geom_large.area * 144.0 + (w_g * ms.v_g + w_l * ms.v_l) / G_C - rhs, ms
+        return p_s * geom_large.area * 144.0 + ms.mflux / G_C - rhs, ms
 
     p_star, t_star = _sonic_or_floor_mix(pvt, liq, w_g, w_l, geom_small, h_total, t_large, p_max)
     f_star, ms_star = residual(p_star)
@@ -550,6 +555,8 @@ def expansion_mix(pvt, liq, w_g, w_l, geom_large, geom_small, p_large, t_large, 
 
 
 def _entropy_mix(pvt, liq, ms: MixtureState) -> float:
+    if getattr(liq, "variable", False):
+        return ms.entropy
     m = M_AIR * pvt.gas_sg
     return ms.x_g * entropy_from_state(pvt, ms.st) / m + (1.0 - ms.x_g) * liq.s_l(ms.t)
 
