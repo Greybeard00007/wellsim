@@ -34,3 +34,13 @@ well-design and well-operations system on ONE well model and ONE UI.
 - Swab / surge is steady state: the mud is incompressible, the pipe rigid, no inertia. The
   peak-to-average pipe speed factor (default 1.5) is an input and is warned when defaulted.
 - Every assumption is a warning on the result, exactly as in the blowout solver.
+
+## Status (1 Dec 2026)
+
+- D1, D2, D3, D5: done (commit 0ea738e).
+- D4 backreaming: done. Concentric helical laminar flow solved exactly (Newtonian decoupling
+  checked), cuttings slip by sphere drag with the transport ratio, cuttings-load sensitivity,
+  four downhole states per depth, a Backreaming page and a backreaming procedure. The field
+  rise of ECD with rotation is an optional MEASURED input, never modelled from nothing.
+- Next candidates: eccentricity (lowers laminar losses), a cuttings-bed model for deviated hole,
+  transient surge, kick tolerance, and a swab/surge validation dataset.

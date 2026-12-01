@@ -78,6 +78,24 @@ def render(case: dict, apply) -> None:
             qmax = F.num(TS, "trip", trip, "max_pump_rate", "Max pump rate, gpm", optional=True)
         with t4:
             stn = F.num(TS, "trip", trip, "station_interval", "Station interval, ft", optional=True)
+        st.markdown("**Backreaming** (pumping, rotating and pulling together)")
+        bk = dr.get("backream") or {}
+        BS = S.BackreamSettings
+        bk_on = st.toggle("Analyse backreaming", value=bool(dr.get("backream")), key=f"dr.bk_on.{rev}")
+        b1, b2, b3, b4 = st.columns(4)
+        with b1:
+            bq = F.num(BS, "bk", bk, "pump_rate", "Pump rate, gpm", optional=True)
+            brpm = F.num(BS, "bk", bk, "rpm", "Rotary speed, rpm", optional=True)
+        with b2:
+            bv = F.num(BS, "bk", bk, "pull_speed", "Pulling speed, ft/min", optional=True)
+            bconc = F.num(BS, "bk", bk, "cuttings_concentration", "Cuttings load, vol fraction", optional=True,
+                          fmt="%.3f")
+        with b3:
+            bd = F.num(BS, "bk", bk, "cuttings_diameter", "Cuttings size, in", optional=True, fmt="%.3f")
+            bsg = F.num(BS, "bk", bk, "cuttings_sg", "Cuttings SG", optional=True, fmt="%.2f")
+        with b4:
+            brot = F.num(BS, "bk", bk, "rotation_ecd_increase", "Measured rotation ECD rise, ppg", optional=True,
+                         fmt="%.2f")
         if st.form_submit_button("Apply", icon=":material/check:", type="primary"):
             if not on:
                 case["drilling"] = None
@@ -96,4 +114,10 @@ def render(case: dict, apply) -> None:
                                        "station_interval": stn}.items() if v is not None}
                 case["drilling"] = {"mud": m, "window": window, "string": string,
                                     "bit": {"float_valve": flt, "tfa": tfa}, "trip": t}
+                if bk_on:
+                    case["drilling"]["backream"] = {k: v for k, v in {
+                        "pump_rate": bq if bq is not None else 400.0, "rpm": brpm if brpm is not None else 60.0,
+                        "pull_speed": bv if bv is not None else 15.0, "cuttings_concentration": bconc,
+                        "cuttings_diameter": bd, "cuttings_sg": bsg, "rotation_ecd_increase": brot,
+                    }.items() if v is not None}
             apply(case, "Drilling")

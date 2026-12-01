@@ -1112,12 +1112,32 @@ class TripSettings(WellsimModel):
         default=14.696, description="psia at the flowline (atmospheric for a surface stack)")
 
 
+class BackreamSettings(WellsimModel):
+    """D4: pumping, rotating and pulling at the same time. The rotation effect on friction is solved
+    for a concentric annulus (it LOWERS friction there); the field rise in ECD with rotation is
+    an optional measured input, never invented."""
+    pump_rate: Annotated[float, Field(gt=0)] = Field(description="gpm while backreaming")
+    rpm: Annotated[float, Field(ge=0)] = Field(description="Rotary speed, rpm")
+    pull_speed: Annotated[float, Field(gt=0)] = Field(description="Average pulling speed while backreaming, ft/min")
+    cuttings_diameter: Annotated[float, Field(gt=0)] = Field(
+        default=0.25, description="in; equivalent sphere diameter of the cuttings (warned when defaulted)")
+    cuttings_sg: Annotated[float, Field(gt=1.0, lt=5.0)] = Field(
+        default=2.6, description="Cuttings specific gravity (warned when defaulted)")
+    cuttings_concentration: Annotated[float, Field(ge=0, lt=0.3)] = Field(
+        default=0.0, description="Volume fraction of cuttings assumed in the annulus while backreaming. Nothing "
+        "here predicts it; the result also shows the ECD at 1, 3 and 5%")
+    rotation_ecd_increase: Optional[Annotated[float, Field(ge=0)]] = Field(
+        default=None, description="ppg: a MEASURED increase of ECD with rotation (PWD or offset data) added on top "
+        "of the concentric model; None adds nothing and says so")
+
+
 class Drilling(WellsimModel):
     mud: DrillingMud
     window: list[WindowPoint] = Field(min_length=1, description="Pore / fracture window by TVD")
     string: list[DrillstringComponent] = Field(min_length=1, description="From the bit upward")
     bit: Bit = Field(default_factory=Bit)
     trip: TripSettings = Field(default_factory=TripSettings)
+    backream: Optional[BackreamSettings] = None
 
     @model_validator(mode="after")
     def _check(self) -> "Drilling":

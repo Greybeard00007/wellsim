@@ -45,3 +45,10 @@ drilling:
     peak_factor: 1.5
     practical_pull_speed: 45
     station_interval: 1000
+  backream:
+    pump_rate: 450
+    rpm: 80
+    pull_speed: 15
+    cuttings_diameter: 0.25
+    cuttings_sg: 2.6
+    cuttings_concentration: 0.02

@@ -725,3 +725,22 @@ API RP 13D worked examples for the friction side.
 by the machine's application-control policy (persistent, unlike the earlier transient scipy block).
 Word output is written with the standard library (`reports/docx_writer.py`) and was confirmed to
 open in Word (4 pages, 8 tables, 1 picture) through COM.
+
+## D4: backreaming (1 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| backream :: test_newtonian_rotation_decouples_exactly | G with rotation = G without, 1e-8 | COMPUTED | a linear fluid's axial and tangential flows are independent; the helical solver must reproduce that |
+| backream :: test_no_rotation_is_the_exact_laminar_solution | identical | COMPUTED | |
+| backream :: test_rotation_lowers_concentric_friction_for_shear_thinning_mud | monotone decrease 0 to 200 rpm | COMPUTED | the CONCENTRIC physics; field ECD usually rises with rotation (eccentricity, whirl, cuttings), which this model does not contain and the result says so |
+| backream :: test_helical_quadrature_against_a_fine_grid | 400-point Gauss vs 1e5 midpoints, 1e-6 | COMPUTED | measured 9e-8 |
+| backream :: test_slip_velocity_stokes_limit | Stokes g d^2 drho/(18 mu) with the Schiller-Naumann correction | COMPUTED | Schiller-Naumann C_d = 24/Re (1 + 0.15 Re^0.687), 0.44 above Re 1000: MEMORY |
+| backream :: test_suspension_number | Y = tau_y / (g d drho) | COMPUTED | threshold 0.048 (Beris et al. 1985): MEMORY |
+| backream :: test_backream_example | static 12.50, pump-out > static, held >= pulling, cuttings sensitivity rising; held EMW at TD 13.20 ppg | COMPUTED | illustrative example |
+| Transport-ratio flag 0.5 | rule of thumb | MEMORY | an indicator, not a criterion |
+| Particle shear rate V/d for the apparent viscosity | modelling choice | MEMORY | |
+| Cuttings load | input, sensitivity at 1, 3, 5% | owner input | nothing here predicts the backreaming cuttings generation rate |
+| Rotation outside laminar flow | not applied, counted and warned | COMPUTED | the helical solution is laminar only |
+
+**Not validated:** no backreaming or rotating-ECD dataset has been read. Candidates: PWD
+field data with rotation, Hemphill and Ravi, Ahmed and Miska (rotation in eccentric annuli).
