@@ -9,6 +9,7 @@ import io
 import math
 
 from wellsim.reports.document import (Bullets, Callout, Document, Image, Para, Section, SignOff, Steps, Table)
+from wellsim.reports.figures import schematic_png, window_png
 
 __all__ = ["trip_out_procedure", "kill_procedure", "backream_procedure"]
 
@@ -100,6 +101,10 @@ def trip_out_procedure(case, sched: dict) -> Document:
         Table(["TVD, ft", "Pore, ppg EMW", "Fracture, ppg EMW"],
               [[_f(w.tvd), f"{w.pore_emw:.2f}", f"{w.frac_emw:.2f}"] for w in dr.window], widths=[1, 1, 1],
               caption="Pore and fracture pressure used for the limits (linear in TVD between points)."),
+        Image(schematic_png(case), "Well schematic as modelled.", 3.0),
+        Image(window_png(case, dr.backream.pump_rate if dr.backream else 400.0, tr.practical_pull_speed, 90.0),
+              "Pressure window with the static mud weight, circulating ECD, and the swab EMW at the practical "
+              "pulling speed and the surge EMW at 90 ft/min (bit on bottom, peak speeds).", 6.0),
     ]))
     sched_rows, hl = [], []
     for i, r in enumerate(rows):

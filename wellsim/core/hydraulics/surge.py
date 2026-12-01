@@ -109,9 +109,9 @@ def build_geometry(well, drilling, bit_md: float) -> Geometry:
         comp = next((c for c in comps if c[0] - 1e-9 <= mid <= c[1] + 1e-9), None)
         if comp is None:
             continue
-        if comp[4] >= hole.id:
+        if comp[4] >= hole.flow_id:
             raise ValueError(f"tool joint / pipe OD {comp[4]} in does not fit hole ID {hole.id} in at {mid:,.0f} ft")
-        out.append(Interval(a, b, hole.id, comp[2], comp[3], comp[4], comp[5], comp[6]))
+        out.append(Interval(a, b, hole.flow_id, comp[2], comp[3], comp[4], comp[5], comp[6]))
     shoe = well.shoe_md or 0.0
     return Geometry(bit_md, out, shoe, well.total_depth_md, warnings)
 
@@ -208,11 +208,15 @@ def _window(drilling, tvd: float, warns: list[str]) -> tuple[float, float]:
     w = drilling.window
     if tvd <= w[0].tvd:
         if tvd < w[0].tvd - 1.0 and len(w) > 1:
-            warns.append(f"the pressure window starts at {w[0].tvd:,.0f} ft TVD; shallower points use its first value")
+            msg = f"the pressure window starts at {w[0].tvd:,.0f} ft TVD; shallower points use its first value"
+            if msg not in warns:
+                warns.append(msg)
         return w[0].pore_emw, w[0].frac_emw
     if tvd >= w[-1].tvd:
         if tvd > w[-1].tvd + 1.0:
-            warns.append(f"the pressure window ends at {w[-1].tvd:,.0f} ft TVD; deeper points use its last value")
+            msg = f"the pressure window ends at {w[-1].tvd:,.0f} ft TVD; deeper points use its last value"
+            if msg not in warns:
+                warns.append(msg)
         return w[-1].pore_emw, w[-1].frac_emw
     for a, b in zip(w, w[1:]):
         if a.tvd <= tvd <= b.tvd:

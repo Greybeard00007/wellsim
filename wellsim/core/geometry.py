@@ -103,12 +103,12 @@ def flow_path_segments(well: "Well", flow_path: str, bottom_md: float) -> list[F
         string = _section_at(well.string, mid) if well.string else None
         d_o, d_i = 0.0, 0.0
         if flow_path == "no_string" or string is None:
-            d_hyd, area, rough = hole.id, circular_area(hole.id), hole.roughness
+            d_hyd, area, rough = hole.flow_id, circular_area(hole.flow_id), hole.roughness
             conduit = f"{hole.kind} {hole.id:g} in"
         elif flow_path == "annulus":
-            d_o, d_i = hole.id, string.od
-            d_hyd = hole.id - string.od
-            area = circular_area(hole.id) - circular_area(string.od)
+            d_o, d_i = hole.flow_id, string.od
+            d_hyd = hole.flow_id - string.od
+            area = circular_area(hole.flow_id) - circular_area(string.od)
             rough = max(hole.roughness, string.roughness)
             conduit = f"annulus {hole.id:g} x {string.od:g} in"
         elif flow_path in ("drillstring", "tubing"):

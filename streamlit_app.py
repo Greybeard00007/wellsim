@@ -39,6 +39,7 @@ page = st.navigation(
             st.Page("wellsim/ui/app_pages/kill.py", title="Dynamic kill", icon=":material/water_drop:"),
         ],
         "Drilling": [
+            st.Page("wellsim/ui/app_pages/well_design.py", title="Well design", icon=":material/stacked_line_chart:"),
             st.Page("wellsim/ui/app_pages/tripping.py", title="Tripping and pump-out", icon=":material/swap_vert:"),
             st.Page("wellsim/ui/app_pages/backreaming.py", title="Backreaming", icon=":material/rotate_right:"),
         ],

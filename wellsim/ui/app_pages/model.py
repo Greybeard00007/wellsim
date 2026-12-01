@@ -206,11 +206,15 @@ with tabs[3]:
                 help="The shoe is the bottom of the deepest 'casing' hole section. Used for the shoe-pressure "
                      "check during and after a dynamic kill.")
         with c2:
-            st.markdown("**Survey** (MD, TVD stations from surface; ignored for a vertical well)")
+            st.markdown("**Survey** from surface: MD with inclination and azimuth (TVD by minimum curvature), "
+                        "or MD with TVD only. Ignored for a vertical well.")
             survey = F.table("survey", w.get("survey") or [{"md": 0.0, "tvd": 0.0}, {"md": td, "tvd": td}], {
                 "md": st.column_config.NumberColumn("MD, ft", min_value=0.0, format="%.1f"),
-                "tvd": st.column_config.NumberColumn("TVD, ft", min_value=0.0, format="%.1f"),
-            }, height=180)
+                "inc": st.column_config.NumberColumn("Inc, deg", min_value=0.0, max_value=120.0, format="%.2f"),
+                "azi": st.column_config.NumberColumn("Azi, deg", min_value=0.0, max_value=359.99, format="%.2f"),
+                "tvd": st.column_config.NumberColumn("TVD, ft (computed when Inc is given)", min_value=0.0,
+                                                     format="%.1f"),
+            }, height=220)
         st.markdown("**Hole: casing, liner and open hole** (contiguous from surface to TD)")
         hole = F.table("hole", w.get("hole"), {
             "top_md": st.column_config.NumberColumn("Top, ft MD", format="%.1f"),
@@ -219,6 +223,7 @@ with tabs[3]:
             "kind": st.column_config.SelectboxColumn("Kind", options=["casing", "liner", "open_hole"],
                                                      default="casing"),
             "roughness": st.column_config.NumberColumn("Roughness, in (blank = default)", format="%.5f"),
+            "caliper": st.column_config.NumberColumn("Caliper, in (blank = gauge)", format="%.3f"),
         })
         st.markdown("**String: drillpipe or tubing** (contiguous from surface; leave empty for no string)")
         string = F.table("string", w.get("string"), {
@@ -232,6 +237,12 @@ with tabs[3]:
             for s in string:
                 if s.get("roughness") is None:
                     s.pop("roughness", None)
+            if any(r.get("inc") is not None for r in survey):
+                for r in survey:  # recomputed by minimum curvature on validation
+                    r["tvd"] = None
+            for h_ in hole:
+                if h_.get("caliper") is None:
+                    h_.pop("caliper", None)
             w.update({
                 "total_depth_md": td,
                 "survey": None if vertical else survey,

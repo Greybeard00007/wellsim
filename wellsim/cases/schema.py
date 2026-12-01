@@ -288,8 +288,31 @@ class DynamicKill(WellsimModel):
 # --- well -----------------------------------------------------------------------
 
 class SurveyPoint(WellsimModel):
+    """A survey station: MD with either TVD, or inclination and azimuth (degrees) from which
+    TVD is computed by minimum curvature. A station may carry both; they must then agree."""
     md: Annotated[Length, Field(ge=0)]
-    tvd: Annotated[Length, Field(ge=0)]
+    tvd: Optional[Annotated[Length, Field(ge=0)]] = None
+    inc: Optional[Annotated[float, Field(ge=0, le=120)]] = Field(default=None, description="Inclination, degrees")
+    azi: Optional[Annotated[float, Field(ge=0, lt=360)]] = Field(default=None, description="Azimuth, degrees")
+
+
+def _unit(inc_deg: float, azi_deg: float) -> np.ndarray:
+    i, a = np.radians(inc_deg), np.radians(azi_deg)
+    return np.array([np.sin(i) * np.cos(a), np.sin(i) * np.sin(a), np.cos(i)])  # north, east, down
+
+
+def _arc(t1: np.ndarray, t2: np.ndarray, length: float, s: float) -> np.ndarray:
+    """Displacement after arc length ``s`` along the minimum-curvature arc of ``length`` from
+    direction t1 to t2: (L/beta)(sin(theta) t1 + (1 - cos(theta)) n), theta = beta s / L, n the
+    unit normal toward t2 in their plane. At s = L this is (L/2) RF (t1 + t2), RF = (2/beta) tan(beta/2),
+    the textbook minimum-curvature station step (COMPUTED identity, tested)."""
+    c = float(np.clip(t1 @ t2, -1.0, 1.0))
+    beta = float(np.arccos(c))
+    if beta < 1e-9:
+        return s * t1
+    nvec = (t2 - c * t1) / np.sin(beta)
+    th = beta * s / length
+    return (length / beta) * (np.sin(th) * t1 + (1.0 - np.cos(th)) * nvec)
 
 
 class HoleSection(WellsimModel):
@@ -298,6 +321,9 @@ class HoleSection(WellsimModel):
     bottom_md: Annotated[Length, Field(gt=0)]
     id: Annotated[Diameter, Field(gt=0)]
     kind: Literal["casing", "liner", "open_hole"] = "casing"
+    caliper: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
+        default=None, description="Measured (caliper) or estimated hole diameter, in, used for the flow area "
+        "instead of id; a washout lowers annular friction and velocity. None means id (gauge hole)")
     roughness: Optional[Annotated[Diameter, Field(ge=0)]] = Field(
         default=None, description="None -> steel default, or open-hole default for kind=open_hole"
     )
@@ -309,6 +335,11 @@ class HoleSection(WellsimModel):
         if self.roughness is None:
             self.roughness = OPEN_HOLE_ROUGHNESS_IN if self.kind == "open_hole" else STEEL_ROUGHNESS_IN
         return self
+
+    @property
+    def flow_id(self) -> float:
+        """The diameter the flow sees: the caliper when given, else the nominal id."""
+        return self.caliper if self.caliper is not None else self.id
 
 
 class StringSection(WellsimModel):
@@ -391,13 +422,75 @@ class Well(WellsimModel):
         return 14.696 + fs.lot_emw * LBM_PER_FT3_PER_PPG * self.md_to_tvd(md) / 144.0
 
     def md_to_tvd(self, md: float) -> float:
-        """TVD at a measured depth. Vertical well: identity. Otherwise linear interpolation
-        between survey stations (minimum curvature lands with geometry.py in M2)."""
+        """TVD at a measured depth. Vertical well: identity. A survey with inclinations: along the
+        minimum-curvature arc between stations (exact for the arc, not a chord). A survey of
+        MD/TVD pairs only: linear between stations, as before."""
         if self.survey is None:
             return float(md)
-        mds = [p.md for p in self.survey]
-        tvds = [p.tvd for p in self.survey]
-        return float(np.interp(md, mds, tvds))
+        if self.survey[0].inc is None:
+            mds = [p.md for p in self.survey]
+            tvds = [p.tvd for p in self.survey]
+            return float(np.interp(md, mds, tvds))
+        sv = self.survey
+        if md <= sv[0].md:
+            return float(sv[0].tvd + (md - sv[0].md) * np.cos(np.radians(sv[0].inc)))
+        for a, b in zip(sv, sv[1:]):
+            if md <= b.md:
+                ta, tb = _unit(a.inc, a.azi or 0.0), _unit(b.inc, b.azi or 0.0)
+                return float(a.tvd + _arc(ta, tb, b.md - a.md, md - a.md)[2])
+        last = sv[-1]
+        return float(last.tvd + (md - last.md) * np.cos(np.radians(last.inc)))
+
+    def inclination_at(self, md: float) -> float:
+        """Inclination (degrees) at a measured depth: from the survey's own inclinations when it
+        has them, else from the TVD slope between stations."""
+        if self.survey is None:
+            return 0.0
+        sv = self.survey
+        if sv[0].inc is not None:
+            for a, b in zip(sv, sv[1:]):
+                if md <= b.md:
+                    ta, tb = _unit(a.inc, a.azi or 0.0), _unit(b.inc, b.azi or 0.0)
+                    c = float(np.clip(ta @ tb, -1.0, 1.0))
+                    beta = float(np.arccos(c))
+                    if beta < 1e-9:
+                        return float(a.inc)
+                    th = beta * (md - a.md) / (b.md - a.md)
+                    nvec = (tb - c * ta) / np.sin(beta)
+                    t = np.cos(th) * ta + np.sin(th) * nvec
+                    return float(np.degrees(np.arccos(np.clip(t[2], -1.0, 1.0))))
+            return float(sv[-1].inc)
+        for a, b in zip(sv, sv[1:]):
+            if md <= b.md:
+                return float(np.degrees(np.arccos(np.clip((b.tvd - a.tvd) / (b.md - a.md), -1.0, 1.0))))
+        return 0.0
+
+    @model_validator(mode="after")
+    def _survey_tvd(self) -> "Well":
+        """Minimum-curvature TVD for a survey given by inclination (and azimuth)."""
+        sv = self.survey
+        if not sv:
+            return self
+        has_inc = [p.inc is not None for p in sv]
+        if any(has_inc) and not all(has_inc):
+            raise ValueError("survey: give inclination on every station or on none")
+        if not any(has_inc):
+            if any(p.tvd is None for p in sv):
+                raise ValueError("survey: every station needs tvd, or inclination and azimuth")
+            return self
+        z = 0.0 if sv[0].tvd is None else sv[0].tvd
+        computed = [z]
+        for a, b in zip(sv, sv[1:]):
+            z += float(_arc(_unit(a.inc, a.azi or 0.0), _unit(b.inc, b.azi or 0.0), b.md - a.md, b.md - a.md)[2])
+            computed.append(z)
+        for p, t in zip(sv, computed):
+            if p.tvd is not None and abs(p.tvd - t) > 1.0:
+                raise ValueError(f"survey station at {p.md:g} ft MD: tvd {p.tvd:g} disagrees with the minimum-"
+                                 f"curvature value {t:.1f} from its inclinations")
+            p.tvd = t
+            if p.azi is None:
+                p.azi = 0.0
+        return self
 
     @model_validator(mode="after")
     def _check(self) -> "Well":
