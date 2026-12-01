@@ -1,0 +1,36 @@
+# Drilling hydraulics, tripping and procedures: design record
+
+Decided 1 Dec 2026 (owner, chat). wellsim grows from a blowout / dynamic-kill tool into a
+well-design and well-operations system on ONE well model and ONE UI.
+
+## Owner decisions
+
+1. **Home: inside wellsim.** Useful code from `well_control_calcs` (Bingham / power-law
+   rheology, kill-planner procedures) and `kill_sheet` (Burkhardt trip-speed sheet) is reused
+   only where it meets wellsim's provenance rules; nothing is imported unverified.
+2. **First capability: swab / surge and the pump-out-of-hole decision**, then backreaming,
+   then the procedure generator, then transient surge and kick tolerance.
+3. **Procedures as PDF and Word (.docx).**
+
+## Scope by phase
+
+| Phase | Deliverable | Basis |
+|---|---|---|
+| D1 | `drilling` case block: mud (viscometer readings), pore / fracture window by TVD, drillstring and BHA with tool joints, bit and float, trip settings | inputs only |
+| D2 | Hydraulics engine: Herschel-Bulkley fit from Fann readings; laminar slot (annulus) and pipe flow solved EXACTLY from the momentum balance with a moving wall; turbulent friction on the generalised Reynolds number | derivation (COMPUTED) for laminar; turbulence correlation MEMORY until checked |
+| D3 | Steady-state swab / surge along the string, closed or open end, pumps on or off; trip-speed schedule stand by stand against pore + trip margin and fracture - margin over the whole open hole; pump-out decision and pump-rate window | built on D2 |
+| D4 | Backreaming: pump + pull + rotate; rotation correction and cuttings-load indicators, labelled empirical | MEMORY correlations, flagged |
+| D5 | Procedure generator: PDF and Word, cover, well data, assumptions, trip and pump-out schedules, kill pump schedule, charts, sign-off | formatting |
+| D6 | Transient surge (compressibility, pipe elasticity, inertia) and kick tolerance (gas migration) | later |
+
+## Modelling choices recorded now
+
+- Laminar flow is solved from the equations, not from a correlation: in the slot
+  representation of the annulus (width pi (D_o + D_i)/2, gap (D_o - D_i)/2) the shear stress is
+  linear across the gap, tau = tau_0 - G y, and the Herschel-Bulkley law integrates in closed
+  form, so the velocity profile, the clinging effect of the moving pipe and the plug are all
+  exact for that geometry. The pipe bore is the same in cylindrical form. Eccentricity and the
+  slot approximation's error at small diameter ratios are corrections on top, stated.
+- Swab / surge is steady state: the mud is incompressible, the pipe rigid, no inertia. The
+  peak-to-average pipe speed factor (default 1.5) is an input and is warned when defaulted.
+- Every assumption is a warning on the result, exactly as in the blowout solver.

@@ -89,6 +89,21 @@ if rw:
     for n in rw.get("notes", []):
         st.caption(n)
 
+st.subheader("Kill procedure", anchor=False)
+from wellsim.reports.document import to_docx, to_pdf  # noqa: E402
+from wellsim.reports.procedures import kill_procedure  # noqa: E402
+
+_doc = kill_procedure(case, res)
+with st.container(horizontal=True):
+    st.download_button("Kill procedure (PDF)", to_pdf(_doc), file_name=f"{case.name}_kill_procedure.pdf",
+                       mime="application/pdf", icon=":material/picture_as_pdf:", type="primary")
+    st.download_button("Kill procedure (Word)", to_docx(_doc), file_name=f"{case.name}_kill_procedure.docx",
+                       mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                       icon=":material/description:")
+if case.dynamic_kill.rate_bpm is None:
+    st.caption("No design rate is set, so the procedure says the operator must choose the margin over the "
+               "minimum. Set it under Build the case > Kill > Also test this kill rate.")
+
 st.subheader("Blowout rate for this case", anchor=False)
 V.rate_metrics(res)
 V.messages(res.warnings, res.notes, res.range_warnings)

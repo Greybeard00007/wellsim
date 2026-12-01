@@ -1026,6 +1026,110 @@ class Options(WellsimModel):
     numerics: Numerics = Field(default_factory=Numerics)
 
 
+# --- drilling: mud, pressure window, drillstring, tripping (D1) ----------------------
+
+class DrillingMud(WellsimModel):
+    """The drilling fluid. Rheology from viscometer (Fann) readings, fitted to Herschel-Bulkley,
+    or from PV/YP (Bingham plastic); exactly one."""
+    density: Annotated[MudWeight, Field(ge=MIN_KILL_FLUID_PPG, le=MAX_KILL_FLUID_PPG,
+                                        description="Mud weight, ppg")]
+    fann: Optional[dict[int, Annotated[float, Field(ge=0)]]] = Field(
+        default=None, description="Viscometer dial readings by rpm, e.g. {600: 62, 300: 40, 200: 32, 100: 23, "
+        "6: 8, 3: 7}; the API fit needs 600, 300, 6 and 3")
+    pv: Optional[Annotated[float, Field(gt=0)]] = Field(default=None, description="Plastic viscosity, cp")
+    yp: Optional[Annotated[float, Field(ge=0)]] = Field(default=None, description="Yield point, lbf/100 ft2")
+    fit: Literal["api", "least_squares"] = Field(
+        default="api", description="Herschel-Bulkley fit: the API RP 13D three-point fit, or least squares "
+        "over every reading")
+
+    @model_validator(mode="after")
+    def _one(self) -> "DrillingMud":
+        has_fann = self.fann is not None
+        has_b = self.pv is not None or self.yp is not None
+        if has_fann == has_b:
+            raise ValueError("mud needs exactly one of: fann readings, or pv and yp")
+        if has_b and (self.pv is None or self.yp is None):
+            raise ValueError("mud needs both pv and yp")
+        return self
+
+
+class WindowPoint(WellsimModel):
+    tvd: Annotated[Length, Field(ge=0)]
+    pore_emw: Annotated[MudWeight, Field(gt=0, description="Pore pressure, ppg EMW")]
+    frac_emw: Annotated[MudWeight, Field(gt=0, description="Fracture pressure, ppg EMW")]
+
+    @model_validator(mode="after")
+    def _order(self) -> "WindowPoint":
+        if self.frac_emw <= self.pore_emw:
+            raise ValueError(f"fracture EMW must exceed pore EMW at {self.tvd} ft TVD")
+        return self
+
+
+class DrillstringComponent(WellsimModel):
+    """One component of the drillstring, listed from the BIT UPWARD. Tool joints are averaged
+    over the joint length (body and joint carry the same mass rate and add their losses)."""
+    name: str = ""
+    length: Optional[Annotated[Length, Field(gt=0)]] = Field(
+        default=None, description="ft; None on the TOP component only means 'to surface'")
+    od: Annotated[Diameter, Field(gt=0)]
+    id: Annotated[Diameter, Field(gt=0)]
+    tool_joint_od: Optional[Annotated[Diameter, Field(gt=0)]] = None
+    tool_joint_length: Annotated[Length, Field(ge=0)] = Field(default=0.0, description="ft per joint")
+    joint_length: Annotated[Length, Field(gt=0)] = Field(default=31.0, description="ft per joint")
+
+    @model_validator(mode="after")
+    def _check(self) -> "DrillstringComponent":
+        if self.id >= self.od:
+            raise ValueError(f"component {self.name!r}: id must be smaller than od")
+        if self.tool_joint_od is not None and self.tool_joint_od < self.od:
+            raise ValueError(f"component {self.name!r}: tool joint od below body od")
+        if self.tool_joint_length > self.joint_length:
+            raise ValueError(f"component {self.name!r}: tool joint longer than the joint")
+        return self
+
+
+class Bit(WellsimModel):
+    float_valve: bool = Field(default=True, description="A float in the string makes the pipe closed-ended "
+                              "when the pumps are off (all displacement goes up the annulus)")
+    tfa: Optional[Annotated[float, Field(gt=0)]] = Field(default=None, description="Total flow area, in2")
+
+
+class TripSettings(WellsimModel):
+    swab_margin: Annotated[float, Field(ge=0)] = Field(
+        default=0.3, description="ppg EMW kept above pore pressure while pulling (trip margin)")
+    surge_margin: Annotated[float, Field(ge=0)] = Field(
+        default=0.3, description="ppg EMW kept below fracture pressure while running in")
+    stand_length: Annotated[Length, Field(gt=0)] = 93.0
+    peak_factor: Annotated[float, Field(ge=1.0)] = Field(
+        default=1.5, description="Peak / average pipe speed within a stand; the limits apply to the peak")
+    practical_pull_speed: Annotated[float, Field(gt=0)] = Field(
+        default=30.0, description="ft/min average: the slowest pulling speed the rig will hold; below it the "
+        "schedule says pump out of the hole")
+    max_pump_rate: Annotated[float, Field(gt=0)] = Field(default=600.0, description="gpm available to pump out")
+    station_interval: Annotated[Length, Field(gt=0)] = Field(
+        default=500.0, description="ft MD between bit depths in the schedule (plus the shoe and TD)")
+    surface_pressure: Annotated[float, Field(gt=0)] = Field(
+        default=14.696, description="psia at the flowline (atmospheric for a surface stack)")
+
+
+class Drilling(WellsimModel):
+    mud: DrillingMud
+    window: list[WindowPoint] = Field(min_length=1, description="Pore / fracture window by TVD")
+    string: list[DrillstringComponent] = Field(min_length=1, description="From the bit upward")
+    bit: Bit = Field(default_factory=Bit)
+    trip: TripSettings = Field(default_factory=TripSettings)
+
+    @model_validator(mode="after")
+    def _check(self) -> "Drilling":
+        for c in self.string[:-1]:
+            if c.length is None:
+                raise ValueError("only the top drillstring component may omit its length (to surface)")
+        tvds = [w.tvd for w in self.window]
+        if tvds != sorted(tvds):
+            raise ValueError("window points must be in increasing TVD")
+        return self
+
+
 # --- case -----------------------------------------------------------------------
 
 class Case(WellsimModel):
@@ -1068,6 +1172,11 @@ class Case(WellsimModel):
         default=None,
         description="mc-1: forward Monte Carlo on blowout rate, static-hold mud weight and kill rate. The "
         "forward solve ignores it; core/montecarlo.py runs it",
+    )
+    drilling: Optional[Drilling] = Field(
+        default=None,
+        description="D1: mud, pore/fracture window, drillstring and trip settings for swab / surge, the trip "
+        "schedule and the pump-out decision (core/hydraulics). The blowout solve ignores it",
     )
     options: Options = Field(default_factory=Options)
 

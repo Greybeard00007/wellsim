@@ -38,6 +38,9 @@ page = st.navigation(
             st.Page("wellsim/ui/app_pages/blowout.py", title="Blowout rate", icon=":material/local_fire_department:"),
             st.Page("wellsim/ui/app_pages/kill.py", title="Dynamic kill", icon=":material/water_drop:"),
         ],
+        "Drilling": [
+            st.Page("wellsim/ui/app_pages/tripping.py", title="Tripping and pump-out", icon=":material/swap_vert:"),
+        ],
         "Studies": [
             st.Page("wellsim/ui/app_pages/sweep.py", title="Parameter sweep", icon=":material/tune:"),
             st.Page("wellsim/ui/app_pages/pvt_sensitivity.py", title="PVT sensitivity", icon=":material/science:"),

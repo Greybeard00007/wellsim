@@ -35,6 +35,11 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   inverse.py           inverse mode: kh from an observed rate, p_r from SIWHP (observed block)
   montecarlo.py        mc-1: forward Monte Carlo on rate, static-hold mud weight, kill rate (mc block)
   numerics.py          own brent()/bracket (no scipy in the solver path)
+  hydraulics/          D2-D3: rheology.py (Herschel-Bulkley, Fann fit), laminar.py (EXACT slot/pipe flow
+                       with a moving wall), flow.py (turbulence blend), surge.py (swab/surge, trip schedule,
+                       pump-out window)
+wellsim/reports/      D5: document.py (one model, PDF via reportlab), docx_writer.py (Word with stdlib only:
+                       lxml is blocked on this box), procedures.py (trip-out and kill procedures)
 wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml and mc_wgr.json
 wellsim/validation/    g2_lsu.py: the LSU PERTT gate, point values against Table A.1
 wellsim/tests/         pytest; every expected value carries a provenance tag
@@ -129,7 +134,16 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-**M4 (black oil), 1 Dec 2026, UNCOMMITTED on top of `bad2609` until the owner says commit.**
+**Drilling (D1-D5), 1 Dec 2026, UNCOMMITTED until the owner says commit.** Owner wants one system:
+well design, swab/surge, pump-out-of-hole, backreaming, dynamic kill, professional procedures
+(`docs/drilling-design.md`). Landed: the `drilling` case block (mud with Fann readings or PV/YP,
+pore/frac window, drillstring with tool joints, bit/float, trip settings), the exact laminar
+Herschel-Bulkley engine (checked against Buckingham-Reiner, Bingham slot, power-law pipe to 1e-9),
+steady-state swab/surge with closed or open end, the trip schedule and pump-out window, PDF + Word
+trip and kill procedures, the Tripping page and the Drilling tab. NOT yet: backreaming (D4),
+eccentricity, transient surge, kick tolerance, any swab/surge validation dataset.
+
+**M4 (black oil), 1 Dec 2026, committed `1a66a8e`; the M6 UI is `0e915dc`.**
 Default run 800 passed, 13 deselected (the 11 below plus the slow oil kill and the full
 `pvt_sensitivity`); the 59,670 RangeWarnings and every M3 pin are unchanged, so the gas and
 gas-water paths did not move. What landed:
