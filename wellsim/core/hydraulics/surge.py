@@ -64,6 +64,7 @@ class Interval:
     id: float  # bore, in
     tj_od: float  # in (= od when no tool joint)
     tj_frac: float  # tool-joint fraction of the length
+    ecc: float = 0.0  # D4b eccentricity of the pipe in this interval
 
     @property
     def length(self) -> float:
@@ -87,7 +88,8 @@ def build_geometry(well, drilling, bit_md: float) -> Geometry:
         length = c.length if c.length is not None else z
         top = max(z - length, 0.0)
         frac = (c.tool_joint_length / c.joint_length) if c.tool_joint_od else 0.0
-        comps.append((top, z, c.od, c.id, c.tool_joint_od or c.od, frac))
+        ecc = c.eccentricity if c.eccentricity is not None else getattr(drilling, "eccentricity", 0.0)
+        comps.append((top, z, c.od, c.id, c.tool_joint_od or c.od, frac, ecc))
         z = top
         if z <= 0.0:
             break
@@ -109,7 +111,7 @@ def build_geometry(well, drilling, bit_md: float) -> Geometry:
             continue
         if comp[4] >= hole.id:
             raise ValueError(f"tool joint / pipe OD {comp[4]} in does not fit hole ID {hole.id} in at {mid:,.0f} ft")
-        out.append(Interval(a, b, hole.id, comp[2], comp[3], comp[4], comp[5]))
+        out.append(Interval(a, b, hole.id, comp[2], comp[3], comp[4], comp[5], comp[6]))
     shoe = well.shoe_md or 0.0
     return Geometry(bit_md, out, shoe, well.total_depth_md, warnings)
 
@@ -118,24 +120,38 @@ def _a_od(d_in: float) -> float:
     return math.pi * (d_in / 12.0) ** 2 / 4.0
 
 
-def _ann_g(hb, rho, q, vp, d_hole, od, rpm, stats):
-    """Annulus gradient with the pipe turning at ``rpm``: the concentric helical solution where the
-    flow is laminar, the non-rotating value (counted in ``stats``) where it is not."""
+def _ann_g(hb, rho, q, vp, d_hole, od, rpm, stats, ecc=0.0):
+    """Annulus gradient. Laminar flow gets the eccentric strip solution (D4b) and, with the pipe
+    turning, the concentric helical ratio G_rot / G_still on top (multiplicative, stated: the
+    coupled eccentric-rotating problem is not solved). Turbulent and transitional flow keep the
+    concentric non-rotating value, counted in ``stats``."""
     fs = flow.annulus(hb, rho, q, vp, d_hole, od)
-    if rpm <= 0.0:
+    if rpm <= 0.0 and ecc <= 0.0:
         return fs.g
     if fs.regime != "laminar":
-        stats["turbulent_no_rotation"] = stats.get("turbulent_no_rotation", 0) + 1
+        if rpm > 0.0:
+            stats["turbulent_no_rotation"] = stats.get("turbulent_no_rotation", 0) + 1
+        if ecc > 0.0:
+            stats["turbulent_concentric"] = stats.get("turbulent_concentric", 0) + 1
         return fs.g
-    from wellsim.core.hydraulics.helical import slot_gradient_helical
+    g = fs.g
+    if ecc > 0.0:
+        from wellsim.core.hydraulics.eccentric import eccentric_gradient
 
-    do, di = d_hole / 12.0, od / 12.0
-    h = 0.5 * (do - di)
-    w = 0.5 * math.pi * (do + di)
-    r = slot_gradient_helical(hb, q / w, vp, rpm * 2.0 * math.pi / 60.0 * di / 2.0, h)
-    stats["plug_broken"] = stats.get("plug_broken", 0) + int(r["plug_broken"])
-    stats["n"] = stats.get("n", 0) + 1
-    return r["g"]
+        g = eccentric_gradient(hb, q, vp, d_hole, od, ecc)
+        stats["eccentric"] = stats.get("eccentric", 0) + 1
+    if rpm > 0.0:
+        from wellsim.core.hydraulics.helical import slot_gradient_helical
+
+        do, di = d_hole / 12.0, od / 12.0
+        h = 0.5 * (do - di)
+        w = 0.5 * math.pi * (do + di)
+        r = slot_gradient_helical(hb, q / w, vp, rpm * 2.0 * math.pi / 60.0 * di / 2.0, h)
+        if r["g_no_rotation"] != 0.0:
+            g *= r["g"] / r["g_no_rotation"]
+        stats["plug_broken"] = stats.get("plug_broken", 0) + int(r["plug_broken"])
+        stats["n"] = stats.get("n", 0) + 1
+    return g
 
 
 def _ann_friction_psi(hb, rho, geom: Geometry, vp: float, q_of_area, rpm: float = 0.0,
@@ -144,9 +160,9 @@ def _ann_friction_psi(hb, rho, geom: Geometry, vp: float, q_of_area, rpm: float 
     stats = stats if stats is not None else {}
     out = []
     for iv in geom.intervals:
-        g_body = _ann_g(hb, rho, q_of_area(_a_od(iv.od)), vp, iv.d_hole, iv.od, rpm, stats)
+        g_body = _ann_g(hb, rho, q_of_area(_a_od(iv.od)), vp, iv.d_hole, iv.od, rpm, stats, iv.ecc)
         if iv.tj_frac > 0.0:
-            g_tj = _ann_g(hb, rho, q_of_area(_a_od(iv.tj_od)), vp, iv.d_hole, iv.tj_od, rpm, stats)
+            g_tj = _ann_g(hb, rho, q_of_area(_a_od(iv.tj_od)), vp, iv.d_hole, iv.tj_od, rpm, stats, iv.ecc)
             g = (1.0 - iv.tj_frac) * g_body + iv.tj_frac * g_tj
         else:
             g = g_body
@@ -345,6 +361,18 @@ def _pump_window(well, drilling, hb, geom, v_pull_peak: float, pts, warns) -> di
             "feasible": q_min is not None and q_hi is not None and q_min <= q_hi}
 
 
+def eccentricity_notes(drilling) -> list[str]:
+    e = getattr(drilling, "eccentricity", 0.0)
+    out = []
+    if "eccentricity" not in drilling.model_fields_set:
+        out.append("drilling.eccentricity not given: the annulus is CONCENTRIC, the highest-friction case (an off-centre "
+                   "string swabs, surges and adds ECD less); a deviated well's pipe lies on the low side")
+    else:
+        out.append(f"eccentricity {e:g} applied to every component without its own value, laminar flow only "
+                   "(narrow-gap strip solution); turbulent intervals keep the concentric value")
+    return out
+
+
 def schedule(well, drilling) -> dict[str, Any]:
     """The trip schedule from TD to the shoe (and above, to surface) at the station interval."""
     hb = mud_model(drilling.mud)
@@ -355,8 +383,8 @@ def schedule(well, drilling) -> dict[str, Any]:
     for name in ("swab_margin", "surge_margin", "practical_pull_speed"):
         if name not in tr.model_fields_set:
             warns.append(f"trip.{name} defaulted to {getattr(tr, name):g}")
-    warns.append("steady-state swab/surge: incompressible mud, rigid pipe, no inertia or gel-breaking pressure; "
-                 "concentric annulus (an eccentric string swabs and surges less)")
+    warns.append("steady-state swab/surge: incompressible mud, rigid pipe, no inertia or gel-breaking pressure")
+    warns.extend(eccentricity_notes(drilling))
     pts_md = check_points(well, drilling)
     td = well.total_depth_md
     shoe = well.shoe_md or 0.0

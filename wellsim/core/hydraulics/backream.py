@@ -93,6 +93,7 @@ def analyse(well, drilling) -> dict[str, Any]:
     else:
         warns.append(f"a measured rotation ECD increase of {bk.rotation_ecd_increase:g} ppg is added to the "
                      "backreaming states")
+    warns.extend(surge.eccentricity_notes(drilling))
     incl = _max_inclination_deg(well, well.shoe_md or 0.0, well.total_depth_md)
     if incl > 30.0:
         warns.append(f"open hole reaches {incl:.0f} degrees inclination: cuttings beds form above about 30 degrees and "
@@ -133,6 +134,9 @@ def analyse(well, drilling) -> dict[str, Any]:
             "ok_frac": held["frac_margin_psi"] >= 0.0 and bkr["frac_margin_psi"] >= 0.0,
             "poor_cleaning": tp["worst"] is not None and tp["worst"]["transport_ratio"] < TRANSPORT_RATIO_FLAG,
         })
+    if stats.get("eccentric") and stats.get("n"):
+        warns.append("with the pipe both eccentric and rotating, the eccentric gradient is scaled by the concentric "
+                     "rotation ratio: the coupled eccentric-rotating flow is not solved")
     if stats.get("turbulent_no_rotation"):
         warns.append(f"{stats['turbulent_no_rotation']} annulus evaluations were not laminar: rotation was not "
                      "applied there (the concentric helical solution is laminar only)")

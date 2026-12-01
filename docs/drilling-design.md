@@ -42,5 +42,9 @@ well-design and well-operations system on ONE well model and ONE UI.
   checked), cuttings slip by sphere drag with the transport ratio, cuttings-load sensitivity,
   four downhole states per depth, a Backreaming page and a backreaming procedure. The field
   rise of ECD with rotation is an optional MEASURED input, never modelled from nothing.
-- Next candidates: eccentricity (lowers laminar losses), a cuttings-bed model for deviated hole,
+- D4b eccentricity: done. Narrow-gap strip solution with the exact slot flow per strip (Newtonian
+  1/(1 + 1.5 e^2) checked), global value with per-component overrides, laminar only. On the
+  example it flips the pump-out decision at e = 0.5: the input matters and concentric is the
+  warned default.
+- Next candidates: a cuttings-bed model for deviated hole,
   transient surge, kick tolerance, and a swab/surge validation dataset.

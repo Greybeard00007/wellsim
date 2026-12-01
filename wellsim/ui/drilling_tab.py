@@ -64,7 +64,13 @@ def render(case: dict, apply) -> None:
             "tool_joint_od": st.column_config.NumberColumn("TJ OD, in", format="%.3f"),
             "tool_joint_length": st.column_config.NumberColumn("TJ length, ft", format="%.1f"),
             "joint_length": st.column_config.NumberColumn("Joint, ft", format="%.1f"),
+            "eccentricity": st.column_config.NumberColumn("Eccentricity (blank = well value)", format="%.2f",
+                                                          min_value=0.0, max_value=0.99),
         })
+        ecc = st.slider("Pipe eccentricity in the hole (0 = centred, near 1 = lying on the wall)", 0.0, 0.95,
+                        float(dr.get("eccentricity", 0.0)), 0.05, key=f"dr.ecc.{rev}",
+                        help=F.field_help(S.Drilling, "eccentricity") + ". A stabilised BHA is usually near 0; "
+                        "drillpipe in deviated hole lies on the low side (0.7 to 0.9).")
         st.markdown("**Trip settings** (empty boxes use the defaults, which the result lists as warnings)")
         t1, t2, t3, t4 = st.columns(4)
         with t1:
@@ -106,7 +112,7 @@ def render(case: dict, apply) -> None:
                 else:
                     m.update({"pv": pv, "yp": yp})
                 for comp in string:
-                    for k in ("tool_joint_od", "tool_joint_length", "joint_length"):
+                    for k in ("tool_joint_od", "tool_joint_length", "joint_length", "eccentricity"):
                         if comp.get(k) is None:
                             comp.pop(k, None)
                 t = {k: v for k, v in {"swab_margin": swm, "surge_margin": sgm, "peak_factor": pf,
@@ -114,6 +120,8 @@ def render(case: dict, apply) -> None:
                                        "station_interval": stn}.items() if v is not None}
                 case["drilling"] = {"mud": m, "window": window, "string": string,
                                     "bit": {"float_valve": flt, "tfa": tfa}, "trip": t}
+                if ecc > 0.0 or "eccentricity" in dr:
+                    case["drilling"]["eccentricity"] = ecc
                 if bk_on:
                     case["drilling"]["backream"] = {k: v for k, v in {
                         "pump_rate": bq if bq is not None else 400.0, "rpm": brpm if brpm is not None else 60.0,

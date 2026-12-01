@@ -744,3 +744,17 @@ open in Word (4 pages, 8 tables, 1 picture) through COM.
 
 **Not validated:** no backreaming or rotating-ECD dataset has been read. Candidates: PWD
 field data with rotation, Hemphill and Ravi, Ahmed and Miska (rotation in eccentric annuli).
+
+## D4b: eccentric annulus (1 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| eccentric :: test_newtonian_narrow_gap_ratio | G_ecc/G_conc = 1/(1 + 1.5 e^2), 1e-7, pipe still or moving | COMPUTED | from the integral of h^3 = h_bar^3 (1 + 1.5 e^2) over the circumference; the moving-wall term integrates h, which eccentricity leaves unchanged |
+| eccentric :: test_zero_eccentricity_is_concentric | identical | COMPUTED | |
+| eccentric :: test_vectorised_strips_match_scalar_slot | 1e-9 | COMPUTED | the vectorised tau_0 bisection against the scalar Brent |
+| eccentric :: test_yield_stress_narrow_side_dead_zone | narrow strip 0 (|q| < 1e-30; measured -7.6e-48 round-off), wide strip flowing | COMPUTED | |
+| eccentric :: test_eccentricity_reduces_friction_for_yield_stress_mud_less_than_newtonian | Newtonian bound < ratio < 1 | COMPUTED | at e = 0.9: Newtonian 0.4515, Fann mud about 0.54 |
+| eccentric :: test_eccentric_string_swabs_less | swab shrinks with e | COMPUTED | drilling_trip at TD: pull limit 43.6 -> 81.2 -> 116 ft/min for e = 0, 0.5, 0.9; pump-out flips off at 0.5 |
+| Narrow-gap strip method | azimuthal flow neglected | MEMORY attribution (Iyoho and Azar 1981) | the method itself is derived here; the attribution is unverified |
+| Eccentric + rotating | eccentric G times the concentric rotation ratio | modelling choice, warned | the coupled problem is not solved |
+| Turbulent intervals | concentric value kept, counted and warned | COMPUTED | the surge (running) limit on the example is turbulent-governed, so eccentricity does not move it |
