@@ -51,6 +51,14 @@ docs/                  spec, validation library, PROVENANCE.md, TODO-M4.md, vali
 .venv\Scripts\python -c "from wellsim.cases.loader import load_case; from wellsim.core.solver import solve; r = solve(load_case('wellsim/cases/examples/dry_gas_vertical.yaml')); print(r.gas_rate, r.pwf, r.exit.p, r.exit.choked, r.choke_md, r.warnings)"
 ```
 
+UI (M6, Streamlit 1.64): `.venv\Scripts\streamlit run streamlit_app.py` from the repo root, then
+http://localhost:8501 (`.streamlit/config.toml` binds to localhost on purpose). Pages live in
+`wellsim/ui/app_pages/` (Build the case, Blowout rate, Dynamic kill, Parameter sweep, PVT
+sensitivity, Monte Carlo); shared helpers in `wellsim/ui/state.py`, `forms.py`, `views.py`. The UI
+holds the case as a canonical dict in session state and calls the same `solve()`; it never computes
+physics. Monte Carlo runs as a subprocess (`python -m wellsim.ui.mc_runner`) writing to
+`out/mc_runs/<hash>/`. `tests/test_ui_smoke.py` renders every page for every example (AppTest).
+
 Examples: `dry_gas_vertical` (choked exit), `dry_gas_big_bore_liner`, `dry_gas_parted_tubing`
 (internal choke), `gas_water_wgr` and `gas_water_pi` (gas-liquid nodal), `black_oil_annulus_kill`
 (oil blowout up an annulus, M4), `black_oil_kill` (oil blowout with a dynamic kill and a LOT shoe check), `mc_wgr.json` (Monte Carlo on the WGR case, with a relief well),
