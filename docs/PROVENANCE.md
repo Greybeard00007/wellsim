@@ -758,3 +758,14 @@ field data with rotation, Hemphill and Ravi, Ahmed and Miska (rotation in eccent
 | Narrow-gap strip method | azimuthal flow neglected | MEMORY attribution (Iyoho and Azar 1981) | the method itself is derived here; the attribution is unverified |
 | Eccentric + rotating | eccentric G times the concentric rotation ratio | modelling choice, warned | the coupled problem is not solved |
 | Turbulent intervals | concentric value kept, counted and warned | COMPUTED | the surge (running) limit on the example is turbulent-governed, so eccentricity does not move it |
+
+## Q1: minimum-curvature surveys, caliper, well schematic and pressure window (1 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| well_geometry :: test_build_and_hold_is_exact | TVD at stations and mid-arc, inclination 22.5 deg, 1e-12 | COMPUTED | closed-form circular arc plus straight hold; the interpolation follows the arc, not a chord |
+| well_geometry :: test_minimum_curvature_station_step_identity | arc displacement = (L/2) RF (t1 + t2), RF = (2/beta) tan(beta/2), 1e-9 | COMPUTED | the textbook minimum-curvature step, derived equal to the arc form used |
+| well_geometry :: test_inclination_and_tvd_must_agree | refused beyond 1 ft | COMPUTED | |
+| well_geometry :: test_md_tvd_survey_unchanged | linear, exactly | COMPUTED | MD/TVD surveys keep the pre-Q1 arithmetic: every existing pin unchanged |
+| well_geometry :: test_washout_lowers_swab | caliper 10 in on 8.5 in hole swabs less | COMPUTED | the caliper feeds the blowout geometry and the drilling hydraulics; None keeps the nominal id |
+| Pressure-window figure | pore, fracture, pore + margin, mud weight, ECD, swab and surge EMW against TVD | COMPUTED from surge.profile | checked by eye (rendered PNG) on drilling_trip: swab at 45 ft/min sits on pore + margin at TD, matching the schedule's 43.6 ft/min limit |

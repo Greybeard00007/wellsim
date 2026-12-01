@@ -36,13 +36,8 @@ RHO_WATER = 62.37
 def _max_inclination_deg(well, top_md: float, bottom_md: float) -> float:
     if well.survey is None:
         return 0.0
-    worst = 0.0
-    for a, b in zip(well.survey, well.survey[1:]):
-        if b.md <= top_md or a.md >= bottom_md:
-            continue
-        dmd, dtvd = b.md - a.md, b.tvd - a.tvd
-        worst = max(worst, math.degrees(math.acos(max(-1.0, min(1.0, dtvd / dmd)))))
-    return worst
+    n = max(int((bottom_md - top_md) / 50.0), 1)
+    return max(well.inclination_at(top_md + (bottom_md - top_md) * i / n) for i in range(n + 1))
 
 
 def _summ(p: surge.Profile, well) -> dict[str, Any]:
