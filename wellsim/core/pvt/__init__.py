@@ -50,6 +50,11 @@ def make_pvt(fluid: "BlackOil | DryGas", correlations: "Correlations | None" = N
             rs_pb_method=c.rs_pb,
             bo_method=c.bo,
             z_method=c.gas_z,
+            separator_pressure=fluid.separator_pressure,
+            separator_temperature=fluid.separator_temperature,
+            oil_cp=fluid.oil_cp,
+            emulsion=fluid.emulsion,
+            inversion_water_cut=fluid.inversion_water_cut,
         )
     if fluid.type == "dry_gas":
         return DryGasPVT(fluid.gas_sg, fluid.n2, fluid.co2, fluid.h2s, z_method=c.gas_z)

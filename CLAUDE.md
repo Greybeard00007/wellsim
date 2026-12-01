@@ -14,7 +14,8 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   units.py             unit tables; conversion only at I/O boundaries
   pvt/                 base.py (PVTModel, PVTState, RangeWarning), dry_gas.py, black_oil.py,
                        heat_capacity.py (ideal-gas cp0, k0, delta_h0 from a gravity pseudo-composition)
-  ipr/gas.py           pseudo-pressure PSS gas IPR with non-Darcy D (oil.py lands in M4)
+  ipr/gas.py           pseudo-pressure PSS gas IPR with non-Darcy D
+  ipr/oil.py           M4-3: straight-line PI above Pb, Vogel below (OilIPR)
   pvt/air.py           G2: air as an ideal gas, k 1.4, Sutherland mu; refuses DAK
   geometry.py          flow-path segments (hydraulic diameter, area, roughness, sin theta, d_o, d_i)
   temperature.py       linear flowing profile
@@ -24,9 +25,12 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   vlp/area_change.py   sudden expansion (Borda-Carnot) and contraction (Crane loss + isentropic) steps
   vlp/correlations/    single_phase_gas.py
   vlp/holdup.py        drift-flux holdup closure (M3-1); vlp/two_phase.py the two-phase march (M3-2)
+  vlp/black_oil_stream.py  M4-2: gas/oil/water split with mass transfer, plugged into the M3 march
   nodal.py             pwf-space root of pwf_vlp(q_ipr(pwf)) - pwf; every root returned and tagged
   solver.py            solve(case) -> Result, pure; solver_two_phase.py the gas-liquid nodal (M3-3)
-  kill.py              dynamic kill with a Newtonian kill fluid (M3-4); z_inj_state for rw-1
+  kill.py              dynamic kill with a Newtonian kill fluid (M3-4); z_inj_state for rw-1; shoe_report (M4-4)
+  solver_black_oil.py  M4-3: oil nodal solve; kill_black_oil.py the oil-well kill adapter (M4-4)
+  pvt_sensitivity.py   M4-5: VB vs Standing and emulsion toggle, 25% shoe-margin verdict
   relief_well.py       rw-1 pump pressure, HHP, free fall, schedule; rw-2 Ramey arrival T
   inverse.py           inverse mode: kh from an observed rate, p_r from SIWHP (observed block)
   montecarlo.py        mc-1: forward Monte Carlo on rate, static-hold mud weight, kill rate (mc block)
@@ -49,7 +53,7 @@ docs/                  spec, validation library, PROVENANCE.md, TODO-M4.md, vali
 
 Examples: `dry_gas_vertical` (choked exit), `dry_gas_big_bore_liner`, `dry_gas_parted_tubing`
 (internal choke), `gas_water_wgr` and `gas_water_pi` (gas-liquid nodal), `black_oil_annulus_kill`
-(raises until M4), `mc_wgr.json` (Monte Carlo on the WGR case, with a relief well),
+(oil blowout up an annulus, M4), `black_oil_kill` (oil blowout with a dynamic kill and a LOT shoe check), `mc_wgr.json` (Monte Carlo on the WGR case, with a relief well),
 `rw_wgr.json` (relief-well hydraulics). Diagnostic scripts run with
 `PYTHONPATH=.` from the scratchpad, never the repo; anything calling `montecarlo.run` with
 workers > 1 needs an `if __name__ == "__main__"` guard, because the pool spawns on Windows.
@@ -117,7 +121,35 @@ to push; confirm `git rev-parse main` equals `git rev-parse origin/main`.
 
 ## Current state
 
-HEAD: `b53e56e` "docs: M4 black-oil design record", on top of `9204250` (hk-2),
+**M4 (black oil), 1 Dec 2026, UNCOMMITTED on top of `bad2609` until the owner says commit.**
+Default run 800 passed, 13 deselected (the 11 below plus the slow oil kill and the full
+`pvt_sensitivity`); the 59,670 RangeWarnings and every M3 pin are unchanged, so the gas and
+gas-water paths did not move. What landed:
+- M4-1: schema rs_pb/bo default to Vasquez-Beggs (owner decision); BlackOil gains
+  separator_pressure/temperature (VB gravity correction, warned when missing), oil_cp,
+  emulsion ('tight' default, 'medium', 'loose', 'none'), inversion_water_cut, c_l.
+  `BlackOilPVT.oil_props` gives Rs, Bo, mu_o with one Pb solve (bit-identical).
+- M4-2: `vlp/black_oil_stream.py`. A BlackOilStream is the march's `liq` (flag `variable`);
+  `two_phase.mixture_state` hands off to it, so the M3 code path is untouched (the only edits
+  there are a `mflux`/`entropy` field and that hand-off, all bit-identical). Heat of solution
+  neglected, flagged. Proof: dead-oil liquid limit 3227.594 psia inside an independent RK4's
+  3226.932 to 3227.905 bracket; mass conserved to 1e-13.
+- M4-3: `ipr/oil.py` + `solver_black_oil.py`; `solve()` dispatches black oil. annulus example
+  q_o 35,360 stb/d, pwf 3,376 psia, choked exit, about 13 s.
+- M4-4: `kill_black_oil.OilKillIPR` adapts the oil well to the UNCHANGED ks-2 search
+  (`kill.py` dispatches on `ipr.black_oil`). `well.formation_strength` (lot_emw XOR
+  fracture_pressure, +14.696 for EMW to psia), shoe = bottom of deepest casing;
+  `kill.shoe_report` gives dynamic (residual minimiser at q_k_min) and static shoe pressures
+  against fracture, for gas wells too. black_oil_kill: q_k_min 7.7006 bbl/min, shoe margin
+  3,027 psi dynamic, 883 psi static.
+- M4-5: `pvt_sensitivity.run(case)`: base / correlation / emulsion. black_oil_kill: VB-Standing
+  shoe difference 5 psi (0.2% of 3,027), kill rate 7.70 vs 7.34 bbl/min (4.9%).
+- NOT done: M4-0 hand checks were never committed (`docs/validation/M4-pins.md` states what
+  is actually checked); the Woelflin pairs are a search summary and CROSS each other; G3 is
+  unread; the oil kill search costs about 140 s (115 outflow calls, 5 closure evaluations per
+  gradient for the finite-difference partials).
+
+Before M4 (superseded by the paragraph above where they differ), HEAD: `b53e56e` "docs: M4 black-oil design record", on top of `9204250` (hk-2),
 `ecf0d53` (hk-1) and `7d3ab7a`/`27e2cec` (G2 on the march path). Tests: **783 in the default
 run, 11 deselected** -- 1 behind `-m perf` (the wall-time budget) and 10 behind
 `-m slow` (33.5 min: the rho_k kill

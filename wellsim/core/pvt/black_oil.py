@@ -81,7 +81,15 @@ __all__ = [
     "RS_PB_METHODS",
     "BO_METHODS",
     "BlackOilPVT",
+    "vasquez_beggs_gas_sg_correction",
+    "emulsion_viscosity",
+    "WOELFLIN",
+    "DEFAULT_OIL_CP",
+    "WATER_CP",
 ]
+
+DEFAULT_OIL_CP = 0.5  # Btu/(lbm degF); MEMORY, typical crude 0.45 to 0.55; warned when defaulted
+WATER_CP = 1.0  # Btu/(lbm degF); brine is about 0.95 to 1.0 (MEMORY)
 
 def oil_sg_from_api(api: float) -> float:
     return 141.5 / (131.5 + api)
@@ -181,6 +189,55 @@ def vasquez_beggs_co(p: float, t_f: float, api: float, gas_sg: float, rs: float)
     check_range("Vasquez-Beggs", "p", p, 141.0, 9515.0, "psia")
     co = (-1433.0 + 5.0 * rs + 17.2 * t_f - 1180.0 * gas_sg + 12.61 * api) / (1e5 * p)
     return max(co, 1e-7)
+
+
+VB_SEPARATOR_REF_PSIA = 114.7  # 100 psig: the Vasquez-Beggs reference separator pressure
+
+
+def vasquez_beggs_gas_sg_correction(gas_sg: float, api: float, t_sep: float, p_sep: float) -> float:
+    """Gas gravity normalised to the 100 psig (114.7 psia) reference separator, as
+    Vasquez-Beggs require for Rs, Pb, Bo and co:
+
+        gamma_gs = gamma_g [1 + 5.912e-5 API T_sep log10(p_sep / 114.7)]
+
+    T_sep degF, p_sep psia. MEMORY form; the 5.912e-5 and the 114.7 psia reference were
+    seen only in a forum post during M4-1 (NEEDS HAND CHECK). At p_sep = 114.7 psia the
+    correction is exactly 1.
+    """
+    check_range("Vasquez-Beggs separator", "T_sep", t_sep, 76.0, 150.0, "degF")
+    check_range("Vasquez-Beggs separator", "p_sep", p_sep, 30.0, 535.0, "psia")
+    return gas_sg * (1.0 + 5.912e-5 * api * t_sep * math.log10(p_sep / VB_SEPARATOR_REF_PSIA))
+
+
+# --- emulsion (Woelflin) -----------------------------------------------------------
+
+# Woelflin (1942) relative viscosity mu_e / mu_o = exp(a phi + b phi^2), phi the water
+# volume fraction of a water-in-oil emulsion. Coefficients are a SEARCH-SUMMARY value
+# (M4-1, no page read in-session): loose 2.4740 / 2.6672, medium 1.6691 / 5.1920,
+# tight 2.1102 / 5.2456. NEEDS HAND CHECK against Woelflin (1942) or a text that prints
+# the curve fit; the summary itself flagged a typo in the printed equation.
+WOELFLIN = {"tight": (2.1102, 5.2456), "medium": (1.6691, 5.1920), "loose": (2.4740, 2.6672)}
+DEFAULT_INVERSION_WATER_CUT = 0.6  # MEMORY / search summary: viscosity peaks near 40 to 60% WC
+
+
+def emulsion_viscosity(mu_o: float, mu_w: float, phi_w: float, water_cut_st: float, kind: str,
+                       inversion_wc: float) -> float:
+    """Liquid transport viscosity, cp, of an oil-water stream (owner decision 4).
+
+    ``kind`` 'none': volume-weighted mu = (1 - phi) mu_o + phi mu_w (no emulsion).
+    Otherwise water-in-oil Woelflin ``kind`` below the inversion water cut, and the water
+    viscosity above it (water-continuous; the dispersed-oil enhancement above inversion is
+    not modelled). The inversion decision uses the stock-tank water cut (constant along the
+    well) so a march never crosses it; ``phi_w`` is the in-situ water volume fraction.
+    """
+    if phi_w <= 0.0:
+        return mu_o
+    if kind == "none":
+        return (1.0 - phi_w) * mu_o + phi_w * mu_w
+    if water_cut_st >= inversion_wc:
+        return mu_w
+    a, b = WOELFLIN[kind]
+    return mu_o * math.exp(a * phi_w + b * phi_w * phi_w)
 
 
 def undersaturated_bo(bob: float, co: float, p: float, pb: float) -> float:
@@ -354,6 +411,11 @@ class BlackOilPVT(PVTModel):
         rs_pb_method: str = "standing",
         bo_method: str = "standing",
         z_method: str = "dak",
+        separator_pressure: float | None = None,
+        separator_temperature: float | None = None,
+        oil_cp: float | None = None,
+        emulsion: str = "tight",
+        inversion_water_cut: float | None = None,
     ):
         for name, table, chosen in (
             ("rs_pb", RS_PB_METHODS, rs_pb_method),
@@ -362,6 +424,10 @@ class BlackOilPVT(PVTModel):
         ):
             if chosen not in table:
                 raise ValueError(f"unknown {name} correlation {chosen!r}; choose from {list(table)}")
+        if emulsion != "none" and emulsion not in WOELFLIN:
+            raise ValueError(f"unknown emulsion {emulsion!r}; choose from none, {', '.join(WOELFLIN)}")
+        if not (0.0 <= water_cut < 1.0):
+            raise ValueError("water_cut must be in [0, 1)")
         self.oil_api = float(oil_api)
         self.oil_sg = oil_sg_from_api(self.oil_api)
         self.gas_sg = float(gas_sg)
@@ -376,6 +442,54 @@ class BlackOilPVT(PVTModel):
         self._z = Z_METHODS[z_method]
         self.tpc, self.ppc = pseudocriticals(self.gas_sg)
         self.rho_w_sc = water_density_sc(self.water_salinity) if self.water_cut > 0 else None
+        # M4-1: every assumption this model made, for the result's warnings (never silent)
+        self.assumptions: list[str] = []
+        uses_vb = "vasquez_beggs" in (rs_pb_method, bo_method)
+        if separator_pressure is None or separator_temperature is None:
+            self.separator_pressure = VB_SEPARATOR_REF_PSIA if separator_pressure is None else float(separator_pressure)
+            self.separator_temperature = 60.0 if separator_temperature is None else float(separator_temperature)
+            self.separator_defaulted = True
+            if uses_vb:
+                self.assumptions.append(
+                    "separator conditions not given: gas gravity taken as already at the Vasquez-Beggs 100 psig "
+                    "reference separator (no gravity correction); supply fluid.separator_pressure and "
+                    "fluid.separator_temperature to correct it"
+                )
+            self.gas_sg_vb = self.gas_sg
+        else:
+            self.separator_pressure = float(separator_pressure)
+            self.separator_temperature = float(separator_temperature)
+            self.separator_defaulted = False
+            self.gas_sg_vb = vasquez_beggs_gas_sg_correction(
+                self.gas_sg, self.oil_api, self.separator_temperature, self.separator_pressure)
+        # the gravity each oil correlation sees: Vasquez-Beggs the corrected one, Standing as given
+        self._sg_rs = self.gas_sg_vb if rs_pb_method == "vasquez_beggs" else self.gas_sg
+        self._sg_bo = self.gas_sg_vb if bo_method == "vasquez_beggs" else self.gas_sg
+        if oil_cp is None:
+            self.oil_cp = DEFAULT_OIL_CP
+            self.assumptions.append(f"oil heat capacity defaulted to {DEFAULT_OIL_CP:g} Btu/(lbm degF)")
+        else:
+            self.oil_cp = float(oil_cp)
+        self.emulsion = emulsion
+        if inversion_water_cut is None:
+            self.inversion_water_cut = DEFAULT_INVERSION_WATER_CUT
+            if self.water_cut > 0.0 and emulsion != "none":
+                self.assumptions.append(
+                    f"emulsion inversion water cut defaulted to {DEFAULT_INVERSION_WATER_CUT:g} "
+                    f"(water-in-oil {emulsion} Woelflin below it, water-continuous above)"
+                )
+        else:
+            self.inversion_water_cut = float(inversion_water_cut)
+        if self.water_cut > 0.0 and emulsion != "none":
+            self.assumptions.append(
+                f"oil and water flow as a {emulsion} emulsion (owner default): the Woelflin liquid viscosity "
+                "LOWERS both the predicted blowout rate and the predicted kill rate if the flow is not in fact "
+                "emulsified (non-conservative on both); compare with emulsion none"
+            )
+        # the free-gas phase: same gravity as the solution gas (Stage 1 simplification)
+        from wellsim.core.pvt.dry_gas import DryGasPVT
+
+        self.gas = DryGasPVT(self.gas_sg, z_method=z_method)
 
     # -- oil ---------------------------------------------------------------------
 
@@ -385,13 +499,13 @@ class BlackOilPVT(PVTModel):
             return self.bubble_point_given
         if self.gor <= 0.0:
             return 14.696
-        return self._pb(self.gor, t, self.oil_api, self.gas_sg)
+        return self._pb(self.gor, t, self.oil_api, self._sg_rs)
 
     def rsb(self, t: float) -> float:
         """Solution GOR at the bubble point."""
         if self.bubble_point_given is None or self.gor <= 0.0:
             return self.gor
-        rs_corr = self._rs(self.bubble_point_given, t, self.oil_api, self.gas_sg)
+        rs_corr = self._rs(self.bubble_point_given, t, self.oil_api, self._sg_rs)
         if rs_corr > 1.05 * self.gor and not self._rsb_warned:
             self._rsb_warned = True  # once per model, not once per VLP segment
             warnings.warn(
@@ -408,16 +522,16 @@ class BlackOilPVT(PVTModel):
         rsb = self.rsb(t)
         if p >= pb or self.gor <= 0.0:
             return rsb
-        return min(self._rs(p, t, self.oil_api, self.gas_sg), rsb)
+        return min(self._rs(p, t, self.oil_api, self._sg_rs), rsb)
 
     def oil_compressibility(self, p: float, t: float) -> float:
-        return vasquez_beggs_co(p, t, self.oil_api, self.gas_sg, self.rs(p, t))
+        return vasquez_beggs_co(p, t, self.oil_api, self.gas_sg_vb, self.rs(p, t))
 
     def bo(self, p: float, t: float) -> float:
         pb = self.bubble_point(t)
         if p <= pb:
-            return self._bo(self.rs(p, t), t, self.oil_api, self.gas_sg)
-        bob = self._bo(self.rsb(t), t, self.oil_api, self.gas_sg)
+            return self._bo(self.rs(p, t), t, self.oil_api, self._sg_bo)
+        bob = self._bo(self.rsb(t), t, self.oil_api, self._sg_bo)
         return undersaturated_bo(bob, self.oil_compressibility(p, t), p, pb)
 
     def oil_density(self, p: float, t: float) -> float:
@@ -430,6 +544,31 @@ class BlackOilPVT(PVTModel):
             return beggs_robinson_live(mu_dead, self.rs(p, t), p)
         mu_ob = beggs_robinson_live(mu_dead, self.rsb(t), pb)
         return vasquez_beggs_undersaturated_viscosity(mu_ob, p, pb)
+
+    def oil_props(self, p: float, t: float) -> tuple[float, float, float]:
+        """(Rs, Bo, mu_o) at (p, t) with ONE bubble-point and Rsb evaluation (M4-2 perf).
+        Same arithmetic as ``rs``, ``bo`` and ``oil_viscosity`` called separately; the march
+        calls this five times per gradient, where the separate calls re-solve Pb about 25
+        times."""
+        pb = self.bubble_point(t)
+        rsb = self.rsb(t)
+        mu_dead = beggs_robinson_dead(t, self.oil_api)
+        if self.gor <= 0.0:
+            rs = rsb
+        elif p >= pb:
+            rs = rsb
+        else:
+            rs = min(self._rs(p, t, self.oil_api, self._sg_rs), rsb)
+        if p <= pb:
+            bo = self._bo(rs, t, self.oil_api, self._sg_bo)
+            mu = beggs_robinson_live(mu_dead, rs, p)
+        else:
+            bob = self._bo(rsb, t, self.oil_api, self._sg_bo)
+            co = vasquez_beggs_co(p, t, self.oil_api, self.gas_sg_vb, rs)
+            bo = undersaturated_bo(bob, co, p, pb)
+            mu_ob = beggs_robinson_live(mu_dead, rsb, pb)
+            mu = vasquez_beggs_undersaturated_viscosity(mu_ob, p, pb)
+        return rs, bo, mu
 
     # -- gas ---------------------------------------------------------------------
 

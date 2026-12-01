@@ -248,7 +248,9 @@ def test_dual_nodal_convergence_pressure_residual(gas_case_dict):
         assert not any(w.startswith("IPR and VLP pwf differ") for w in r.warnings)
 
 
-def test_black_oil_not_implemented(examples_dir):
+def test_black_oil_solves_since_m4(examples_dir):
+    # M4-3 replaced the NotImplementedError this test used to pin: the black-oil example now
+    # solves end to end (the numbers are pinned in test_black_oil_m4.py)
     case = load_case(examples_dir / "black_oil_annulus_kill.yaml")
-    with pytest.raises(NotImplementedError):
-        solve(case)
+    r = solve(case)
+    assert r.flowing and r.fluid_type == "black_oil" and r.oil_rate > 0.0

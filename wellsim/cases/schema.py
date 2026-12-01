@@ -80,6 +80,11 @@ class Reservoir(WellsimModel):
     non_darcy_beta: Optional[Annotated[float, Field(gt=0)]] = Field(
         default=None, description="Override for gas non-Darcy beta, 1/ft; None uses the correlation"
     )
+    productivity_index: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None,
+        description="M4-3, oil wells: straight-line productivity index J, stb/d/psi, replacing the Darcy J "
+        "(Vogel still applies below the bubble point)",
+    )
 
     @model_validator(mode="after")
     def _check(self) -> "Reservoir":
@@ -107,6 +112,36 @@ class BlackOil(WellsimModel):
     bubble_point: Optional[Annotated[Pressure, Field(gt=0)]] = Field(
         default=None, description="None means calculated from the Rs correlation"
     )
+    separator_pressure: Optional[Annotated[Pressure, Field(gt=0)]] = Field(
+        default=None,
+        description="M4-1: separator pressure the gas gravity was measured at, for the Vasquez-Beggs gravity "
+        "correction. None (with or without a temperature) takes the gravity as already at the 100 psig "
+        "reference and says so on the result",
+    )
+    separator_temperature: Optional[Temperature] = Field(
+        default=None, description="M4-1: separator temperature, degF (Vasquez-Beggs gravity correction)"
+    )
+    oil_cp: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="M4-2: oil heat capacity, Btu/(lbm degF); None means 0.5 with a warning"
+    )
+    emulsion: Literal["tight", "medium", "loose", "none"] = Field(
+        default="tight",
+        description="M4: oil-water transport viscosity. 'tight' (owner default: blowouts return a tight sheared "
+        "emulsion) uses the Woelflin tight curve below the inversion water cut; 'none' volume-weights mu_o and "
+        "mu_w. Tight is NON-conservative on both rate and kill rate if the flow is not emulsified",
+    )
+    inversion_water_cut: Optional[Annotated[float, Field(gt=0, lt=1)]] = Field(
+        default=None, description="M4: water cut at which the emulsion turns water-continuous; None means 0.6, warned"
+    )
+    c_l: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="Liquid speed of sound, ft/s (Wallis diagnostic only); None means 4,900, warned"
+    )
+
+    @model_validator(mode="after")
+    def _check_bo(self) -> "BlackOil":
+        if self.water_cut >= 1.0:
+            raise ValueError("water_cut must be below 1 for a black-oil well")
+        return self
 
 
 class DryGas(WellsimModel):
@@ -304,15 +339,56 @@ def _check_tiling(sections, name: str, start: float = 0.0) -> None:
         expected = s.bottom_md
 
 
+class FormationStrength(WellsimModel):
+    """M4-4: formation strength at the casing shoe, exactly one form, no default. The
+    leak-off / formation-integrity result as an equivalent mud weight (ppg), or the fracture
+    pressure at the shoe directly (psia). Converted at the shoe TVD with the exact
+    rho TVD / 144 basis (not 0.052), as the relief-well hydrostatic is."""
+    lot_emw: Optional[Annotated[MudWeight, Field(gt=0)]] = Field(
+        default=None, description="LOT/FIT equivalent mud weight at the shoe, ppg"
+    )
+    fracture_pressure: Optional[Annotated[Pressure, Field(gt=0)]] = Field(
+        default=None, description="Fracture pressure at the shoe, psia"
+    )
+
+    @model_validator(mode="after")
+    def _one(self) -> "FormationStrength":
+        if (self.lot_emw is None) == (self.fracture_pressure is None):
+            raise ValueError("formation_strength needs exactly one of lot_emw or fracture_pressure")
+        return self
+
+
 class Well(WellsimModel):
     total_depth_md: Annotated[Length, Field(gt=0)]
     survey: Optional[list[SurveyPoint]] = Field(default=None, description="None means vertical (tvd = md)")
     hole: list[HoleSection] = Field(min_length=1)
     string: Optional[list[StringSection]] = Field(default=None, description="None means no string in hole")
+    formation_strength: Optional[FormationStrength] = Field(
+        default=None,
+        description="M4-4: LOT/FIT EMW or fracture pressure at the casing shoe (the bottom of the deepest "
+        "'casing' section). None omits the shoe-pressure comparison with a warning",
+    )
 
     @property
     def string_bottom_md(self) -> Optional[float]:
         return self.string[-1].bottom_md if self.string else None
+
+    @property
+    def shoe_md(self) -> Optional[float]:
+        """The casing shoe: bottom_md of the deepest section with kind 'casing'; None if none."""
+        casing = [h for h in self.hole if h.kind == "casing"]
+        return max(h.bottom_md for h in casing) if casing else None
+
+    def fracture_pressure_at_shoe(self) -> Optional[float]:
+        """psia, from formation_strength at the shoe TVD; None when either is missing.
+        EMW uses rho TVD / 144 with 1 ppg = 7.480519480 lbm/ft3 (exact), plus 14.696 psi:
+        an EMW is a gauge quantity (surface at atmospheric) and the march pressures are psia."""
+        fs, md = self.formation_strength, self.shoe_md
+        if fs is None or md is None:
+            return None
+        if fs.fracture_pressure is not None:
+            return float(fs.fracture_pressure)
+        return 14.696 + fs.lot_emw * LBM_PER_FT3_PER_PPG * self.md_to_tvd(md) / 144.0
 
     def md_to_tvd(self, md: float) -> float:
         """TVD at a measured depth. Vertical well: identity. Otherwise linear interpolation
@@ -904,8 +980,9 @@ VlpCorrelation = Literal[
 
 
 class Correlations(WellsimModel):
-    rs_pb: Literal["standing", "vasquez_beggs"] = "standing"
-    bo: Literal["standing", "vasquez_beggs"] = "standing"
+    # owner decision (docs/M4-design.md 2): Vasquez-Beggs is primary, Standing the toggle
+    rs_pb: Literal["standing", "vasquez_beggs"] = "vasquez_beggs"
+    bo: Literal["standing", "vasquez_beggs"] = "vasquez_beggs"
     oil_viscosity: Literal["beggs_robinson"] = "beggs_robinson"
     gas_z: Literal["dak", "hall_yarborough"] = "dak"
     pseudocritical: Literal["sutton"] = "sutton"

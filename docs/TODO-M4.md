@@ -158,6 +158,21 @@ Open on rw-3, in the order they matter:
 
 ## M4: black-oil PVT and oil IPR (gate G3)
 
+**Status 1 Dec 2026: M4-1 to M4-5 IMPLEMENTED (uncommitted), G3 NOT RUN.** See CLAUDE.md
+"Current state" and docs/PROVENANCE.md "M4: black oil". Open, in order:
+1. Hand checks: Vasquez-Beggs (1980) equations and separator correction; Woelflin pairs
+   (they cross as given: loose above tight at 10% water) and an inversion basis; Vogel (1968)
+   and the 141.2 constant. `docs/validation/M4-pins.md` is the honest M4-0 status.
+2. G3: read Oudeman and the Norwegian studies, fill the table below, run them.
+3. Oil kill cost: about 140 s per search (115 outflow calls at about 1.2 s). The
+   finite-difference partials cost 4 extra closure evaluations per gradient; analytic
+   chain-rule partials through the split would remove most of it.
+4. WGR example migration to a typed water phase (owner decision 1) was NOT done: the M3
+   generic `Liquid` path is untouched and its pins are unchanged. Doing it moves every M3
+   pin and must be a separate, recorded re-pin.
+5. Tier C fluids in the Monte Carlo (API and GOR sampled jointly) and the black-oil Monte
+   Carlo are not wired; `montecarlo.run` is still gas-only.
+
 **`docs/M4-design.md` is the authoritative M4 plan** (owner design session, 25 Sep 2026;
 committed b53e56e). It carries the owner decisions -- water always its own phase,
 Vasquez-Beggs primary with Standing as the toggle, the A/B/C fluid input tiers, the tight
