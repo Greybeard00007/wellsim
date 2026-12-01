@@ -769,3 +769,18 @@ field data with rotation, Hemphill and Ravi, Ahmed and Miska (rotation in eccent
 | well_geometry :: test_md_tvd_survey_unchanged | linear, exactly | COMPUTED | MD/TVD surveys keep the pre-Q1 arithmetic: every existing pin unchanged |
 | well_geometry :: test_washout_lowers_swab | caliper 10 in on 8.5 in hole swabs less | COMPUTED | the caliper feeds the blowout geometry and the drilling hydraulics; None keeps the nominal id |
 | Pressure-window figure | pore, fracture, pore + margin, mud weight, ECD, swab and surge EMW against TVD | COMPUTED from surge.profile | checked by eye (rendered PNG) on drilling_trip: swab at 45 ft/min sits on pore + margin at TD, matching the schedule's 43.6 ft/min limit |
+
+## Q2: downhole mud density and rheology against pressure and temperature (1 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| mud_pvt :: test_compressible_column_closed_form | p = p_0 - ln(1 - c rho_0 z/144)/c, 1e-9 | COMPUTED | RK4 on 400 nodes with a cubic-Hermite lookup using the exact node gradient; linear lookup alone was 1.1e-7, so the lookup was improved, not the tolerance |
+| mud_pvt :: test_table_fit_recovers_its_parameters | c, alpha to 1e-8 | COMPUTED | least squares in ln rho on the form rho_ref exp(c dp - alpha dT) |
+| mud_pvt :: test_compositional_reproduces_mud_weight_at_reference | exact; implied solids SG 4.19 on the example | COMPUTED | solids density is solved from the retort and the mud weight; implausible values (outside 1.6 to 5.3 SG) are refused |
+| mud_pvt :: test_constant_mode_is_the_old_arithmetic | rho TVD/144 exactly | COMPUTED | every pre-Q2 drilling pin unchanged |
+| mud_pvt :: test_rheology_interpolates_in_temperature | ln K and tau_y linear in T, held outside | COMPUTED | |
+| mud_pvt :: test_hpht_example_effect | ESD at TD 15.431 ppg against 15.5 surface; pull limit 25.2 -> 18.4 ft/min | COMPUTED regression | illustrative example (including its viscometer readings) |
+| Brine B_w | McCain (pengtools, FETCHED form) | FETCHED form, fitted to 260 degF / 5,000 psia | EXTRAPOLATED on HPHT wells with a RangeWarning; use mode 'table' with lab data there |
+| Base-oil c_o 5e-6 1/psi, alpha_o 4.5e-4 1/degF, SG 0.80 | defaults | MEMORY, NEEDS HAND CHECK | inputs; warned when defaulted |
+| Static geothermal temperature | linear in TVD | modelling choice | circulating temperature not modelled, warned |
+| Rheology held at test temperature with one set | overstates friction downhole | stated | conservative for swab, surge and ECD alike |

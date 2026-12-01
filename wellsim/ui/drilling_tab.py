@@ -102,6 +102,52 @@ def render(case: dict, apply) -> None:
         with b4:
             brot = F.num(BS, "bk", bk, "rotation_ecd_increase", "Measured rotation ECD rise, ppg", optional=True,
                          fmt="%.2f")
+        st.markdown("**Downhole mud: temperature, density and rheology against pressure and temperature**")
+        mt = dr.get("temperature") or {}
+        pvt = (mud.get("pvt") or {})
+        rheo_sets = mud.get("rheology_sets") or []
+        d1, d2, d3, d4 = st.columns(4)
+        with d1:
+            t_on = st.toggle("Downhole temperature profile", value=bool(dr.get("temperature")), key=f"dr.t_on.{rev}")
+            t_surf = st.number_input("Surface temperature, degF", value=float(mt.get("surface", 70.0)), key=f"dr.ts.{rev}")
+            t_bh = st.number_input("Static bottomhole temperature, degF", value=mt.get("bottomhole"),
+                                   placeholder="BHT", key=f"dr.tb.{rev}")
+        with d2:
+            pmode = st.segmented_control(
+                "Density downhole", ["constant", "compositional", "table"], default=pvt.get("mode", "constant"),
+                format_func=lambda x: {"constant": "Constant", "compositional": "From retort",
+                                       "table": "Lab table"}[x], key=f"dr.pmode.{rev}") or "constant"
+            t_ref = st.number_input("Mud weight measured at, degF", value=mud.get("reference_temperature"),
+                                    placeholder="surface T", key=f"dr.tref.{rev}")
+            t_rh = st.number_input("Main viscometer readings at, degF", value=mud.get("rheology_temperature"),
+                                   placeholder="as mud weight", key=f"dr.trh.{rev}")
+        with d3:
+            fo = st.number_input("Retort oil, fraction", 0.0, 0.99, float(pvt.get("oil_fraction", 0.0)), 0.01,
+                                 key=f"dr.fo.{rev}")
+            fw = st.number_input("Retort water, fraction", 0.0, 0.99, float(pvt.get("water_fraction", 0.0)), 0.01,
+                                 key=f"dr.fw.{rev}")
+            sal = st.number_input("Water-phase salinity, ppm", 0.0, 400000.0, float(pvt.get("water_salinity", 0.0)),
+                                  5000.0, key=f"dr.sal.{rev}")
+        with d4:
+            osg = st.number_input("Base-oil SG", value=pvt.get("base_oil_sg"), placeholder="0.80", key=f"dr.osg.{rev}")
+            oc = st.number_input("Base-oil compressibility, 1/psi", value=pvt.get("base_oil_compressibility"),
+                                 placeholder="5e-6", format="%.2e", key=f"dr.oc.{rev}")
+            oa = st.number_input("Base-oil expansion, 1/degF", value=pvt.get("base_oil_expansion"),
+                                 placeholder="4.5e-4", format="%.2e", key=f"dr.oa.{rev}")
+        e1, e2 = st.columns(2)
+        with e1:
+            st.caption("Lab density table (mode 'Lab table'): pressure psia, temperature degF, density ppg")
+            dtab = F.table("dens_table", pvt.get("table") or [], {
+                "pressure": st.column_config.NumberColumn("p, psia", format="%.0f"),
+                "temperature": st.column_config.NumberColumn("T, degF", format="%.0f"),
+                "density": st.column_config.NumberColumn("Density, ppg", format="%.3f"),
+            }, height=180)
+        with e2:
+            st.caption("Viscometer readings at other temperatures (interpolated in temperature)")
+            rs_rows = [{"temperature": r["temperature"], **{f"r{k}": v for k, v in r["fann"].items()}} for r in rheo_sets]
+            rcols = {"temperature": st.column_config.NumberColumn("T, degF", format="%.0f")}
+            rcols.update({f"r{k}": st.column_config.NumberColumn(f"{k} rpm", format="%.1f") for k in (600, 300, 200, 100, 6, 3)})
+            rsets = F.table("rheo_sets", rs_rows, rcols, height=180)
         if st.form_submit_button("Apply", icon=":material/check:", type="primary"):
             if not on:
                 case["drilling"] = None
@@ -122,6 +168,27 @@ def render(case: dict, apply) -> None:
                                     "bit": {"float_valve": flt, "tfa": tfa}, "trip": t}
                 if ecc > 0.0 or "eccentricity" in dr:
                     case["drilling"]["eccentricity"] = ecc
+                if t_on and t_bh is not None:
+                    case["drilling"]["temperature"] = {"surface": t_surf, "bottomhole": t_bh}
+                m["reference_temperature"] = t_ref
+                m["rheology_temperature"] = t_rh
+                sets = []
+                for r in rsets:
+                    if r.get("temperature") is None:
+                        continue
+                    readings = {int(k[1:]): float(v) for k, v in r.items() if k.startswith("r") and v is not None}
+                    if readings:
+                        sets.append({"temperature": r["temperature"], "fann": readings})
+                m["rheology_sets"] = sets or None
+                if pmode != "constant":
+                    pv_ = {"mode": pmode, "oil_fraction": fo, "water_fraction": fw, "water_salinity": sal}
+                    for k, v in (("base_oil_sg", osg), ("base_oil_compressibility", oc), ("base_oil_expansion", oa)):
+                        if v is not None:
+                            pv_[k] = v
+                    if pmode == "table":
+                        pv_["table"] = [r for r in dtab if None not in (r.get("pressure"), r.get("temperature"),
+                                                                        r.get("density"))]
+                    m["pvt"] = pv_
                 if bk_on:
                     case["drilling"]["backream"] = {k: v for k, v in {
                         "pump_rate": bq if bq is not None else 400.0, "rpm": brpm if brpm is not None else 60.0,

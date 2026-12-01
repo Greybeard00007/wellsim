@@ -147,7 +147,10 @@ trip and kill procedures, the Tripping page and the Drilling tab (commit 0ea738e
 (helical.py, cuttings.py, backream.py) is `e004ae2`. D4b eccentricity (eccentric.py: exact slot flow
 per strip, laminar only) is `2162cba`. Q1: minimum-curvature surveys (SurveyPoint inc/azi, exact
 arc interpolation; MD/TVD surveys unchanged), HoleSection.caliper (flow_id), the Well design page
-(schematic + pressure window), reports/figures.py in the trip procedure, drilling_deviated example. NOT yet: transient surge, kick tolerance, any swab/surge validation dataset.
+(schematic + pressure window), reports/figures.py in the trip procedure, drilling_deviated example (`7fff882`).
+Q2: hydraulics/mud_pvt.py, downhole mud density (constant | compositional from the retort with McCain brine |
+lab table) and rheology interpolated in temperature, on a static geothermal profile; constant mode is the
+old arithmetic bit for bit. drilling_hpht example. NOT yet: circulating temperature, transient surge, kick tolerance, any swab/surge validation dataset.
 
 **M4 (black oil), 1 Dec 2026, committed `1a66a8e`; the M6 UI is `0e915dc`.**
 Default run 800 passed, 13 deselected (the 11 below plus the slow oil kill and the full

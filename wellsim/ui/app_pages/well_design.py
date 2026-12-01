@@ -95,7 +95,7 @@ with right:
             pf = c.drilling.trip.peak_factor
             warns: list[str] = []
             out = {}
-            for key, vp, q in (("Mud weight (static)", 0.0, 0.0), (f"ECD at {q_gpm:g} gpm", 0.0, q_gpm / surge.GPM_PER_FT3S),
+            for key, vp, q in (("Static mud column (ESD)", 0.0, 0.0), (f"ECD at {q_gpm:g} gpm", 0.0, q_gpm / surge.GPM_PER_FT3S),
                                (f"Swab EMW, pulling {pull:g} ft/min", pull / 60.0 * pf, 0.0),
                                (f"Surge EMW, running {run:g} ft/min", -run / 60.0 * pf, 0.0)):
                 p = surge.profile(c.well, c.drilling, hb, geom, vp, q, mds, warns)
@@ -113,8 +113,8 @@ with right:
             rows.append({"TVD, ft": t, "EMW, ppg": frac, "Curve": "Fracture pressure"})
             rows.append({"TVD, ft": t, "EMW, ppg": pore + dr.trip.swab_margin, "Curve": "Pore + trip margin"})
         wdf = pd.DataFrame(rows)
-        order = ["Pore pressure", "Pore + trip margin", "Fracture pressure", "Mud weight (static)"] + \
-            [k for k in curves if k != "Mud weight (static)"]
+        order = ["Pore pressure", "Pore + trip margin", "Fracture pressure", "Static mud column (ESD)"] + \
+            [k for k in curves if k != "Static mud column (ESD)"]
         palette = ["#B03A2E", "#E59866", "#1F3A5F", "#000000", "#27AE60", "#8E44AD", "#D35400"]
         dash = alt.condition(alt.FieldOneOfPredicate("Curve", ["Pore + trip margin"]), alt.value([4, 3]),
                              alt.value([1, 0]))
@@ -133,6 +133,29 @@ with right:
         st.altair_chart(alt.layer(*layers).properties(height=560))
         st.caption("Bit on bottom. Swab and surge at the PEAK speed (average x the peak factor). EMW is gauge "
                    "pressure over TVD. Every check the trip schedule makes is against these lines over the open hole.")
+        from wellsim.core.hydraulics.mud_pvt import LBM_FT3_PER_PPG, mud_state
+
+        ms = mud_state(dr, well)
+        if not ms.constant:
+            tvds = np.linspace(0.0, well.md_to_tvd(td), 41)
+            mrows = []
+            for t_ in tvds:
+                T = ms.temperature(t_)
+                p_ = ms.static_pressure(t_, dr.trip.surface_pressure)
+                mrows.append({"TVD, ft": t_, "Value": ms.density(p_, T) / LBM_FT3_PER_PPG, "Quantity": "Local density, ppg"})
+                if t_ > 0:
+                    mrows.append({"TVD, ft": t_, "Value": (p_ - 14.696) / (0.051948 * t_),
+                                  "Quantity": "Static column EMW (ESD), ppg"})
+            mdf = pd.DataFrame(mrows)
+            st.markdown("**Mud downhole** (static column)")
+            st.altair_chart(alt.Chart(mdf).mark_line().encode(
+                x=alt.X("Value:Q", title="ppg", scale=alt.Scale(zero=False)),
+                y=alt.Y("TVD, ft:Q", scale=alt.Scale(reverse=True)), color=alt.Color("Quantity:N", legend=alt.Legend(
+                    orient="bottom", title=None)), order="TVD, ft:Q",
+                tooltip=["Quantity:N", alt.Tooltip("TVD, ft:Q", format=",.0f"), alt.Tooltip("Value:Q", format=".3f")])
+                .properties(height=300))
+            st.caption(f"Surface mud weight {dr.mud.density:.2f} ppg. Temperature {ms.temperature(0):.0f} to "
+                       f"{ms.temperature(well.md_to_tvd(td)):.0f} degF, static (geothermal).")
         V.messages(sorted(set(warns)))
 
 if well.survey is not None:

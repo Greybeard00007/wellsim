@@ -48,3 +48,6 @@ well-design and well-operations system on ONE well model and ONE UI.
   warned default.
 - Next candidates: a cuttings-bed model for deviated hole,
   transient surge, kick tolerance, and a swab/surge validation dataset.
+- Q1 (minimum curvature, caliper, schematic, pressure window) and Q2 (downhole mud density and
+  rheology vs pressure and temperature) done 1 Dec 2026. Next: calibration to measured data,
+  validation gates (API RP 13D, Burkhardt), transient surge, cuttings beds, kick tolerance.
