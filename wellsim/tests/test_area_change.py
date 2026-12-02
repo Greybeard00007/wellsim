@@ -284,3 +284,19 @@ def test_examples_carry_area_change_records():
         assert abs(ac.residual) < 1e-4 or ac.choked
         if name == "dry_gas_parted_tubing":
             assert ac.choked and len(r.profile.chokes) == 1 and abs(ac.mach_after - 1.0) < 1e-6
+
+
+@pytest.mark.parametrize("ratio", [3.0, 1.0 / 3.0])
+def test_isentropic_step_at_zero_flow_is_the_inlet_state(ratio):
+    # COMPUTED: with no flow there is no velocity in either area, so the isentropic, constant
+    # total-enthalpy state is the inlet state, for an expansion or a contraction. The bracket used
+    # for a flowing step sat on an exactly-zero residual here and failed on Linux, where rounding
+    # left it at 1e-16 (found deploying to Docker); the solve now gives the same answer everywhere.
+    pvt = DryGasPVT(0.65)
+    a_in = area(4.0)
+    th = thermo_from_state(pvt, pvt.state(14.7, 60.0))
+    h_local = th.h / (M_AIR * pvt.gas_sg)
+    p, t, mach, resid = isentropic_step(pvt, 0.0, a_in, a_in * ratio, 14.7, 60.0, h_local, 5000.0)
+    assert p == 14.7 and mach == 0.0  # COMPUTED: exact
+    assert t == pytest.approx(60.0, abs=1e-6)  # COMPUTED: energy at zero velocity returns the inlet T
+    assert abs(resid) < 1e-9  # COMPUTED

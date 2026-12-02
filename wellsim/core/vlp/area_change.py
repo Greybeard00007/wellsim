@@ -171,6 +171,13 @@ def isentropic_step(pvt, w, area_in, area_out, p_in, t_in, h_local, p_max, t_gue
         t_out, st_out = _t_energy(pvt, p_out, w, area_out, h_local, t0)
         return entropy_from_state(pvt, st_out) - s_target, t_out, st_out
 
+    if w == 0.0:
+        # no flow, no velocity in either area: the streamline state is the inlet state. The
+        # bracket below would test a residual that is exactly zero at p_in, and whether rounding
+        # leaves it at 0.0 or 1e-16 depends on the platform's maths library (it failed on Linux)
+        f_in, t_out, st_out = residual(p_in)
+        return p_in, t_out, 0.0, f_in
+
     if area_out > area_in:
         a, fa = p_in, residual(p_in)[0]
         b = min(2.0 * p_in, p_max)
