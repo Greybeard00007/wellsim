@@ -12,7 +12,7 @@ from wellsim.reports.document import (Bullets, Callout, Document, Image, Para, S
 from wellsim.reports.figures import schematic_png, window_png
 
 __all__ = ["trip_out_procedure", "kill_procedure", "backream_procedure", "kick_tolerance_sheet", "gel_breaking_sheet",
-           "gel_steps", "fmt_minutes"]
+           "gel_steps", "fmt_minutes", "mpd_sheet", "mpd_steps"]
 
 TEMPLATE_NOTE = ("The numbered steps are a template written around the computed limits. Align the wording, "
                  "flow-check durations and reporting lines with the operator's drilling and well-control "
@@ -621,3 +621,168 @@ def gel_breaking_sheet(case, a: dict) -> Document:
     secs.append(Section("Approval", [SignOff(["Drilling engineer", "Mud engineer", "Drilling superintendent"])]))
     return Document(f"Gel breaking: {case.name}", "Gel-breaking pressures and pause limits", _meta(case, "Gel breaking"),
                     secs)
+
+
+# --- Q7: managed pressure drilling ----------------------------------------------------------------
+
+def _sbp_chart(a: dict) -> bytes:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    rows = a["rows"]
+    y = [r["bit_md"] for r in rows]
+    fig, ax = plt.subplots(figsize=(6.4, 4.2), dpi=150)
+    ax.fill_betweenx(y, [max(r["static_lo"], 0.0) for r in rows], [r["static_hi"] for r in rows], color="#DDE6F0",
+                     label="open-hole SBP window at rest")
+    ax.plot([r["sbp_static"] for r in rows], y, "o-", color="#1F3A5F", label="hold at rest (connection)")
+    ax.plot([r["sbp_circ"] for r in rows], y, "s--", color="#7A8B99", label=f"circulating {a['pump_rate_gpm']:g} gpm")
+    ax.plot([r["sbp_strip"] for r in rows], y, "^-", color="#B03A2E",
+            label=f"stripping {a['strip_speed_ft_min']:g} ft/min")
+    if a["rcd_dynamic"] is not None:
+        ax.axvline(a["rcd_dynamic"], color="#B03A2E", ls=":", lw=1.2, label=f"RCD dynamic {a['rcd_dynamic']:g} psi")
+    if a["rcd_static"] is not None:
+        ax.axvline(a["rcd_static"], color="#555555", ls=":", lw=1.2, label=f"RCD static {a['rcd_static']:g} psi")
+    ax.axvline(a["min_sbp"], color="#999999", ls="-.", lw=1.0, label=f"choke minimum {a['min_sbp']:g} psi")
+    ax.invert_yaxis()
+    ax.set_xlim(left=0.0)
+    ax.set_xlabel("Surface back pressure, psi")
+    ax.set_ylabel("Bit depth, ft MD")
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=7)
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def mpd_steps(a: dict, mud_density: float) -> list[str]:
+    """Q7: the MPD connection, stripping and cap steps from mpd.analysis()."""
+    conn = a["connection"]
+    bot = a["rows"][0]
+    out = [f"Drilling at {a['pump_rate_gpm']:g} gpm: hold {_f(conn[0]['sbp_set'])} psi SBP; the pressure at the "
+           f"control point ({_f(a['control_md'])} ft MD) is then {a['target_emw']:.2f} ppg EMW."]
+    ramp = ", ".join(f"{s['rate_gpm']:g} gpm {_f(s['sbp_set'])} psi" for s in conn)
+    out.append(f"Connection: ramp the pumps down in steps and raise the SBP with them ({ramp}). Hold "
+               f"{_f(max(bot['sbp_static'], 0.0))} psi with the pumps off. Flow-check on the trip tank and the "
+               "flow meter before breaking the connection.")
+    g = a["gel_start"]
+    if g is not None:
+        out.append(f"After the connection ({g['t_min']:g} min), back the SBP off to {_f(g['sbp_start'])} psi BEFORE "
+                   f"the pumps start: breaking the gel adds about {_f(g['gel_ctrl_psi'])} psi at the control point. "
+                   "Then ramp up through the same steps in reverse.")
+    worst = min(a["rows"], key=lambda r: r["v_cbhp_ft_min"])
+    out.append(f"Stripping out: at rest hold the static SBP from the table; while the pipe moves the choke adds the "
+               f"swab (about {_f(bot['sbp_strip'] - max(bot['sbp_static'], 0.0))} psi at {a['strip_speed_ft_min']:g} "
+               f"ft/min with the bit on bottom). Do not exceed {worst['v_cbhp_ft_min']:.0f} ft/min average (tightest "
+               f"at {_f(worst['bit_md'])} ft MD).")
+    if min(r["v_fixed_ft_min"] for r in a["rows"]) < 1.0:
+        out.append("If the choke cannot follow the pipe (manual control), DO NOT strip: with the SBP held at its static "
+                   "value the mud's yield stress swabs the open hole below pore pressure plus the trip margin at any "
+                   "speed.")
+    c = a["cap"]
+    if c is not None and c["ok"]:
+        f = c["fills"][c["recommended"]]
+        fill = "cap-weight mud" if c["recommended"] == "cap" else f"the {mud_density:g} ppg active mud"
+        if f.get("needed"):
+            out.append(f"At {_f(c['spot_md'])} ft MD spot {f['volume_bbl']:.0f} bbl of {c['cap_density']:g} ppg cap, "
+                       f"balanced in the annulus ({f['annulus_bbl']:.0f} bbl) and the string from surface to {_f(f['h_in_md'])} ft MD. Bleed the SBP "
+                       "to zero in steps while watching the trip tank, flow-check, then remove the RCD element.")
+            out.append(f"Pull the rest of the string keeping the hole full with {fill}. The cap holds "
+                       f"{_f(f['dp_min'])} to {_f(f['dp_max'])} psi over the mud column through the pull (needed "
+                       f"{_f(c['dp_req'])}, fracture allows {_f(c['dp_max'])}).")
+    elif c is not None:
+        out.append(f"HOLD: no {c['cap_density']:g} ppg cap works at {_f(c['spot_md'])} ft MD ({c['reason']}). Keep "
+                   "the RCD and the SBP on, and re-plan the cap (weight, stages) or displace the well.")
+    return out
+
+
+def mpd_sheet(case, a: dict) -> Document:
+    """Q7: the MPD sheet: SBP schedule, connection ramp, stripping speeds and the heavy cap."""
+    dr = case.drilling
+    tr = dr.trip
+    secs: list[Section] = []
+    secs.append(Section("Purpose and scope", [
+        Para("Managed pressure drilling with surface back pressure (SBP) on a rotating control device: the SBP that "
+             "holds a constant pressure at the control point with the pumps on, on connections and while stripping out "
+             f"of hole, every open-hole point kept between the pore pressure plus {tr.swab_margin:g} ppg and the "
+             f"fracture pressure less {tr.surge_margin:g} ppg, and the heavy cap that replaces the SBP before the RCD "
+             "element comes off."),
+        Callout("note", TEMPLATE_NOTE),
+    ]))
+    mr = a["mud_range"]
+    data = [
+        ["Mud weight", f"{dr.mud.density:.2f} ppg"],
+        ["Control point", f"{_f(a['control_md'])} ft MD, {_f(a['control_tvd'])} ft TVD"],
+        ["Target at the control point", f"{a['target_emw']:.2f} ppg EMW ({_f(a['p_target_psia'] - 14.696)} psig); "
+         f"pore {a['control_pore_emw']:.2f}, fracture {a['control_frac_emw']:.2f}"],
+        ["Drilling rate", f"{a['pump_rate_gpm']:g} gpm"],
+        ["Choke minimum SBP", f"{a['min_sbp']:g} psi"],
+        ["RCD rating static / dynamic", f"{_f(a['rcd_static'], none='not given')} / "
+         f"{_f(a['rcd_dynamic'], none='not given')} psi"],
+        ["Planned stripping speed", f"{a['strip_speed_ft_min']:g} ft/min average"],
+        ["MPD mud weight range at TD", f"{_f(mr['lightest'], '.2f')} to {_f(mr['heaviest'], '.2f')} ppg "
+         "(RCD rating to choke minimum)"],
+    ]
+    secs.append(Section("MPD data", [Table(["Item", "Value"], data, widths=[2.4, 4.2])]))
+    crow = [[f"{s['rate_gpm']:g}", _f(s["sbp_set"]), f"{s['bhp_emw']:.2f}", _f(s["pore_margin_psi"]),
+             _f(s["frac_margin_psi"]), "yes" if s["ok"] else "NO"] for s in a["connection"]]
+    blocks = [Para("SBP for each pump-rate step with the bit on bottom; the pressure at the control point stays on "
+                   "target. Ramp down in this order; ramp up in reverse."),
+              Table(["Pump, gpm", "SBP, psi", "BHP, ppg", "Pore margin, psi", "Frac margin, psi", "OK"], crow,
+                    widths=[1, 1, 1, 1.2, 1.2, 0.6],
+                    highlight_rows=[i for i, s in enumerate(a["connection"]) if not s["ok"]])]
+    g = a["gel_start"]
+    if g is not None:
+        blocks.append(Para(f"Breaking circulation after a {g['t_min']:g}-min connection (gel {g['tau']:.1f} lbf/100 ft2"
+                           f"{', extrapolated' if g['extrapolated'] else ''}): {_f(g['gel_ctrl_psi'])} psi at the "
+                           f"control point; start the pumps at {_f(g['sbp_start'])} psi SBP. Smallest fracture margin "
+                           f"{_f(g['frac_margin_psi'])} psi at {_f(g['worst_md'])} ft MD."))
+    secs.append(Section("Connection schedule", blocks))
+    rows, hl = [], []
+    for i, r in enumerate(a["rows"]):
+        if not (r["static_ok"] and r["strip_ok"]):
+            hl.append(i)
+        rows.append([_f(r["bit_md"]), _f(r["sbp_static"]), f"{_f(max(r['static_lo'], 0.0))}-{_f(r['static_hi'])}",
+                     _f(r["sbp_circ"]), _f(r["sbp_strip"]), f"{r['v_cbhp_ft_min']:.0f}", f"{r['v_fixed_ft_min']:.0f}"])
+    secs.append(Section("SBP by bit depth and stripping out", [
+        Para(f"At rest the SBP holds the target; the open-hole window is the range any SBP must stay in. Stripping SBP "
+             f"is at {a['strip_speed_ft_min']:g} ft/min with the choke compensating the swab. Max speeds are averages "
+             f"(peak / {a['peak_factor']:g}): with the choke compensating, and with it fixed at the static SBP. Shaded "
+             "rows fail."),
+        Table(["Bit, ft MD", "At rest, psi", "Window, psi", "Circ., psi", "Strip, psi", "Max CBHP, ft/min",
+               "Max fixed, ft/min"], rows, widths=[0.9, 0.9, 1.1, 0.9, 0.9, 1.0, 1.0], highlight_rows=hl),
+        Image(_sbp_chart(a), "SBP against bit depth: at rest, circulating, stripping, and the limits.", 6.0),
+    ]))
+    c = a["cap"]
+    if c is not None:
+        cr = []
+        for k in ("cap", "base"):
+            f = c["fills"][k]
+            cr.append([("cap-weight mud" if k == "cap" else "active mud") + (" (recommended)" if k == c["recommended"]
+                                                                             else ""),
+                       _f(f.get("h_in_md")), _f(f.get("volume_bbl")), _f(f.get("dp_in")), _f(f.get("dp_out")),
+                       "yes" if f.get("ok") else "NO"])
+        cb = [Para(f"{c['cap_density']:g} ppg cap spotted with the bit at {_f(c['spot_md'])} ft MD. Needed over the "
+                   f"mud column: {_f(c['dp_req'])} psi (the lower bound of the static SBP); allowed: {_f(c['dp_max'])} "
+                   "psi. The pipe comes out wet through the float; base mud below the cap is conserved."),
+              Table(["Hole kept full with", "Cap to, ft MD", "Spotted, bbl", "Pipe in, psi", "Pipe out, psi", "OK"], cr,
+                    widths=[1.8, 1, 1, 1, 1, 0.6])]
+        for k in ("cap", "base"):
+            f = c["fills"][k]
+            if f.get("reason") and not f.get("ok"):
+                cb.append(Callout("warning", f"Filling with {'cap-weight' if k == 'cap' else 'active'} mud: "
+                                  f"{f['reason']}."))
+        secs.append(Section("Heavy cap", cb))
+    errs = [f["text"] for f in a["flags"] if f["level"] == "error"]
+    warn = [f["text"] for f in a["flags"] if f["level"] != "error"]
+    comp = [Callout("warning", t) for t in errs] + ([Bullets(warn)] if warn else [])
+    secs.append(Section("Complications", comp or [Para("None found at the stated settings.")]))
+    secs.append(Section("Actions", [Steps(mpd_steps(a, dr.mud.density) + [
+        "Recompute this sheet after any change of mud weight, rheology, pump rate or pore / fracture estimate.",
+    ], start=1)]))
+    secs.append(Section("Assumptions and warnings", [Bullets(list(a["warnings"]))]))
+    secs.append(Section("Approval", [SignOff(["Drilling engineer", "MPD supervisor", "Drilling superintendent"])]))
+    return Document(f"MPD: {case.name}", "Surface back pressure and stripping schedule", _meta(case, "MPD"), secs)

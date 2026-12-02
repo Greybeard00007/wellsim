@@ -1,0 +1,60 @@
+# Example: managed pressure drilling (Q7). The trip example's well with a NARROW window: the
+# 11.8 ppg mud is below the 12.5 ppg pore pressure at TD, so surface back pressure holds the
+# well at rest. Illustrative numbers only (including the RCD ratings); not a validation case.
+name: drilling_mpd_example
+description: 12,000 ft vertical well, 9-5/8 in casing to 9,000 ft, 8-1/2 in open hole, 11.8 ppg mud held by SBP (MPD).
+reservoir:
+  pressure: 7400 psia
+  temperature: 230 degF
+  depth_md: 11950
+  net_pay: 40
+  permeability: 20
+  wellbore_radius: 0.354
+  drainage_radius: 1500
+  skin: 0
+fluid:
+  type: dry_gas
+  gas_sg: 0.65
+well:
+  total_depth_md: 12000
+  hole:
+    - {top_md: 0, bottom_md: 9000, id: 8.681, kind: casing}
+    - {top_md: 9000, bottom_md: 12000, id: 8.5, kind: open_hole}
+  formation_strength:
+    lot_emw: 14.0
+flow_path: no_string
+drilling:
+  mud:
+    density: 11.8
+    fann: {600: 62, 300: 40, 200: 32, 100: 23, 6: 8, 3: 7}
+    gel_10s: 8
+    gel_10min: 14
+    gel_30min: 19
+  window:
+    - {tvd: 9000, pore_emw: 11.6, frac_emw: 14.0}
+    - {tvd: 11000, pore_emw: 12.2, frac_emw: 14.0}
+    - {tvd: 12000, pore_emw: 12.5, frac_emw: 14.1}
+  string:
+    - {name: bit and motor, length: 60, od: 6.75, id: 2.5}
+    - {name: drill collars, length: 540, od: 6.5, id: 2.8125}
+    - {name: HWDP, length: 450, od: 5.0, id: 3.0, tool_joint_od: 6.5, tool_joint_length: 4.0, joint_length: 30}
+    - {name: 5 in 19.5 DP, od: 5.0, id: 4.276, tool_joint_od: 6.625, tool_joint_length: 1.5, joint_length: 31}
+  bit:
+    float_valve: true
+    tfa: 0.75
+  trip:
+    swab_margin: 0.2
+    surge_margin: 0.3
+    peak_factor: 1.5
+    practical_pull_speed: 30
+    station_interval: 1000
+  gel:
+    slips_time: 3
+  mpd:
+    pump_rate: 450
+    target_emw: 12.75
+    min_sbp: 50
+    rcd_static_rating: 2000
+    rcd_dynamic_rating: 1000
+    strip_speed: 30
+    cap_density: 15.0

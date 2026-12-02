@@ -85,3 +85,23 @@ well-design and well-operations system on ONE well model and ONE UI.
   lurches to 1.73 times the block speed, so the swab peak is 8.8% ABOVE the rigid string's (-136.8 vs
   -125.7 psi). Time-step check: 0.42% (100 travel-time cells minimum; 40 gave 0.67%). The Q3
   statement that a rigid string is conservative was wrong and is withdrawn.
+- Q7 managed pressure drilling done 2 Dec 2026 (`core/hydraulics/mpd.py`, Managed pressure drilling
+  page, PDF/Word MPD sheet, `drilling.mpd`). Surface back pressure on an RCD, built on the D3 steady
+  profile with the flowline at p_atm + SBP (additive for a constant mud; the Q2 column is integrated
+  again from the new surface pressure, so SBP also compresses the mud). Constant pressure at a control
+  point (default TD, target default pore + trip margin): SBP pumps on, on connections (one SBP per
+  ramp step), and while stripping out with the choke compensating the swab; the open-hole SBP window
+  (pore + margin to fracture - margin at every check point) at rest and circulating; the choke minimum
+  and the RCD static and dynamic ratings; the SBP to back off before breaking circulation after a
+  connection (Q5 gel); the largest stripping speed with the choke compensating and with it fixed; the
+  heavy cap spotted before the RCD element comes off, worked for a hole kept full with cap mud and with
+  active mud (pipe pulled wet through the float, base mud conserved); the MPD mud-weight range at TD.
+  A float is required. Complications are flagged, one line per kind over the depths where they occur.
+  drilling_mpd (11.8 ppg mud, 12.5 ppg pore at TD, target 12.75): SBP 274 psi drilling at 450 gpm,
+  592 psi on connections (window 561 to 888), 756 psi stripping at 30 ft/min on bottom. Two findings:
+  with the choke fixed at the static SBP no stripping speed passes, because the yield-stress swab is
+  finite at vanishing speed and exceeds the 31 psi margin; and the cap's pressure swings by the
+  pipe-in / pipe-out area ratio (about 1.5) over the pull, so a window narrower than that admits no
+  single cap (the example's original 13.6 ppg shoe did not). Not modelled: rotation in the ECD,
+  cuttings load, choke response, stripping in, RCD-to-choke line friction, intermediate cap
+  positions.

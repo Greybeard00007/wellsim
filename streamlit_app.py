@@ -43,6 +43,7 @@ page = st.navigation(
             st.Page("wellsim/ui/app_pages/kick_tolerance.py", title="Kick tolerance", icon=":material/warning:"),
             st.Page("wellsim/ui/app_pages/tripping.py", title="Tripping and pump-out", icon=":material/swap_vert:"),
             st.Page("wellsim/ui/app_pages/gel_breaking.py", title="Gel breaking", icon=":material/hourglass_top:"),
+            st.Page("wellsim/ui/app_pages/mpd.py", title="Managed pressure drilling", icon=":material/compress:"),
             st.Page("wellsim/ui/app_pages/backreaming.py", title="Backreaming", icon=":material/rotate_right:"),
             st.Page("wellsim/ui/app_pages/transient.py", title="Transient surge", icon=":material/waves:"),
         ],

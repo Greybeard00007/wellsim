@@ -12,7 +12,7 @@ st_testing = pytest.importorskip("streamlit.testing.v1")
 from wellsim.ui.state import list_examples, load_example_dict  # noqa: E402
 
 APP = str(Path(__file__).resolve().parents[2] / "streamlit_app.py")
-PAGES = ["model", "well_design", "kick_tolerance", "blowout", "kill", "tripping", "gel_breaking", "backreaming", "transient", "sweep", "pvt_sensitivity", "monte_carlo"]
+PAGES = ["model", "well_design", "kick_tolerance", "blowout", "kill", "tripping", "gel_breaking", "mpd", "backreaming", "transient", "sweep", "pvt_sensitivity", "monte_carlo"]
 
 
 @pytest.mark.parametrize("example", list_examples())
@@ -51,6 +51,19 @@ def test_gel_breaking_page_computes():
     at.button[0].click().run()
     assert not at.exception, [str(e.value) for e in at.exception]
     assert any(m.label == "Standpipe to break circulation" for m in at.metric)
+
+
+def test_mpd_page_computes():
+    """Q7: press the button on the MPD page (drilling_mpd) and render the result and the PDF/Word sheet.
+    COMPUTED: a wiring check."""
+    at = st_testing.AppTest.from_file(APP, default_timeout=120)
+    at.run()
+    at.session_state["case"] = load_example_dict("drilling_mpd.yaml")
+    at.session_state["case_rev"] += 1
+    at.switch_page("wellsim/ui/app_pages/mpd.py").run()
+    at.button[0].click().run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any(m.label == "SBP on connection" for m in at.metric)
 
 
 def test_transient_page_shows_the_elastic_string():
