@@ -43,7 +43,8 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
                        gel.py (Q5: gel-breaking peaks on pipe and pump starts, longest safe pause),
                        string_dynamics.py (Q6: elastic drillstring coupled into transient.simulate)
                        mpd.py (Q7: managed pressure drilling, SBP, stripping out, heavy cap)
-wellsim/reports/      D5: document.py (one model, PDF via reportlab), docx_writer.py (Word with stdlib only:
+wellsim/reports/      D5: style.py (the visual system: palette, fonts, matplotlib style, logo mark), document.py
+                       (one model, PDF via reportlab), docx_writer.py (Word with stdlib only:
                        lxml is blocked on this box), procedures.py (trip-out and kill procedures)
 wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml and mc_wgr.json
 wellsim/validation/    g2_lsu.py: the LSU PERTT gate, point values against Table A.1
@@ -177,6 +178,11 @@ sheet; drilling.mpd (pump_rate, target_emw, control_md, min_sbp, RCD ratings, st
 the D3 profile at p_atm + SBP; roots land on the safe side; float required. drilling_mpd example. A fixed
 choke cannot strip a yield-stress mud with a small margin; a cap's pressure swings by the pipe-in/out
 area ratio. No external MPD validation exists yet (PROVENANCE Q7).
+UI-1 (2 Dec 2026): one visual system (reports/style.py) for the app theme (.streamlit/config.toml, light and
+dark, navy sidebar, logo in wellsim/ui/assets), the PDF and Word reports (cover with key figures and contents,
+"Page x of y", numbered headings, navy tables, tinted call-outs, ImageRow) and every report chart. Check a
+report visually: Word COM exports the .docx to PDF and Windows.Data.Pdf renders pages to PNG (no poppler);
+headless Edge cannot render the Streamlit app.
 NOT yet: open-end transient, circulating temperature, gas
 solubility in OBM for kicks, a published kick-tolerance worked example, any swab/surge validation dataset.
 

@@ -908,3 +908,15 @@ result table (Table 2, p. 57) is an image with no extractable numbers. So there 
 validation of the MPD numbers; every check above is a hand calculation or an identity with the
 D2/D3/Q5 engines, which carry their own validation status. A published MPD connection or stripping
 case with full inputs is on the hand-check list.
+
+
+## UI-1: the wellsim visual system (2 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| reports :: test_numeric_and_status_detection | number / range / unit cells right-aligned; yes/NO coloured | COMPUTED | formatting logic |
+| reports :: test_pdf_has_cover_contents_and_page_count | cover with key figures, contents and attention chip; last page reads "Page n of n" | COMPUTED | layout wiring |
+| reports :: test_docx_has_cover_fields_and_status_colours | cover, NUMPAGES footer, first-page header off, figure numbering, every part well-formed XML | COMPUTED | layout wiring |
+| Report chart colours | blue #257DE0, orange #F47230, aqua #00B894 | COMPUTED | dataviz reference palette slots 1 to 3, validated in-session: adjacent CVD dE 12.6, normal-vision 28.1, two slots under 3:1 on white (legend, markers and the table carry identity) |
+
+No number moved: the restyle changes how results are drawn, never what is computed.
