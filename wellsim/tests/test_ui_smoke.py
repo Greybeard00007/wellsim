@@ -12,7 +12,7 @@ st_testing = pytest.importorskip("streamlit.testing.v1")
 from wellsim.ui.state import list_examples, load_example_dict  # noqa: E402
 
 APP = str(Path(__file__).resolve().parents[2] / "streamlit_app.py")
-PAGES = ["model", "well_design", "blowout", "kill", "tripping", "backreaming", "transient", "sweep", "pvt_sensitivity", "monte_carlo"]
+PAGES = ["model", "well_design", "kick_tolerance", "blowout", "kill", "tripping", "backreaming", "transient", "sweep", "pvt_sensitivity", "monte_carlo"]
 
 
 @pytest.mark.parametrize("example", list_examples())
@@ -25,3 +25,16 @@ def test_every_page_renders(example):
     for p in PAGES:
         at.switch_page(f"wellsim/ui/app_pages/{p}.py").run()
         assert not at.exception, (example, p, [str(e.value) for e in at.exception])
+
+
+def test_kick_tolerance_page_computes():
+    """Press the button on the kick tolerance page (drilling_trip) and render the result and the
+    PDF/Word sheet. COMPUTED: a wiring check."""
+    at = st_testing.AppTest.from_file(APP, default_timeout=120)
+    at.run()
+    at.session_state["case"] = load_example_dict("drilling_trip.yaml")
+    at.session_state["case_rev"] += 1
+    at.switch_page("wellsim/ui/app_pages/kick_tolerance.py").run()
+    at.button[0].click().run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any(m.label == "Kick tolerance" for m in at.metric)

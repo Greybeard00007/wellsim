@@ -1284,6 +1284,24 @@ class BackreamSettings(WellsimModel):
         "of the concentric model; None adds nothing and says so")
 
 
+class KickSettings(WellsimModel):
+    """Q4: the kick the well must be able to take. Kick tolerance is the largest gas influx, taken
+    in at the bit with the formation this much over the static mud column, that can be shut in and
+    circulated out at constant bottomhole pressure without breaking down the weakest open-hole point."""
+    intensity: Annotated[float, Field(ge=0, le=5)] = Field(
+        default=0.5, description="ppg EMW: formation pressure at the bit above the static mud column (warned "
+        "when defaulted)")
+    gas_sg: Annotated[float, Field(ge=0.55, le=1.5)] = Field(
+        default=0.65, description="Influx gas gravity (air = 1; warned when defaulted)")
+    safety_margin: Annotated[float, Field(ge=0, le=2)] = Field(
+        default=0.0, description="ppg EMW kept below the fracture pressure at every open-hole point (warned when "
+        "defaulted)")
+    surface_rating: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="psi gauge: the lowest rated working pressure of the BOP, wellhead, choke manifold "
+        "and casing at surface; the annulus pressure at surface is kept below it while shut in and while the gas "
+        "is circulated out. None: not checked (warned)")
+
+
 class Drilling(WellsimModel):
     mud: DrillingMud
     window: list[WindowPoint] = Field(min_length=1, description="Pore / fracture window by TVD")
@@ -1296,6 +1314,7 @@ class Drilling(WellsimModel):
     eccentricity: Annotated[float, Field(ge=0, lt=1)] = Field(
         default=0.0, description="D4b: pipe offset / (R_hole - R_pipe), 0 concentric to just under 1 on the wall; "
         "applied to every component without its own value. Concentric (0) is warned when defaulted")
+    kick: KickSettings = Field(default_factory=KickSettings, description="Q4: kick tolerance settings")
 
     @model_validator(mode="after")
     def _check(self) -> "Drilling":

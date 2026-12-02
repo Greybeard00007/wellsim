@@ -806,3 +806,27 @@ field data with rotation, Hemphill and Ravi, Ahmed and Miska (rotation in eccent
 | hydraulics :: test_trip_procedure_uses_transient_speeds_when_checked | the procedure prints the checked speeds, the stand timing and the hold point | COMPUTED | wiring |
 | Friction tables | PCHIP in flow, linear in speed; every held state's exact flow is a grid point | COMPUTED | linear-in-flow on the sinh grid was 2.6e-4 off at the pump-start hold (a laminar-turbulent corner); with exact held points the hold is exact |
 | drilling_trip, transient-checked (3 s up, 3 s down) | pull limits fall 15-45% (overshoot factors 1.12-1.45); pump-out extends from TD only to TD up to 11,000 ft; running limits are set by the SWAB REBOUND on stopping, not by surge | COMPUTED | illustrative example |
+
+## Q4: kick tolerance (2 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| kick_tolerance :: test_uniform_annulus_matches_the_single_bubble_closed_form | slick string, vertical, constant mud: circulating 78.86 bbl, shut-in 81.38 bbl (closed form); model 78.75 and 81.35 | COMPUTED | closed form derived in the test, gas at its mid-height state (second-order from the integral); asserted within -(REL_TOL + 0.05%) to +0.05% because the search returns the safe end of its bracket |
+| kick_tolerance :: test_reported_kick_is_a_proven_bracket | the reported mass passes every check, mass_fail fails, gap <= 0.2% of the answer | COMPUTED | CLAUDE.md bracket rule |
+| kick_tolerance :: test_max_intensity_closed_form | KI_max = (LOT - MW) TVD_shoe / TVD_bit = 2.025 ppg on drilling_trip, to 1e-4 | COMPUTED | a vanishing kick: the shoe sees the mud column only |
+| kick_tolerance :: test_sidpp_and_maasp_identities | SIDPP = 0.051948 KI TVD; MAASP = (LOT - MW) 0.051948 TVD_shoe; SICP = MAASP within 2 psi when shut-in governs at the shoe | COMPUTED | identities |
+| kick_tolerance :: test_bha_makes_shut_in_govern | drilling_trip (BHA + HWDP): shut-in governs | COMPUTED | the gas is longest beside the BHA; the slick string is the opposite |
+| kick_tolerance :: test_tolerance_falls_with_intensity_and_margin | monotone falling in intensity and in safety margin | COMPUTED | trend |
+| kick_tolerance :: test_bubble_mass_is_conserved | trapezoid over the march nodes = the requested mass to 1e-4 | COMPUTED | midpoint march vs trapezoid |
+| kick_tolerance :: test_gas_in_a_horizontal_lateral_costs_no_hydrostatic | shoe pressure with the gas in a horizontal lateral = no gas, to 1e-12 | COMPUTED | identity |
+| kick_tolerance :: test_tolerance_through_the_section | max intensity falls as the bit deepens | COMPUTED | trend |
+| kick_tolerance :: test_unlimited_by_the_open_hole_then_surface_governs | deviated at 0.25 ppg: not limited by the open hole; 3,000 psi rating then governs with the gas at surface; 0.5 ppg: the shoe governs | COMPUTED | p_bh less the gas column against the LOT |
+| ui_smoke :: test_kick_tolerance_page_computes | the page computes and renders the sheet | COMPUTED | wiring |
+| Default temperature gradient | 70 degF + 1.5 degF/100 ft TVD, only without drilling.temperature | MEMORY | typical geothermal gradient; warned on the result |
+| Default influx gravity 0.65, intensity 0.5 ppg, margin 0 | schema defaults | MEMORY | common planning values; each warned when defaulted |
+| Example results (illustrative) | drilling_trip 69.5 bbl at 0.5 ppg (shut-in governs at the shoe), KI_max 2.02 ppg; drilling_deviated 144.5 bbl; drilling_hpht 51.2 bbl, KI_max 1.46 ppg | COMPUTED | not validation |
+
+Method sources: the single-bubble kick-tolerance method is the standard industry approach; no
+published worked example was read in-session, so nothing here is FETCHED. Its algebra in the
+uniform-annulus limit is the closed form above (COMPUTED). A published worked example (e.g. the
+IADC kick-tolerance guidance) is on the hand-check list.

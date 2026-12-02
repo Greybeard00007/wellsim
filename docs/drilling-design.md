@@ -51,3 +51,16 @@ well-design and well-operations system on ONE well model and ONE UI.
 - Q1 (minimum curvature, caliper, schematic, pressure window) and Q2 (downhole mud density and
   rheology vs pressure and temperature) done 1 Dec 2026. Next: calibration to measured data,
   validation gates (API RP 13D, Burkhardt), transient surge, cuttings beds, kick tolerance.
+- Q3 (transient surge) and Q3b (trip schedule checked against it) done 1 Dec 2026.
+- Q4 kick tolerance done 2 Dec 2026 (`core/kick_tolerance.py`, Kick tolerance page, PDF/Word
+  sheet). Single real-gas bubble (DAK z, static geothermal temperature) taken at the bit at the
+  stated intensity over the static mud column, shut in, then moved up the actual annulus at
+  constant bottomhole pressure; every open-hole point (shoe at the LOT/FIT, window elsewhere,
+  optional surface rating) checked at shut-in and at every gas position (exact positions with the
+  gas top at each check point and annulus boundary, plus a 40-position sweep). Pit gain found by
+  a proven mass bracket (0.2%). Reports the shut-in-only limit beside it, SIDPP, SICP at the limit,
+  MAASP and the largest intensity for a vanishing kick; curves against intensity and through the
+  section. When the gas column alone keeps the open hole below fracture the result says "not
+  limited by the open hole" instead of reporting the annulus volume as a tolerance. Not modelled:
+  gas solubility in oil-based mud, a dispersed influx, annular friction while circulating
+  (left out: conservative), the wait-and-weight method (kill mud reaching the annulus).
