@@ -39,7 +39,8 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   numerics.py          own brent()/bracket (no scipy in the solver path)
   hydraulics/          D2-D3: rheology.py (Herschel-Bulkley, Fann fit), laminar.py (EXACT slot/pipe flow
                        with a moving wall), flow.py (turbulence blend), surge.py (swab/surge, trip schedule,
-                       pump-out window), helical.py (rotation, D4), cuttings.py, backream.py, eccentric.py (D4b)
+                       pump-out window), helical.py (rotation, D4), cuttings.py, backream.py, eccentric.py (D4b),
+                       gel.py (Q5: gel-breaking peaks on pipe and pump starts, longest safe pause)
 wellsim/reports/      D5: document.py (one model, PDF via reportlab), docx_writer.py (Word with stdlib only:
                        lxml is blocked on this box), procedures.py (trip-out and kill procedures)
 wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml and mc_wgr.json
@@ -161,7 +162,10 @@ Q4 (2 Dec 2026): core/kick_tolerance.py, the Kick tolerance page (after Well des
 kick tolerance sheet; drilling.kick (intensity, gas_sg, safety_margin, surface_rating). Matches the
 uniform-annulus single-bubble closed form; on a BHA shut-in governs, on a slick string circulation
 does; "not limited by the open hole" is a flagged result, never the annulus volume as a tolerance.
-NOT yet: drillstring elasticity, open-end transient, gel breaking, circulating temperature, gas
+Q5 (2 Dec 2026): hydraulics/gel.py, the Gel breaking page (after Tripping), the gel sheet and gel steps
+in the trip procedure; mud.gel_10s / gel_10min / gel_30min and drilling.gel (slips_time, static_time).
+Force balance tau L / (300 gap), log-time gel law, longest safe pause by exact inversion.
+NOT yet: drillstring elasticity, open-end transient, circulating temperature, gas
 solubility in OBM for kicks, a published kick-tolerance worked example, any swab/surge validation dataset.
 
 **M4 (black oil), 1 Dec 2026, committed `1a66a8e`; the M6 UI is `0e915dc`.**

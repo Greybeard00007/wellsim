@@ -32,6 +32,9 @@ drilling:
   mud:
     density: 12.0
     fann: {600: 58, 300: 37, 200: 29, 100: 20, 6: 7, 3: 6}
+    gel_10s: 7
+    gel_10min: 12
+    gel_30min: 16
   window:
     - {tvd: 7000, pore_emw: 10.8, frac_emw: 15.0}
     - {tvd: 9000, pore_emw: 11.4, frac_emw: 15.4}

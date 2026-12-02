@@ -1186,6 +1186,23 @@ class DrillingMud(WellsimModel):
     rheology_sets: Optional[list[RheologySet]] = Field(
         default=None, description="Q2: viscometer readings at other temperatures (interpolated in temperature)")
     pvt: Optional[MudPVT] = Field(default=None, description="Q2: density against pressure and temperature")
+    gel_10s: Optional[Annotated[float, Field(ge=0)]] = Field(
+        default=None, description="Q5: 10-second gel strength, lbf/100 ft2 (API RP 13B)")
+    gel_10min: Optional[Annotated[float, Field(ge=0)]] = Field(
+        default=None, description="Q5: 10-minute gel strength, lbf/100 ft2")
+    gel_30min: Optional[Annotated[float, Field(ge=0)]] = Field(
+        default=None, description="Q5: 30-minute gel strength, lbf/100 ft2 (optional)")
+
+    @model_validator(mode="after")
+    def _gels(self) -> "DrillingMud":
+        if self.gel_10s is None and self.gel_10min is None and self.gel_30min is None:
+            return self
+        if self.gel_10s is None or self.gel_10min is None:
+            raise ValueError("gel strengths need at least the 10-second and the 10-minute reading")
+        seq = [g for g in (self.gel_10s, self.gel_10min, self.gel_30min) if g is not None]
+        if any(b < a for a, b in zip(seq, seq[1:])):
+            raise ValueError("gel strengths must not fall with time (10 s <= 10 min <= 30 min); check the readings")
+        return self
 
     @model_validator(mode="after")
     def _one(self) -> "DrillingMud":
@@ -1302,6 +1319,18 @@ class KickSettings(WellsimModel):
         "is circulated out. None: not checked (warned)")
 
 
+class GelSettings(WellsimModel):
+    """Q5: how long the mud stands still before it is moved again. The gel strength built in that time
+    has to be broken before the mud flows, so a pump start or the first movement of the pipe puts a
+    pressure peak on the open hole that the steady swab/surge model does not have."""
+    slips_time: Annotated[float, Field(gt=0, le=1440)] = Field(
+        default=2.0, description="minutes the pipe stands in the slips between stands (connection time) before the "
+        "next stand is pulled or run (warned when defaulted)")
+    static_time: Optional[Annotated[float, Field(gt=0, le=10080)]] = Field(
+        default=None, description="minutes the mud has been static when circulation is broken (after a trip, a "
+        "logging run or a repair). None: the longest gel reading's time is used and warned")
+
+
 class Drilling(WellsimModel):
     mud: DrillingMud
     window: list[WindowPoint] = Field(min_length=1, description="Pore / fracture window by TVD")
@@ -1315,6 +1344,7 @@ class Drilling(WellsimModel):
         default=0.0, description="D4b: pipe offset / (R_hole - R_pipe), 0 concentric to just under 1 on the wall; "
         "applied to every component without its own value. Concentric (0) is warned when defaulted")
     kick: KickSettings = Field(default_factory=KickSettings, description="Q4: kick tolerance settings")
+    gel: GelSettings = Field(default_factory=GelSettings, description="Q5: gel-breaking settings")
 
     @model_validator(mode="after")
     def _check(self) -> "Drilling":

@@ -29,6 +29,9 @@ drilling:
     reference_temperature: 120
     rheology_temperature: 150
     fann: {600: 95, 300: 56, 200: 43, 100: 29, 6: 10, 3: 9}
+    gel_10s: 11
+    gel_10min: 18
+    gel_30min: 24
     rheology_sets:
       - temperature: 250
         fann: {600: 62, 300: 37, 200: 29, 100: 20, 6: 8, 3: 7}
