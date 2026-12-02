@@ -189,5 +189,6 @@ def dynamic_schedule(well, drilling, steady: dict[str, Any] | None = None,
             progress(i + 1, n)
     warns.append(f"dynamic check: one stand simulated per station and direction with {tr.accel_time:g} s acceleration "
                  f"and {tr.decel_time:g} s deceleration; the speed is the fastest whose simulated peaks stay inside every "
-                 "open-hole limit (rigid string, closed end: see the transient warnings)")
+                 "open-hole limit (" + ("elastic" if drilling.string_dynamics.elastic else "RIGID") +
+                 " string, closed end: see the transient warnings)")
     return {**steady, "rows": rows, "warnings": warns, "dynamic": True}

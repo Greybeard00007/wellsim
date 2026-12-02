@@ -40,7 +40,8 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   hydraulics/          D2-D3: rheology.py (Herschel-Bulkley, Fann fit), laminar.py (EXACT slot/pipe flow
                        with a moving wall), flow.py (turbulence blend), surge.py (swab/surge, trip schedule,
                        pump-out window), helical.py (rotation, D4), cuttings.py, backream.py, eccentric.py (D4b),
-                       gel.py (Q5: gel-breaking peaks on pipe and pump starts, longest safe pause)
+                       gel.py (Q5: gel-breaking peaks on pipe and pump starts, longest safe pause),
+                       string_dynamics.py (Q6: elastic drillstring coupled into transient.simulate)
 wellsim/reports/      D5: document.py (one model, PDF via reportlab), docx_writer.py (Word with stdlib only:
                        lxml is blocked on this box), procedures.py (trip-out and kill procedures)
 wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml and mc_wgr.json
@@ -165,7 +166,12 @@ does; "not limited by the open hole" is a flagged result, never the annulus volu
 Q5 (2 Dec 2026): hydraulics/gel.py, the Gel breaking page (after Tripping), the gel sheet and gel steps
 in the trip procedure; mud.gel_10s / gel_10min / gel_30min and drilling.gel (slips_time, static_time).
 Force balance tau L / (300 gap), log-time gel law, longest safe pause by exact inversion.
-NOT yet: drillstring elasticity, open-end transient, circulating temperature, gas
+Q6 (2 Dec 2026): hydraulics/string_dynamics.py, the elastic drillstring, default ON in transient.simulate
+(drilling.string_dynamics: elastic, friction_cased/open, youngs_modulus, steel_density); elastic=False is
+the old rigid string and the Q3 fluid-wave anchor tests use it. Shoulder and bit pressure coupling is
+IMPLICIT (explicit lag is unstable). Deviated example: stick-slip makes the swab 8.8% above rigid.
+flow.annulus is lru_cached (pure) so the drag table reuses the friction table's solves.
+NOT yet: open-end transient, circulating temperature, gas
 solubility in OBM for kicks, a published kick-tolerance worked example, any swab/surge validation dataset.
 
 **M4 (black oil), 1 Dec 2026, committed `1a66a8e`; the M6 UI is `0e915dc`.**

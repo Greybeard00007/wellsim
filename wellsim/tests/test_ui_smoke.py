@@ -51,3 +51,16 @@ def test_gel_breaking_page_computes():
     at.button[0].click().run()
     assert not at.exception, [str(e.value) for e in at.exception]
     assert any(m.label == "Standpipe to break circulation" for m in at.metric)
+
+
+def test_transient_page_shows_the_elastic_string():
+    """Q6: simulate a stand on the transient page (drilling_trip, elastic default) and render the block-against-bit
+    chart and metrics. COMPUTED: a wiring check."""
+    at = st_testing.AppTest.from_file(APP, default_timeout=300)
+    at.run()
+    at.session_state["case"] = load_example_dict("drilling_trip.yaml")
+    at.session_state["case_rev"] += 1
+    at.switch_page("wellsim/ui/app_pages/transient.py").run()
+    at.button[0].click().run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any(m.label == "String period" for m in at.metric)

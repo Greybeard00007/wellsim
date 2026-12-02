@@ -28,9 +28,14 @@ Checks (COMPUTED): a frictionless step in pipe speed gives the Joukowsky jump B 
 at the bit; the front reaches surface after L / a; a slow, smooth motion settles to the steady
 model at constant speed.
 
-Not modelled (stated on the result): drillstring stretch (the bit is moved exactly as the block;
-conservative, the real bit lags and peaks lower), the open-ended bore (the float is assumed: the
-transient is closed-end), gel-breaking pressure beyond the yield stress, temperature changes.
+Q6: with ``drilling.string_dynamics.elastic`` (the default) the string is an elastic rod
+(string_dynamics.py): the block drives the top, the bit follows through axial stress waves, and each
+fluid node sees its own local pipe speed in friction and displacement. ``elastic=False`` is the Q3
+rigid string, the bit moving exactly with the block.
+
+Not modelled (stated on the result): the open-ended bore (the float is assumed: the transient is
+closed-end), gel-breaking pressure beyond the yield stress (gel.py checks it separately), temperature
+changes.
 """
 
 from __future__ import annotations
@@ -128,6 +133,52 @@ def _point(r: _Reach, hb, rho, v: float, q: float, stats: dict) -> float:
     return g_body
 
 
+_DRAG_CACHE: dict = {}
+
+
+def _drag_point(r: _Reach, hb, rho, v: float, q: float, stats: dict) -> float:
+    """Q6: mud drag on the pipe, lbf per ft, + up: the exact laminar wall stress on the pipe (concentric
+    slot) times the slot width, scaled by the turbulent G over the laminar one. Concentric even when the
+    friction is eccentric (the drag only loads and damps the string; stated)."""
+    from wellsim.core.hydraulics import flow
+    from wellsim.core.hydraulics.laminar import slot_wall_stress
+
+    iv = r.iv
+
+    def one(qq, od):
+        fs = flow.annulus(hb, rho, qq, v, iv.d_hole, od)
+        h = (iv.d_hole - od) / 24.0
+        wdt = 0.5 * math.pi * (iv.d_hole + od) / 12.0
+        tau = slot_wall_stress(hb, fs.g_laminar, v, h)
+        ratio = fs.g / fs.g_laminar if abs(fs.g_laminar) > 1e-9 else 1.0  # turbulence; drag kept concentric
+        return tau * wdt * ratio
+
+    d = one(q, iv.od)
+    if iv.tj_frac > 0.0:
+        q_tj = q - v * (_a(iv.tj_od) - _a(iv.od))
+        return (1.0 - iv.tj_frac) * d + iv.tj_frac * one(q_tj, iv.tj_od)
+    return d
+
+
+def _drag_table(r: _Reach, hb, rho) -> np.ndarray:
+    iv = r.iv
+    key = (round(iv.d_hole, 9), iv.od, iv.tj_od, round(iv.tj_frac, 12), iv.ecc, hb.tau_y, hb.k, hb.n, round(rho, 9))
+    pts = _DRAG_CACHE.setdefault(key, {})
+    if len(_DRAG_CACHE) > 256:
+        _DRAG_CACHE.clear()
+        pts = _DRAG_CACHE.setdefault(key, {})
+    stats: dict = {}
+    tab = np.empty((len(r.v_grid), len(r.q_grid)))
+    for i, v in enumerate(r.v_grid):
+        for j, q in enumerate(r.q_grid):
+            k = (float(v), float(q))
+            dv = pts.get(k)
+            if dv is None:
+                dv = pts[k] = _drag_point(r, hb, rho, float(v), float(q), stats)
+            tab[i, j] = dv
+    return tab
+
+
 def _tabulate(r: _Reach, hb, rho, speeds: list[float], qg: np.ndarray) -> None:
     """Friction table of a reach: speed rows on a fixed grid plus the motion's own speeds (a held speed
     is an exact row), against the flow grid ``qg`` (a sinh-spaced base plus the exact flows of every
@@ -208,11 +259,13 @@ def _g_now(r: _Reach, vp: float, q: np.ndarray) -> np.ndarray:
 
 def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float = 0.02,
              mud_compressibility: float | None = None, wall_compliance: float | None = None,
-             frictionless: bool = False, record_md: list[float] | None = None) -> dict[str, Any]:
+             frictionless: bool = False, record_md: list[float] | None = None,
+             elastic: bool | None = None) -> dict[str, Any]:
     """Simulate the motion with the bit at ``bit_md``. Returns time histories of the dynamic pressure
     and the EMW at the recorded depths (default: the shoe, the bit and TD), the peaks, the wave speed
-    and the warnings."""
+    and the warnings. ``elastic`` None takes drilling.string_dynamics.elastic (Q6)."""
     warns: list[str] = []
+    elastic = drilling.string_dynamics.elastic if elastic is None else elastic
     ms = mud_state(drilling, well)
     hb = surge.mud_model(drilling.mud)
     rho = drilling.mud.density * surge.LBM_FT3_PER_PPG
@@ -277,6 +330,14 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
     a_max = max(max(r.a_od for r in reaches), max(_a(rr.iv.tj_od) for rr in reaches if rr.iv is not None))
     q_max = 1.5 * (surge.V_MAX * a_max + drilling.trip.max_pump_rate / surge.GPM_PER_FT3S)
     speeds = sorted({float(v) for v in motion.vp})
+    if elastic:
+        # the bit can overshoot the block (a free end doubles a velocity step) and rebound: table rows to twice the
+        # speed in the direction of motion and half of it plus 0.3 ft/s back (snapped up to base-grid speeds so
+        # every run on this well shares the rows); a node outside is clamped and warned
+        v_m = max(abs(v_lo), abs(v_hi))
+        fwd = next((v for v in _BASE_V if v >= 2.0 * v_m + 0.3), surge.V_MAX)
+        back = next((v for v in _BASE_V if v >= 0.5 * v_m + 0.3), surge.V_MAX)
+        speeds = sorted(set(speeds) | ({-back, fwd} if v_hi >= -v_lo else {-fwd, back}))
     # the exact flows of every held state (each distinct pipe speed and pump rate of the motion) in every
     # reach join the base grid, so a hold reads an exact table point
     held = {(float(v), float(qp)) for v, qp in zip(motion.vp, motion.q_pump)}
@@ -330,9 +391,74 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
     g = np.zeros(N)
     cp = np.zeros(N)
     cm = np.zeros(N)
+    jmd = np.array([reaches[k].bottom for k in range(len(reaches) - 1)])
+    if elastic:
+        from wellsim.core.hydraulics import string_dynamics as SD
+
+        pg = SD.build(well, drilling, geom, dt, rho)
+        ps = SD.PipeState(pg)
+        piped = np.concatenate([np.full(sz, r.iv is not None) for r, sz in zip(reaches, sizes)])
+        md_node = np.concatenate([r.top + np.arange(sz) * (r.bottom - r.top) / r.n for r, sz in zip(reaches, sizes)])
+        pidx = np.nonzero(piped)[0]
+        md_p = md_node[pidx]
+        seg_len = np.diff(md_p)
+        jf = {k: int(ends[k]) for k in range(len(reaches))}
+        # junctions whose pipe-OD change couples the annulus pressure to the pipe: (junction, pipe node, dA)
+        coupled = []
+        for k in range(len(reaches) - 1):
+            ra, rb = reaches[k], reaches[k + 1]
+            d_a = ra.a_od - rb.a_od
+            if ra.iv is None or abs(d_a) < 1e-12:
+                continue
+            ni = len(pg.md) - 1 if rb.iv is None else int(np.argmin(np.abs(pg.md - ra.bottom)))
+            coupled.append((k, ni, d_a))
+        if reaches[-1].iv is not None:
+            coupled.append((None, len(pg.md) - 1, reaches[-1].a_od))
+        if not frictionless:
+            vs = next(r.v_grid for r in reaches if r.iv is not None)
+            V = len(vs)
+            T3 = np.stack([r.g_table if len(r.v_grid) == V else np.repeat(r.g_table[:1], V, 0) for r in reaches])
+            S3 = np.stack([np.array([_pchip_slopes(r.q_grid, row) for row in t]) for r, t in zip(reaches, T3)])
+            D3 = np.stack([_drag_table(r, hb_r_, rho_r_) if r.iv is not None else np.zeros((V, len(qg)))
+                           for r, (hb_r_, rho_r_) in zip(reaches, [((hb, rho) if (props is None or r.iv is None)
+                                                                    else props[k]) for k, r in enumerate(reaches)])])
+            dxg = np.diff(qg)
+        w_bit_hist = np.empty(nsteps + 1)
+        hook_hist = np.empty(nsteps + 1)
+        stuck_hist = np.empty(nsteps + 1)
+        w_bit_hist[0] = hook_hist[0] = stuck_hist[0] = 0.0
+        clipped = 0
     for st in range(1, nsteps + 1):
         vp, qp, vp_old = vps[st], qps[st], vps[st - 1]
-        if not frictionless:
+        if elastic:
+            vnode = np.zeros(N)
+            vnode[pidx] = np.interp(md_p, pg.md, ps.w)
+            load = np.zeros(len(pg.md))
+            if not frictionless:
+                if vnode.min() < vs[0] or vnode.max() > vs[-1]:
+                    clipped += 1
+                kv = np.searchsorted(vs, vnode) - 1
+                np.clip(kv, 0, V - 2, out=kv)
+                wv = np.clip((vnode - vs[kv]) / (vs[kv + 1] - vs[kv]), 0.0, 1.0)
+                i = np.searchsorted(qg, q) - 1
+                np.clip(i, 0, len(qg) - 2, out=i)
+                h = dxg[i]
+                tt = (q - qg[i]) / h
+                t2 = tt * tt
+                t3 = t2 * tt
+                h00, h10, h01, h11 = 2 * t3 - 3 * t2 + 1, (t3 - 2 * t2 + tt) * h, 3 * t2 - 2 * t3, (t3 - t2) * h
+
+                def _herm(kk):
+                    return (h00 * T3[reach_of, kk, i] + h10 * S3[reach_of, kk, i] + h01 * T3[reach_of, kk, i + 1]
+                            + h11 * S3[reach_of, kk, i + 1])
+
+                g = (1.0 - wv) * _herm(kv) + wv * _herm(kv + 1)
+                d_lo = D3[reach_of, kv, i] + tt * (D3[reach_of, kv, i + 1] - D3[reach_of, kv, i])
+                d_hi = D3[reach_of, kv + 1, i] + tt * (D3[reach_of, kv + 1, i + 1] - D3[reach_of, kv + 1, i])
+                dper = ((1.0 - wv) * d_lo + wv * d_hi)[pidx]
+                cum = np.concatenate([[0.0], np.cumsum(0.5 * (dper[1:] + dper[:-1]) * seg_len)])
+                load += np.interp(pg.span_hi, md_p, cum) - np.interp(pg.span_lo, md_p, cum)
+        elif not frictionless:
             if vp_old != last_vp:  # restack the blended rows only when the pipe speed changes
                 for k, r in enumerate(reaches):
                     _g_now(r, vp_old, q[starts[k]:starts[k] + 1])  # refreshes r.last for this speed
@@ -355,10 +481,40 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
         newp[ii] = 0.5 * (cp[ii] + cm[ii])
         newp[0] = 0.0
         newq[0] = cm[0] / Bn[0]
+        if elastic:
+            # the pressure on every shoulder and on the closed bit is solved WITH the pipe (implicit): at each
+            # coupled junction p' = alpha + beta w from the fluid characteristics, so the pipe node sees the
+            # force dA (alpha + beta w) -- a dashpot -- and the fluid sees the same w (an explicit lag here
+            # pumps energy into the string's ringing)
+            a_add = np.zeros(len(pg.md))
+            b_add = np.zeros(len(pg.md))
+            for k, ni, d_a in coupled:
+                if k is None:  # bit on bottom
+                    lb = reaches[-1].B
+                    al, be = cp[-1] + lb * qp, -lb * d_a
+                else:
+                    ra, rb = reaches[k], reaches[k + 1]
+                    e, s0 = ends[k], starts[k + 1]
+                    s_c = qp if (ra.iv is not None and rb.iv is None) else 0.0
+                    bs = ra.B + rb.B
+                    al = (ra.B * cm[s0] + rb.B * cp[e] + ra.B * rb.B * s_c) / bs
+                    be = -ra.B * rb.B * d_a / bs
+                a_add[ni] += d_a * al
+                b_add[ni] += d_a * be
+            t0 = times[st - 1]
+            for k_ in range(1, pg.substeps + 1):
+                ps.step(float(np.interp(t0 + k_ * pg.dt_s, motion.t, motion.vp)), load, a_add, b_add)
+            v_j = np.interp(jmd, pg.md, ps.w) if len(jmd) else jmd
+            for k, ni, _ in coupled:
+                if k is not None:
+                    v_j[k] = ps.w[ni]
+            v_bit = float(ps.w[-1])
+            w_bit_hist[st], hook_hist[st] = v_bit, ps.f_dn[0]
+            stuck_hist[st] = float(ps.stuck[1:].mean())
         for k in range(len(reaches) - 1):
             ra, rb = reaches[k], reaches[k + 1]
             e, s0 = ends[k], starts[k + 1]
-            s_flow = -vp * (ra.a_od - rb.a_od)
+            s_flow = -(v_j[k] if elastic else vp) * (ra.a_od - rb.a_od)
             if ra.iv is not None and rb.iv is None:
                 s_flow += qp  # the bit: closed-end displacement plus the pump
             q_b = (cm[s0] - cp[e] - ra.B * s_flow) / (ra.B + rb.B)
@@ -370,7 +526,7 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
             newq[-1] = 0.0  # TD is closed
             newp[-1] = cp[-1]
         else:
-            q_bit = qp - vp * last.a_od  # bit on bottom: displacement and pump at the last node
+            q_bit = qp - (v_bit if elastic else vp) * last.a_od  # bit on bottom: displacement and pump at the last node
             newq[-1] = q_bit
             newp[-1] = cp[-1] + last.B * q_bit
         p, q = newp, newq
@@ -387,13 +543,36 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
         out_pts.append({"md": md, "tvd": tvd, "dp_psi": dyn, "emw": emw, "max_dp_psi": float(dyn.max()),
                         "min_dp_psi": float(dyn.min()), "max_emw": float(np.nanmax(emw)), "min_emw": float(np.nanmin(emw)),
                         "pore_emw": pore, "frac_emw": frac})
-    warns.append("transient surge: rigid drillstring (the bit moves with the block; the real bit lags, so peaks are "
-                 "overstated), closed-end displacement (float assumed), quasi-steady friction, no gel-breaking pressure "
-                 "beyond the yield stress")
+    extra: dict[str, Any] = {"elastic": elastic}
+    if elastic:
+        sd = drilling.string_dynamics
+        inclined = pg.friction_total > 1.0
+        for name in ("friction_cased", "friction_open"):
+            if inclined and name not in sd.model_fields_set:
+                warns.append(f"string_dynamics.{name} defaulted to {getattr(sd, name):g} (wall friction in the inclined "
+                             "or curved hole)")
+        if abs(pg.adjust) > 0.025:
+            warns.append(f"drillstring wave speed scaled by {pg.adjust:+.1%} to fit the time grid")
+        if clipped:
+            warns.append(f"local pipe speed left the friction table on {clipped} steps (clamped to its edge)")
+        warns.append("elastic drillstring: axial waves in the steel with the bore mud carried along (float), mud drag, "
+                     "shoulder and bit pressure loads and soft-string Coulomb wall friction; torsion, lateral vibration "
+                     "and derrick / drill-line stretch not modelled; the static state carries no mobilised friction")
+        extra.update({"bit_velocity": w_bit_hist, "hook_load_change_lbf": hook_hist, "stuck_fraction": stuck_hist,
+                      "string_wave_speed_ft_s": pg.c_nominal, "string_travel_time_s": pg.travel_time,
+                      "string_period_s": 4.0 * pg.travel_time, "wall_friction_capacity_lbf": pg.friction_total,
+                      "string_substeps": pg.substeps, "string_wave_adjust": pg.adjust,
+                      "max_bit_lag_ft_s": float(np.max(np.abs(w_bit_hist - vps)))})
+        warns.append("transient surge: closed-end displacement (float assumed), quasi-steady friction, no gel-breaking "
+                     "pressure beyond the yield stress (see the gel-breaking check)")
+    else:
+        warns.append("transient surge: RIGID drillstring (the bit moves exactly with the block), closed-end "
+                     "displacement (float assumed), quasi-steady friction, no gel-breaking pressure beyond the yield "
+                     "stress")
     if not drilling.bit.float_valve:
         warns.append("the case has no float: the transient treats the pipe as closed-ended, which overstates surge "
                      "and swab against an open-ended string")
     return {"t": times, "points": out_pts, "wave_speed_ft_s": a0, "dt": dt, "reaches": len(reaches),
             "wave_speed_adjustment": adj, "wave_speed_adjustment_short": adj_short, "travel_time_error": t_err,
             "nodes": sum(r.n + 1 for r in reaches), "c_eff_per_psi": c_mud + c_wall, "warnings": warns,
-            "motion": motion}
+            "motion": motion, **extra}

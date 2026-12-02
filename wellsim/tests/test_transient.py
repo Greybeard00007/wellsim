@@ -29,7 +29,7 @@ def _step(v=1.0, t_end=5.0):
 
 
 def test_joukowsky_jump_at_the_bit(case):
-    r = T.simulate(case.well, case.drilling, 12000.0, _step(), frictionless=True, record_md=[12000.0])
+    r = T.simulate(case.well, case.drilling, 12000.0, _step(), frictionless=True, record_md=[12000.0], elastic=False)
     assert r["wave_speed_adjustment"] <= T.WAVE_TOL
     geom = surge.build_geometry(case.well, case.drilling, 12000.0)
     iv = geom.intervals[-1]
@@ -46,7 +46,7 @@ def test_joukowsky_jump_at_the_bit(case):
 
 
 def test_wave_front_travel_time(case):
-    r = T.simulate(case.well, case.drilling, 12000.0, _step(t_end=4.0), frictionless=True, record_md=[6000.0])
+    r = T.simulate(case.well, case.drilling, 12000.0, _step(t_end=4.0), frictionless=True, record_md=[6000.0], elastic=False)
     dp = r["points"][0]["dp_psi"]
     first = int(np.argmax(np.abs(dp) > 1e-9))
     t_arrive = r["t"][first]
@@ -104,7 +104,7 @@ def test_pump_start_reaches_the_steady_ecd(case):
 @pytest.mark.slow
 def test_time_step_convergence(case):
     """The default step (0.02 s, short reaches adjusted) against a ten-times finer one: the peak swab of
-    a fast stand agrees to 0.5% (measured 0.12%)."""
+    a fast stand agrees to 0.5% (measured 0.12% rigid; 0.42% with the elastic string, Q6)."""
     mo = T.trip_stand_motion(1.5, 93.0, 3.0, 3.0, 10.0)
     coarse = T.simulate(case.well, case.drilling, 12000.0, mo)["points"][-1]["min_dp_psi"]
     fine = T.simulate(case.well, case.drilling, 12000.0, mo, dt=0.0021)["points"][-1]["min_dp_psi"]
