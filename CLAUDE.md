@@ -137,9 +137,13 @@ keep the test on the stated assumption and record the gap; never tune inputs to 
 
 ## Git
 
-Remote `origin` is `a private homelab remote (address not published)` (homelab,
-SSH, works without prompts). Branch `main` only. Push after every commit; confirm
-`git rev-parse main` equals `git rev-parse origin/main`.
+Branch `main` only. `origin` has TWO push URLs: the private homelab repo (address not
+published) and the PUBLIC GitHub repo Greybeard00007/wellsim, so one `git push origin main`
+updates both; confirm `git rev-parse main` equals `git rev-parse origin/main`. The repo is
+PUBLIC: never commit addresses, hostnames, user names, credentials or personal data (history
+was scrubbed 2 Dec 2026; the local Git email is the GitHub no-reply address). The homelab
+repo's post-receive hook rebuilds the Docker container behind the web site on every
+push to main (Dockerfile, docker-compose.yaml; port 8081).
 
 ## Current state
 
@@ -149,15 +153,15 @@ well design, swab/surge, pump-out-of-hole, backreaming, dynamic kill, profession
 pore/frac window, drillstring with tool joints, bit/float, trip settings), the exact laminar
 Herschel-Bulkley engine (checked against Buckingham-Reiner, Bingham slot, power-law pipe to 1e-9),
 steady-state swab/surge with closed or open end, the trip schedule and pump-out window, PDF + Word
-trip and kill procedures, the Tripping page and the Drilling tab (commit 0ea738e). D4 backreaming
-(helical.py, cuttings.py, backream.py) is `e004ae2`. D4b eccentricity (eccentric.py: exact slot flow
-per strip, laminar only) is `2162cba`. Q1: minimum-curvature surveys (SurveyPoint inc/azi, exact
+trip and kill procedures, the Tripping page and the Drilling tab (commit 8ccd8a2). D4 backreaming
+(helical.py, cuttings.py, backream.py) is `6f470b2`. D4b eccentricity (eccentric.py: exact slot flow
+per strip, laminar only) is `956d9d5`. Q1: minimum-curvature surveys (SurveyPoint inc/azi, exact
 arc interpolation; MD/TVD surveys unchanged), HoleSection.caliper (flow_id), the Well design page
-(schematic + pressure window), reports/figures.py in the trip procedure, drilling_deviated example (`7fff882`).
+(schematic + pressure window), reports/figures.py in the trip procedure, drilling_deviated example (`d792fd5`).
 Q2: hydraulics/mud_pvt.py, downhole mud density (constant | compositional from the retort with McCain brine |
 lab table) and rheology interpolated in temperature, on a static geothermal profile; constant mode is the
-old arithmetic bit for bit. drilling_hpht example (`1b6d858`). Q3: hydraulics/transient.py, method of
-characteristics on the annulus with quasi-steady exact friction tables; Transient surge page (`059f521`).
+old arithmetic bit for bit. drilling_hpht example (`f6c85a4`). Q3: hydraulics/transient.py, method of
+characteristics on the annulus with quasi-steady exact friction tables; Transient surge page (`76e310b`).
 Q3b: hydraulics/dynamic_schedule.py, every station's pull and run speed proven by a simulated stand
 (bracketed search), trip.accel_time / decel_time, the Tripping page's transient check and the procedure's
 checked speeds. Transient core vectorised over all nodes; about 100 s for a 12-station schedule.
@@ -186,7 +190,7 @@ headless Edge cannot render the Streamlit app.
 NOT yet: open-end transient, circulating temperature, gas
 solubility in OBM for kicks, a published kick-tolerance worked example, any swab/surge validation dataset.
 
-**M4 (black oil), 1 Dec 2026, committed `1a66a8e`; the M6 UI is `0e915dc`.**
+**M4 (black oil), 1 Dec 2026, committed `7160bc3`; the M6 UI is `c54ffde`.**
 Default run 800 passed, 13 deselected (the 11 below plus the slow oil kill and the full
 `pvt_sensitivity`); the 59,670 RangeWarnings and every M3 pin are unchanged, so the gas and
 gas-water paths did not move. What landed:
@@ -214,8 +218,8 @@ gas-water paths did not move. What landed:
   unread; the oil kill search costs about 140 s (115 outflow calls, 5 closure evaluations per
   gradient for the finite-difference partials).
 
-Before M4 (superseded by the paragraph above where they differ), HEAD: `b53e56e` "docs: M4 black-oil design record", on top of `9204250` (hk-2),
-`ecf0d53` (hk-1) and `7d3ab7a`/`27e2cec` (G2 on the march path). Tests: **783 in the default
+Before M4 (superseded by the paragraph above where they differ), HEAD: `1731565` "docs: M4 black-oil design record", on top of `ebdc1fb` (hk-2),
+`e446351` (hk-1) and `e3c5248`/`7d1ff52` (G2 on the march path). Tests: **783 in the default
 run, 11 deselected** -- 1 behind `-m perf` (the wall-time budget) and 10 behind
 `-m slow` (33.5 min: the rho_k kill
 sweep, the mc-1 worker-invariance kill pass, the mc_wgr example at full size, the rw-2
@@ -223,7 +227,7 @@ arrival temperature, rw-1 through mc-1, the ks-2 start-independence check, the r
 k_annulus plausible range, the G2 full run and its pressure sensitivity). Perf pins in
 `tests/test_perf_pins.py`. Default-run wall time 252 s (26 Sep 2026, ONE run,
 so not a median and not to be quoted as one): same code as the 230 s run at
-`9204250` -- b53e56e differs from it only by `docs/M4-design.md` -- so this is
+`ebdc1fb` -- 1731565 differs from it only by `docs/M4-design.md` -- so this is
 single-run box variance, not a regression. All 59,670 warnings in the default
 run are `RangeWarning`;
 no other warning class appears. By count of summary lines the largest are DAK Ppr,

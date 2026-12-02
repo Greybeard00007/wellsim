@@ -13,3 +13,5 @@ dist/
 # they are third-party documents, they are large, and PROVENANCE.md cites them by name
 # and page rather than by file.
 docs/test_docs/
+.claude/
+*.bundle

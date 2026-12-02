@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wellsim"
 version = "0.0.1"
-description = "Steady-state blowout rate and dynamic kill simulator (Stage 1)"
+description = "Well control and drilling hydraulics: blowout, dynamic kill, swab/surge, MPD, procedures"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -16,8 +16,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ui = ["streamlit", "matplotlib", "plotly"]
-dev = ["pytest"]
+ui = ["streamlit", "altair", "pandas", "matplotlib", "reportlab"]
+dev = ["pytest", "pypdf"]
 
 [tool.setuptools.packages.find]
 include = ["wellsim*"]

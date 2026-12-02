@@ -1,6 +1,6 @@
 # M4 — Black oil: design record
 
-Decided Sep 25, 2026 (chat design session). Baseline: HEAD 9204250 (hk-2), 783 default / 1 perf / 10 slow.
+Decided Sep 25, 2026 (chat design session). Baseline: HEAD ebdc1fb (hk-2), 783 default / 1 perf / 10 slow.
 This file records decisions and their reasons. Milestone prompts live in `docs/prompts/M4-*.md`.
 
 ## Owner decisions
@@ -54,7 +54,7 @@ This file records decisions and their reasons. Milestone prompts live in `docs/p
   feeds DAK. Tiers A/B (C wiring comes with the Monte Carlo item). Calibration hook for tier A.
   Range-violation collector: each out-of-range correlation reported once per solve in the summary;
   Lee-Gonzalez-Eakin moved onto it (the current ~59,670 per-run warnings would bury real oil-range warnings).
-  First commit also brings CLAUDE.md "Current state" up to HEAD 9204250 / 783 tests.
+  First commit also brings CLAUDE.md "Current state" up to HEAD ebdc1fb / 783 tests.
 - **M4-2 — three-phase march with mass transfer.** Free gas = q_o(R_p − R_s)B_g plus water-phase gas;
   oil-water no-slip; emulsion viscosity; separate oil/water cp in the energy equation; heat of solution
   neglected and flagged. WGR example migrated to typed water and repinned.
