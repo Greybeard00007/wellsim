@@ -920,3 +920,9 @@ case with full inputs is on the hand-check list.
 | Report chart colours | blue #257DE0, orange #F47230, aqua #00B894 | COMPUTED | dataviz reference palette slots 1 to 3, validated in-session: adjacent CVD dE 12.6, normal-vision 28.1, two slots under 3:1 on white (legend, markers and the table carry identity) |
 
 No number moved: the restyle changes how results are drawn, never what is computed.
+
+## Deploy: zero-flow area change (2 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| area_change :: test_isentropic_step_at_zero_flow_is_the_inlet_state | w = 0 returns p_in and Mach 0 exactly, T to 1e-6, both area directions | COMPUTED | found by the Linux (Docker) run: test_solver::test_static_warnings failed there because the bracket sat on a residual of 0.0 (Windows) or 1e-16 (Linux); the Windows numbers are unchanged bit for bit, Linux now agrees to 1e-15 |

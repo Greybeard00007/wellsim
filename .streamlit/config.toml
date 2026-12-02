@@ -2,6 +2,8 @@
 # Local use only. Remove or change this line to reach the app from another machine.
 address = "localhost"
 headless = true
+# case files are a few kB; keep uploads small
+maxUploadSize = 5
 
 [browser]
 gatherUsageStats = false
