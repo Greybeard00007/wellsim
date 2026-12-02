@@ -11,7 +11,8 @@ import math
 from wellsim.reports.document import (Bullets, Callout, Document, Image, Para, Section, SignOff, Steps, Table)
 from wellsim.reports.figures import schematic_png, window_png
 
-__all__ = ["trip_out_procedure", "kill_procedure", "backream_procedure", "kick_tolerance_sheet"]
+__all__ = ["trip_out_procedure", "kill_procedure", "backream_procedure", "kick_tolerance_sheet", "gel_breaking_sheet",
+           "gel_steps", "fmt_minutes"]
 
 TEMPLATE_NOTE = ("The numbered steps are a template written around the computed limits. Align the wording, "
                  "flow-check durations and reporting lines with the operator's drilling and well-control "
@@ -67,7 +68,7 @@ def _speed_chart(rows, practical: float) -> bytes:
     return buf.getvalue()
 
 
-def trip_out_procedure(case, sched: dict) -> Document:
+def trip_out_procedure(case, sched: dict, gel: dict | None = None) -> Document:
     dr = case.drilling
     tr = dr.trip
     well = case.well
@@ -184,13 +185,18 @@ def trip_out_procedure(case, sched: dict) -> Document:
         "Pump a slug only if required, and only after the flow check at the shoe; record its volume on the trip sheet.",
         "Continue to surface, filling the hole and reconciling the trip sheet every five stands.",
     ]))
+    if gel is not None:
+        steps.append(Para("Gel breaking (first movement after a pause, first pump stroke after a static period):"))
+        steps.append(Steps(gel_steps(gel)))
     secs.append(Section("Procedure", steps))
     secs.append(Section("Running back in", [
         Para("Run in no faster than the running column of the schedule; the surge limit is the fracture pressure less "
              f"{tr.surge_margin:g} ppg over the whole open hole. Break circulation slowly at the shoe and on bottom."),
     ]))
     secs.append(Section("Assumptions and limitations", [Bullets(sched["warnings"] + [
-        "Steady-state swab and surge: mud incompressible, pipe rigid, no acceleration or gel-breaking pressure peaks.",
+        "Steady-state swab and surge: mud incompressible, pipe rigid, no acceleration peaks; " +
+        ("gel-breaking peaks at the start of each stand are checked separately (gel steps above)." if gel is not None
+         else "NO gel-breaking peaks (no gel strengths given)."),
         "Gauge hole: washouts reduce swab and surge. Eccentricity as stated above (laminar flow only).",
         "Herschel-Bulkley laminar flow solved exactly; turbulence by a generalised-Reynolds friction factor (correlation).",
     ])]))
@@ -467,4 +473,151 @@ def kick_tolerance_sheet(case, r: dict, by_intensity: list | None = None, by_dep
     secs.append(Section("Assumptions and warnings", [Bullets(list(r["warnings"]))]))
     secs.append(Section("Approval", [SignOff(["Drilling engineer", "Drilling superintendent", "Company representative"])]))
     return Document(f"Kick tolerance: {case.name}", "Kick tolerance for the open-hole section", _meta(case, "Kick tolerance"),
+                    secs)
+
+
+def fmt_minutes(t) -> str:
+    """A longest-safe-pause figure in words: 'none', minutes, hours, or 'over a week'."""
+    if t is None:
+        return "n/a"
+    if not math.isfinite(t):
+        return "over a week"
+    if t <= 0.0:
+        return "none"
+    if t < 1.0:
+        return f"{t * 60.0:.0f} s"
+    if t < 60.0:
+        return f"{t:.1f} min"
+    return f"{t / 60.0:.1f} h"
+
+
+def _gel_limits(a: dict) -> dict:
+    rows = a["rows"]
+    return {"pull": min(rows, key=lambda r: r["pull_t_max_min"]),
+            "run": min(rows, key=lambda r: r["run_t_max_min"]),
+            "pump": min(rows, key=lambda r: r["pump_t_max_min"]),
+            "pull_fail": [r for r in rows if not r["pull_ok"]]}
+
+
+def gel_steps(a: dict) -> list[str]:
+    """Q5: the gel-breaking steps for a trip procedure, from gel.analysis()."""
+    lim = _gel_limits(a)
+    ts = a["slips_time"]
+    out = []
+    if lim["pull_fail"]:
+        deep = [r["bit_md"] for r in lim["pull_fail"]]
+        out.append(f"GEL SWAB: from {_f(max(deep))} up to {_f(min(deep))} ft MD the first pull after {ts:g} min in the "
+                   "slips swabs below the trip margin. There, pause no longer than "
+                   f"{fmt_minutes(lim['pull']['pull_t_max_min'])} (at {_f(lim['pull']['bit_md'])} ft MD), or rotate "
+                   "and/or pump to break the gel before the first pull.")
+    else:
+        out.append(f"Keep slips time under {fmt_minutes(lim['pull']['pull_t_max_min'])} (tightest at "
+                   f"{_f(lim['pull']['bit_md'])} ft MD) so the gel's swab on the first pull stays inside the trip "
+                   "margin; after a longer stop, rotate and/or pump before pulling.")
+    run, pump = lim["run"], lim["pump"]
+    if math.isfinite(run["run_t_max_min"]):
+        out.append(f"Running in: pause no longer than {fmt_minutes(run['run_t_max_min'])} (tightest at "
+                   f"{_f(run['bit_md'])} ft MD) or the gel's surge on the first movement crosses the fracture limit.")
+    else:
+        out.append("Running in: the gel's surge on the first movement stays inside the fracture limit after any pause "
+                   "up to a week (gel extrapolated past the last reading).")
+    spp = (f"Expect about {_f(a['bottom']['spp_psi'])} psi on the standpipe to break the gel on bottom after "
+           f"{a['static_time']:g} min static.")
+    if math.isfinite(pump["pump_t_max_min"]):
+        out.append(f"Break circulation within {fmt_minutes(pump['pump_t_max_min'])} of static time (tightest at "
+                   f"{_f(pump['bit_md'])} ft MD), in stages on the way in if needed; rotate first, then bring the pumps "
+                   f"up slowly. {spp}")
+    else:
+        out.append(f"Breaking circulation stays inside the fracture limit after any static time up to a week (gel "
+                   f"extrapolated past the last reading); still "
+                   f"rotate first and bring the pumps up slowly. {spp}")
+    return out
+
+
+def _gel_chart(a: dict) -> bytes:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    rows = a["rows"]
+    cap = 7 * 24 * 60.0
+    fig, ax = plt.subplots(figsize=(6.4, 4.2), dpi=150)
+    for key, lab, col, sty in (("pull_t_max_min", "first pull (swab)", "#1F3A5F", "o-"),
+                               ("run_t_max_min", "first run (surge)", "#7A8B99", "s--"),
+                               ("pump_t_max_min", "breaking circulation", "#B03A2E", "^:")):
+        xs = [min(max(r[key], 0.05), cap) for r in rows]
+        ax.plot(xs, [r["bit_md"] for r in rows], sty, color=col, label=lab, ms=5)
+    ax.axvline(a["slips_time"], color="#555555", ls=":", lw=1.2, label=f"slips time {a['slips_time']:g} min")
+    ax.axvline(a["static_time"], color="#B03A2E", ls=":", lw=1.0, label=f"static time {a['static_time']:g} min")
+    ax.set_xscale("log")
+    ax.set_xlim(0.05, cap * 1.2)
+    ax.invert_yaxis()
+    ax.set_xlabel("Longest pause before the gel breaks a limit, min (right edge: a week or more)")
+    ax.set_ylabel("Bit depth, ft MD")
+    ax.grid(alpha=0.3, which="both")
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def gel_breaking_sheet(case, a: dict) -> Document:
+    """Q5: the gel-breaking sheet: longest safe pauses and the pressure to break circulation."""
+    dr = case.drilling
+    tr = dr.trip
+    b = a["bottom"]
+    secs: list[Section] = []
+    secs.append(Section("Purpose and scope", [
+        Para("Gelled mud must be broken before it flows. The first movement of the pipe after a pause and the first "
+             "pump stroke after a static period put a pressure peak on the open hole that the steady trip schedule does "
+             "not contain. This sheet gives, at each bit depth, the longest pause that keeps that peak above the pore "
+             f"pressure plus {tr.swab_margin:g} ppg (pulling) and below the fracture pressure less "
+             f"{tr.surge_margin:g} ppg (running, pumping), and the pressure to break circulation."),
+        Callout("note", TEMPLATE_NOTE),
+    ]))
+    secs.append(Section("Gel data", [Table(["Item", "Value"], [
+        ["Mud weight", f"{dr.mud.density:.2f} ppg"],
+        ["Gel strengths", a["curve"].describe()],
+        ["Gel growth", "linear in log time between readings; continued beyond the last at its log-slope"],
+        ["Slips time between stands", f"{a['slips_time']:g} min"],
+        ["Static time before breaking circulation", f"{a['static_time']:g} min"],
+        ["Float in string", "yes (closed end)" if dr.bit.float_valve else "no (open end)"],
+    ], widths=[2.4, 4.2])]))
+    res = [
+        ["Standpipe pressure to break circulation", f"{_f(b['spp_psi'])} psi (gel {b['tau']:.1f} lbf/100 ft2)"],
+        ["Bottomhole pressure rise", f"{_f(b['bit_gel_psi'])} psi"],
+        ["Smallest open-hole margin", f"{_f(b['min_margin_psi'])} psi at {_f(b['worst_md'])} ft MD"
+         + ("" if b["ok"] else " (FRACTURE LIMIT EXCEEDED)")],
+        ["Longest static time on bottom", fmt_minutes(b["t_max_min"])],
+    ]
+    blocks = [Para("Breaking circulation with the bit on bottom:"), Table(["Item", "Value"], res, widths=[2.6, 4.0])]
+    if not b["ok"]:
+        blocks.append(Callout("warning", "Breaking circulation on bottom after this static time exceeds the fracture "
+                              "limit: break circulation in stages on the way in (at the shoe and at intervals), rotate "
+                              "first, and bring the pumps up slowly."))
+    secs.append(Section("Breaking circulation", blocks))
+    rows, hl = [], []
+    for i, r in enumerate(a["rows"]):
+        if not (r["pull_ok"] and r["run_ok"] and r["pump_ok"]):
+            hl.append(i)
+        rows.append([_f(r["bit_md"]), _f(r["pull_gel_psi"]), _f(r["pull_margin_psi"]), fmt_minutes(r["pull_t_max_min"]),
+                     _f(r["run_margin_psi"]), fmt_minutes(r["run_t_max_min"]), fmt_minutes(r["pump_t_max_min"])])
+    secs.append(Section("Through the trip", [
+        Para(f"Gel pressure at the bit and the smallest open-hole margin on the first pull and the first run after "
+             f"{a['slips_time']:g} min in the slips, and the longest pause before each start crosses its limit. Shaded "
+             "rows fail at the stated times."),
+        Table(["Bit, ft MD", "Gel at bit, psi", "Pull margin, psi", "Pull: longest pause", "Run margin, psi",
+               "Run: longest pause", "Break circ.: longest"], rows, widths=[0.9, 0.9, 0.9, 1.0, 0.9, 1.0, 1.0],
+              highlight_rows=hl),
+        Image(_gel_chart(a), "Longest pause before a gel-breaking start crosses a limit, by bit depth.", 6.0),
+    ]))
+    secs.append(Section("Actions", [Steps(gel_steps(a) + [
+        "Measure 10-s, 10-min and 30-min gels on every mud check; recompute this sheet when they change.",
+    ], start=1)]))
+    secs.append(Section("Assumptions and warnings", [Bullets(list(a["warnings"]))]))
+    secs.append(Section("Approval", [SignOff(["Drilling engineer", "Mud engineer", "Drilling superintendent"])]))
+    return Document(f"Gel breaking: {case.name}", "Gel-breaking pressures and pause limits", _meta(case, "Gel breaking"),
                     secs)

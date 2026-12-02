@@ -121,7 +121,15 @@ st.subheader("Procedure", anchor=False)
 from wellsim.reports.document import to_docx, to_pdf  # noqa: E402
 from wellsim.reports.procedures import trip_out_procedure  # noqa: E402
 
-doc = trip_out_procedure(case, s)
+gel_a = None
+if case.drilling.mud.gel_10s is not None:
+    from wellsim.core.hydraulics import gel as _gel
+
+    try:
+        gel_a = _gel.analysis(case.well, case.drilling)
+    except Exception as e:  # noqa: BLE001
+        st.warning(f"Gel-breaking steps left out of the procedure: {type(e).__name__}: {e}", icon=":material/warning:")
+doc = trip_out_procedure(case, s, gel_a)
 with st.container(horizontal=True):
     st.download_button("Trip procedure (PDF)", to_pdf(doc), file_name=f"{case.name}_trip_procedure.pdf",
                        mime="application/pdf", icon=":material/picture_as_pdf:", type="primary")

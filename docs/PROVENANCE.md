@@ -830,3 +830,27 @@ Method sources: the single-bubble kick-tolerance method is the standard industry
 published worked example was read in-session, so nothing here is FETCHED. Its algebra in the
 uniform-annulus limit is the closed form above (COMPUTED). A published worked example (e.g. the
 IADC kick-tolerance guidance) is on the hand-check list.
+
+## Q5: gel breaking (2 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| gel :: test_gel_curve_is_log_linear_and_inverts | readings reproduced; geometric-mean time gives the mean gel; 90 min extrapolates to 24; time_for(at(t)) = t to 1e-9 | COMPUTED | the log-time law is an interpolation choice, stated |
+| gel :: test_annulus_and_bore_coefficients_by_hand | drilling_trip on bottom: sum of L / (300 gap) by hand, tool joints in proportion; SPP = tau (bore + annulus), to 1e-12 | COMPUTED | force balance dp A = tau (perimeters) L |
+| gel :: test_static_margins_match_the_trip_schedule | static swab and surge margins equal surge.profile at zero speed, to 1e-9 | COMPUTED | identity |
+| gel :: test_longest_pause_puts_the_governing_point_on_its_limit | the margin at t_max is 0 to 1e-6 of the gel pressure; drilling_trip first pull t_max 14.7 min | COMPUTED | exact inversion, no search |
+| gel :: test_eccentricity_divides_by_one_plus_e | annulus coefficient at e = 0.5 is 1/1.5 of concentric, to 1e-12 | COMPUTED | widest strip of the D4b narrow-gap model yields first |
+| gel :: test_open_end_is_bounded_by_the_bore | open end: excess = min(annulus above z, bore) | COMPUTED | a bound (the gelled annulus is statically indeterminate) |
+| gel :: test_points_below_the_bit_feel_the_whole_annulus | rathole points carry the whole annulus | COMPUTED | geometry |
+| gel :: test_trip_analysis_trends | longest pause grows as the bit rises; defaults warned | COMPUTED | trend |
+| gel :: test_compressible_mud_example_fails_the_first_pull_on_bottom | drilling_hpht first pull after 2 min fails, t_max under 2 min | COMPUTED | finding, not validation |
+| gel :: test_gel_schema_rules | gels must not fall with time; 10 s and 10 min both needed | COMPUTED | schema |
+| ui_smoke :: test_gel_breaking_page_computes | the page computes and renders the sheet | COMPUTED | wiring |
+| Example gels (8/14/19, 7/12/16, 11/18/24 lbf/100 ft2) | illustrative inputs | MEMORY | typical WBM and OBM ranges; not measured |
+| Default slips time 2 min | schema default | MEMORY | typical connection time; warned when defaulted |
+
+Method sources: dp = 4 tau L / (D_h - D_p), in oilfield units tau L / (300 (D_h - D_p)), is a force
+balance derived here (COMPUTED); the same expression appears in standard drilling-engineering
+texts (MEMORY, not read in-session). The log-time gel growth between the API 10-s / 10-min / 30-min
+readings is an interpolation choice, not a published correlation. No field gel-breaking pressure
+was compared against.

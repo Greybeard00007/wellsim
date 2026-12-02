@@ -96,6 +96,20 @@ def render(case: dict, apply) -> None:
             k_mg = F.num(KS, "kick", kk, "safety_margin", "Margin below fracture, ppg", optional=True, fmt="%.2f")
         with k4:
             k_sr = F.num(KS, "kick", kk, "surface_rating", "Surface rating (BOP / wellhead), psi", optional=True)
+        st.markdown("**Gel strengths and pauses** (gels in lbf/100 ft2; leave empty if not measured)")
+        gs = dr.get("gel") or {}
+        GS, DM = S.GelSettings, S.DrillingMud
+        g1, g2, g3, g4, g5 = st.columns(5)
+        with g1:
+            gel10s = F.num(DM, "mud", mud, "gel_10s", "10-s gel", optional=True, fmt="%.1f")
+        with g2:
+            gel10m = F.num(DM, "mud", mud, "gel_10min", "10-min gel", optional=True, fmt="%.1f")
+        with g3:
+            gel30m = F.num(DM, "mud", mud, "gel_30min", "30-min gel", optional=True, fmt="%.1f")
+        with g4:
+            g_slips = F.num(GS, "gel", gs, "slips_time", "Slips time, min", optional=True, fmt="%.1f")
+        with g5:
+            g_static = F.num(GS, "gel", gs, "static_time", "Static before circulating, min", optional=True, fmt="%.0f")
         st.markdown("**Backreaming** (pumping, rotating and pulling together)")
         bk = dr.get("backream") or {}
         BS = S.BackreamSettings
@@ -183,6 +197,12 @@ def render(case: dict, apply) -> None:
                         if v is not None}
                 if kick:
                     case["drilling"]["kick"] = kick
+                for k, v in (("gel_10s", gel10s), ("gel_10min", gel10m), ("gel_30min", gel30m)):
+                    if v is not None:
+                        m[k] = v
+                gset = {k: v for k, v in {"slips_time": g_slips, "static_time": g_static}.items() if v is not None}
+                if gset:
+                    case["drilling"]["gel"] = gset
                 if ecc > 0.0 or "eccentricity" in dr:
                     case["drilling"]["eccentricity"] = ecc
                 if t_on and t_bh is not None:

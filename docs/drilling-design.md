@@ -64,3 +64,12 @@ well-design and well-operations system on ONE well model and ONE UI.
   limited by the open hole" instead of reporting the annulus volume as a tolerance. Not modelled:
   gas solubility in oil-based mud, a dispersed influx, annular friction while circulating
   (left out: conservative), the wait-and-weight method (kill mud reaching the annulus).
+- Q5 gel breaking done 2 Dec 2026 (`core/hydraulics/gel.py`, Gel breaking page, PDF/Word gel sheet,
+  gel steps in the trip procedure). Gel strength from the 10-s / 10-min / 30-min readings, linear in
+  log time (extrapolated past the last reading, flagged). Force balance dp = tau L / (300 gap) over the
+  annulus above each open-hole point (bore + annulus for the standpipe), eccentric widest strip
+  1/(1 + e), open end bounded by the bore. Checks the first pull and run after the slips time and
+  breaking circulation after the static time at every station, and gives the longest safe pause by
+  inverting the gel law exactly. drilling_hpht: the first pull on bottom after 2 min swabs below the
+  trip margin (longest pause 17 s). Not modelled: gels at downhole temperature, the float opening
+  pressure, the start's water hammer (transient model).
