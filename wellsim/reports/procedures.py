@@ -11,7 +11,7 @@ import math
 from wellsim.reports.document import (Bullets, Callout, Document, Image, Para, Section, SignOff, Steps, Table)
 from wellsim.reports.figures import schematic_png, window_png
 
-__all__ = ["trip_out_procedure", "kill_procedure", "backream_procedure"]
+__all__ = ["trip_out_procedure", "kill_procedure", "backream_procedure", "kick_tolerance_sheet"]
 
 TEMPLATE_NOTE = ("The numbered steps are a template written around the computed limits. Align the wording, "
                  "flow-check durations and reporting lines with the operator's drilling and well-control "
@@ -362,3 +362,109 @@ def kill_procedure(case, result) -> Document:
                                               "Company representative"])]))
     return Document(f"Dynamic kill: {case.name}", "Dynamic kill design and pumping procedure",
                     _meta(case, "Kill procedure"), secs)
+
+
+def _kt_chart(rows, xkey: str, xlabel: str, ykey: str = "volume_bbl", invert: bool = False, mark=None) -> bytes:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.4, 3.8), dpi=150)
+    if invert:
+        ax.plot([r[ykey] for r in rows], [r[xkey] for r in rows], "o-", color="#1F3A5F")
+        ax.invert_yaxis()
+        ax.set_xlabel("Kick tolerance, bbl (pit gain at shut-in)")
+        ax.set_ylabel(xlabel)
+    else:
+        ax.plot([r[xkey] for r in rows], [r[ykey] for r in rows], "o-", color="#1F3A5F")
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel("Kick tolerance, bbl (pit gain at shut-in)")
+        if mark is not None:
+            ax.axvline(mark, color="#B03A2E", ls=":", lw=1.2, label=f"design intensity {mark:g} ppg")
+            ax.legend(fontsize=8)
+    ax.grid(alpha=0.3)
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def kick_tolerance_sheet(case, r: dict, by_intensity: list | None = None, by_depth: list | None = None) -> Document:
+    """Q4: the kick tolerance sheet for the open-hole section, from kick_tolerance.kick_tolerance()."""
+    dr = case.drilling
+    k = dr.kick
+    secs: list[Section] = []
+    vol = r["volume_bbl"]
+    secs.append(Section("Purpose and scope", [
+        Para(f"The largest gas kick the open hole below the shoe can take with the bit at "
+             f"{_f(r['bit_md'])} ft MD ({_f(r['bit_tvd'])} ft TVD): shut in, and circulated out at constant "
+             "bottomhole pressure, without the pressure at any open-hole point exceeding its fracture pressure "
+             f"less {k.safety_margin:g} ppg. The rig's kick detection must shut the well in well inside this volume."),
+        Callout("note", TEMPLATE_NOTE),
+    ]))
+    basis = [
+        ["Mud weight", f"{dr.mud.density:.2f} ppg"],
+        ["Kick intensity", f"{r['intensity_ppg']:.2f} ppg over the static mud column at the bit"],
+        ["Formation pressure at the bit", f"{_f(r['p_bh_psia'])} psia"],
+        ["Influx", f"gas, gravity {r['gas_sg']:.2f}, one bubble, real-gas (DAK z)"],
+        ["Fracture limit", "LOT/FIT at the shoe; the pore/fracture window elsewhere in the open hole"],
+        ["Safety margin", f"{k.safety_margin:g} ppg EMW below fracture at every point"],
+        ["Surface rating", "not checked" if k.surface_rating is None else f"{k.surface_rating:,.0f} psi"],
+    ]
+    secs.append(Section("Design basis", [Table(["Item", "Value"], basis, widths=[2.2, 4.4])]))
+    if r.get("zero_fails"):
+        res_rows = [["Kick tolerance", "ZERO: the shut-in mud column alone breaks down the open hole at this intensity"]]
+    elif r.get("unlimited"):
+        res_rows = [["Kick tolerance", f"NOT LIMITED by the open hole: {vol:,.0f} bbl of gas fills the annulus to "
+                     "surface before any open-hole point reaches fracture; the surface equipment rating governs"],
+                    ["SIDPP", f"{_f(r['sidpp_psi'])} psi"]]
+    else:
+        res_rows = [
+            ["Kick tolerance", f"{vol:.1f} bbl pit gain at shut-in ({_f(r.get('scf'))} scf of gas)"],
+            ["Governing point", f"{r['governing']}, {r['phase']}"],
+            ["Shut-in limit alone", f"{_f(r.get('shut_in_volume_bbl'), '.1f')} bbl" +
+             (" (circulating the gas out governs)" if r.get("circulation_governs") else " (shut-in governs)")],
+            ["Gas column at shut-in", f"{_f(r['gas_height_ft'])} ft MD above the bit"],
+            ["SIDPP", f"{_f(r['sidpp_psi'])} psi"],
+            ["SICP at the limit", f"{_f(r['sicp_psi'])} psi"],
+        ]
+    res_rows += [["MAASP (shoe, current mud)", f"{_f(r.get('maasp_psi'))} psi"],
+                 ["Largest intensity for a vanishing kick", f"{r['max_intensity_ppg']:.2f} ppg"]]
+    blocks = [Table(["Item", "Value"], res_rows, widths=[2.4, 4.2])]
+    if not r.get("zero_fails") and not r.get("unlimited") and vol < 25.0:
+        blocks.append(Callout("warning", f"Kick tolerance is {vol:.1f} bbl. Confirm the rig can detect and shut in a "
+                              "kick reliably well inside this volume before drilling ahead; if not, raise the "
+                              "formation strength (casing point) or change the mud weight."))
+    secs.append(Section("Kick tolerance", blocks))
+    if by_intensity:
+        secs.append(Section("Against kick intensity", [
+            Image(_kt_chart(by_intensity, "intensity_ppg", "Kick intensity, ppg", mark=r["intensity_ppg"]),
+                  "Kick tolerance against kick intensity, bit at the design depth.", 6.0),
+            Table(["Intensity, ppg", "Tolerance, bbl", "Governing"],
+                  [[f"{x['intensity_ppg']:.2f}", _f(x["volume_bbl"], ".1f"), f"{x['governing']}, {x['phase']}"]
+                   for x in by_intensity], widths=[1.1, 1.1, 4.4]),
+        ]))
+    if by_depth:
+        secs.append(Section("Through the section", [
+            Image(_kt_chart(by_depth, "bit_md", "Bit depth, ft MD", invert=True),
+                  f"Kick tolerance as the section is drilled, intensity {r['intensity_ppg']:.2f} ppg.", 6.0),
+            Table(["Bit, ft MD", "Tolerance, bbl", "Max intensity, ppg", "Governing"],
+                  [[_f(x["bit_md"]), _f(x["volume_bbl"], ".1f"), f"{x['max_intensity_ppg']:.2f}",
+                    f"{x['governing']}, {x['phase']}"] for x in by_depth], widths=[1.0, 1.1, 1.3, 3.2]),
+        ]))
+    steps = [
+        (f"Set the pit-gain alarm and flow-check practice so that a kick is shut in well below {vol:.0f} bbl."
+         if not r.get("unlimited") else "Set the pit-gain alarm and flow-check practice to the rig's standard; the "
+         "open hole does not limit the kick volume, the surface equipment does."),
+        f"Post the MAASP of {_f(r.get('maasp_psi'))} psi at the choke panel; recompute it with every mud-weight change.",
+        "Recompute this sheet at every casing point, mud-weight change, BHA change or new LOT/FIT.",
+        "On a kick: shut in, record SIDPP, SICP and pit gain; compare the pit gain with this sheet before "
+        "choosing the kill method.",
+    ]
+    secs.append(Section("Actions", [Steps(steps, start=1)]))
+    secs.append(Section("Assumptions and warnings", [Bullets(list(r["warnings"]))]))
+    secs.append(Section("Approval", [SignOff(["Drilling engineer", "Drilling superintendent", "Company representative"])]))
+    return Document(f"Kick tolerance: {case.name}", "Kick tolerance for the open-hole section", _meta(case, "Kick tolerance"),
+                    secs)

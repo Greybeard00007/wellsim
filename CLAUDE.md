@@ -31,6 +31,8 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
   kill.py              dynamic kill with a Newtonian kill fluid (M3-4); z_inj_state for rw-1; shoe_report (M4-4)
   solver_black_oil.py  M4-3: oil nodal solve; kill_black_oil.py the oil-well kill adapter (M4-4)
   pvt_sensitivity.py   M4-5: VB vs Standing and emulsion toggle, 25% shoe-margin verdict
+  kick_tolerance.py    Q4: single real-gas bubble shut in and circulated out at constant BHP, every
+                       open-hole point checked, pit gain by a proven mass bracket; curves vs intensity/depth
   relief_well.py       rw-1 pump pressure, HHP, free fall, schedule; rw-2 Ramey arrival T
   inverse.py           inverse mode: kh from an observed rate, p_r from SIWHP (observed block)
   montecarlo.py        mc-1: forward Monte Carlo on rate, static-hold mud weight, kill rate (mc block)
@@ -154,8 +156,13 @@ old arithmetic bit for bit. drilling_hpht example (`1b6d858`). Q3: hydraulics/tr
 characteristics on the annulus with quasi-steady exact friction tables; Transient surge page (`059f521`).
 Q3b: hydraulics/dynamic_schedule.py, every station's pull and run speed proven by a simulated stand
 (bracketed search), trip.accel_time / decel_time, the Tripping page's transient check and the procedure's
-checked speeds. Transient core vectorised over all nodes; about 100 s for a 12-station schedule. NOT yet:
-drillstring elasticity, open-end transient, gel breaking, circulating temperature, transient surge, kick tolerance, any swab/surge validation dataset.
+checked speeds. Transient core vectorised over all nodes; about 100 s for a 12-station schedule.
+Q4 (2 Dec 2026): core/kick_tolerance.py, the Kick tolerance page (after Well design) and the PDF/Word
+kick tolerance sheet; drilling.kick (intensity, gas_sg, safety_margin, surface_rating). Matches the
+uniform-annulus single-bubble closed form; on a BHA shut-in governs, on a slick string circulation
+does; "not limited by the open hole" is a flagged result, never the annulus volume as a tolerance.
+NOT yet: drillstring elasticity, open-end transient, gel breaking, circulating temperature, gas
+solubility in OBM for kicks, a published kick-tolerance worked example, any swab/surge validation dataset.
 
 **M4 (black oil), 1 Dec 2026, committed `1a66a8e`; the M6 UI is `0e915dc`.**
 Default run 800 passed, 13 deselected (the 11 below plus the slow oil kill and the full

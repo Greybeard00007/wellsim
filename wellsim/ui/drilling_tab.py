@@ -84,6 +84,18 @@ def render(case: dict, apply) -> None:
             qmax = F.num(TS, "trip", trip, "max_pump_rate", "Max pump rate, gpm", optional=True)
         with t4:
             stn = F.num(TS, "trip", trip, "station_interval", "Station interval, ft", optional=True)
+        st.markdown("**Kick tolerance** (empty boxes use the defaults, listed as warnings)")
+        kk = dr.get("kick") or {}
+        KS = S.KickSettings
+        k1, k2, k3, k4 = st.columns(4)
+        with k1:
+            k_int = F.num(KS, "kick", kk, "intensity", "Kick intensity, ppg", optional=True, fmt="%.2f")
+        with k2:
+            k_sg = F.num(KS, "kick", kk, "gas_sg", "Influx gas gravity", optional=True, fmt="%.2f")
+        with k3:
+            k_mg = F.num(KS, "kick", kk, "safety_margin", "Margin below fracture, ppg", optional=True, fmt="%.2f")
+        with k4:
+            k_sr = F.num(KS, "kick", kk, "surface_rating", "Surface rating (BOP / wellhead), psi", optional=True)
         st.markdown("**Backreaming** (pumping, rotating and pulling together)")
         bk = dr.get("backream") or {}
         BS = S.BackreamSettings
@@ -166,6 +178,11 @@ def render(case: dict, apply) -> None:
                                        "station_interval": stn}.items() if v is not None}
                 case["drilling"] = {"mud": m, "window": window, "string": string,
                                     "bit": {"float_valve": flt, "tfa": tfa}, "trip": t}
+                kick = {k: v for k, v in {"intensity": k_int, "gas_sg": k_sg, "safety_margin": k_mg,
+                                             "surface_rating": k_sr}.items()
+                        if v is not None}
+                if kick:
+                    case["drilling"]["kick"] = kick
                 if ecc > 0.0 or "eccentricity" in dr:
                     case["drilling"]["eccentricity"] = ecc
                 if t_on and t_bh is not None:
