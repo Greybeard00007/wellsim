@@ -8,11 +8,15 @@ The UI only builds cases and displays results; every number comes from wellsim.c
 same code the test suite checks.
 """
 
+from pathlib import Path
+
 import streamlit as st
 
 from wellsim.ui.state import case_to_yaml, case_from_yaml_text, list_examples, load_example_dict, validate
 
-st.set_page_config(page_title="wellsim", page_icon=":material/oil_barrel:", layout="wide")
+ASSETS = Path(__file__).parent / "wellsim" / "ui" / "assets"
+st.set_page_config(page_title="wellsim", page_icon=str(ASSETS / "icon.svg"), layout="wide")
+st.logo(str(ASSETS / "logo.svg"), icon_image=str(ASSETS / "icon.svg"), size="large")
 
 DEFAULT_EXAMPLE = "dry_gas_vertical.yaml"
 

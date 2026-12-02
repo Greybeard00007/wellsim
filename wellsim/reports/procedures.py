@@ -8,7 +8,7 @@ import datetime as _dt
 import io
 import math
 
-from wellsim.reports.document import (Bullets, Callout, Document, Image, Para, Section, SignOff, Steps, Table)
+from wellsim.reports.document import (Bullets, Callout, Document, Image, ImageRow, Para, Section, SignOff, Steps, Table)
 from wellsim.reports.figures import schematic_png, window_png
 
 __all__ = ["trip_out_procedure", "kill_procedure", "backream_procedure", "kick_tolerance_sheet", "gel_breaking_sheet",
@@ -30,6 +30,12 @@ def _meta(case, kind: str) -> list[tuple[str, str]]:
             ("Revision", "A (draft)"), ("Prepared by", ""), ("Approved by", "")]
 
 
+def _with_highlights(highlights, *args, **kw) -> Document:
+    d = Document(*args, **kw)
+    d.highlights = list(highlights)
+    return d
+
+
 def _string_table(drilling) -> Table:
     rows = []
     for c in drilling.string:
@@ -48,19 +54,21 @@ def _hole_table(well) -> Table:
 def _speed_chart(rows, practical: float) -> bytes:
     import matplotlib
 
-    matplotlib.use("Agg")
+    from wellsim.reports import style as _S
+
+    _S.apply_mpl()
     import matplotlib.pyplot as plt
 
     d = [r["bit_md"] for r in rows]
     fig, ax = plt.subplots(figsize=(6.4, 4.2), dpi=150)
-    ax.plot([min(r["pull_avg_ft_min"], 400) for r in rows], d, "o-", color="#1F3A5F", label="max average pulling speed")
-    ax.plot([min(r["run_avg_ft_min"], 400) for r in rows], d, "s--", color="#7A8C9E", label="max average running speed")
-    ax.axvline(practical, color="#B03A2E", lw=1.2, ls=":", label=f"practical pulling speed {practical:g} ft/min")
+    ax.plot([min(r["pull_avg_ft_min"], 400) for r in rows], d, "o-", color="#257DE0", label="max average pulling speed")
+    ax.plot([min(r["run_avg_ft_min"], 400) for r in rows], d, "s--", color="#F47230", label="max average running speed")
+    ax.axvline(practical, color="#DC3C3D", lw=1.2, ls=":", label=f"practical pulling speed {practical:g} ft/min")
     ax.invert_yaxis()
     ax.set_xlabel("Average pipe speed, ft/min (capped at 400 on the chart)")
     ax.set_ylabel("Bit depth, ft MD")
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=8, loc="lower right")
+    _S.finish(ax)
     fig.tight_layout()
     buf = io.BytesIO()
     fig.savefig(buf, format="png")
@@ -108,10 +116,12 @@ def trip_out_procedure(case, sched: dict, gel: dict | None = None) -> Document:
         Table(["TVD, ft", "Pore, ppg EMW", "Fracture, ppg EMW"],
               [[_f(w.tvd), f"{w.pore_emw:.2f}", f"{w.frac_emw:.2f}"] for w in dr.window], widths=[1, 1, 1],
               caption="Pore and fracture pressure used for the limits (linear in TVD between points)."),
-        Image(schematic_png(case), "Well schematic as modelled.", 3.0),
-        Image(window_png(case, dr.backream.pump_rate if dr.backream else 400.0, tr.practical_pull_speed, 90.0),
-              "Pressure window with the static mud weight, circulating ECD, and the swab EMW at the practical "
-              "pulling speed and the surge EMW at 90 ft/min (bit on bottom, peak speeds).", 6.0),
+        ImageRow([Image(schematic_png(case), "", 2.15),
+                  Image(window_png(case, dr.backream.pump_rate if dr.backream else 400.0, tr.practical_pull_speed,
+                                   90.0), "", 4.15)],
+                 "Left: the well as modelled (radial scale exaggerated). Right: the pressure window with the static "
+                 "mud weight, circulating ECD, the swab EMW at the practical pulling speed and the surge EMW at "
+                 "90 ft/min (bit on bottom, peak speeds)."),
     ]))
     sched_rows, hl = [], []
     for i, r in enumerate(rows):
@@ -202,14 +212,26 @@ def trip_out_procedure(case, sched: dict, gel: dict | None = None) -> Document:
     ])]))
     secs.append(Section("Approval", [SignOff(["Drilling engineer", "Drilling superintendent", "Toolpusher",
                                               "Company representative"])]))
-    return Document(f"Trip out of hole: {case.name}", "Swab-controlled trip schedule and pump-out procedure",
+    slow = min(rows, key=lambda r: r[PULL])
+    slow_run = min(rows, key=lambda r: r[RUN])
+    def _spd(v):
+        return "over 400 ft/min" if v >= 400 else f"{_f(v)} ft/min"
+
+    hl_ = [("Slowest pulling speed", f"{_spd(slow[PULL])} at {_f(slow['bit_md'])} ft"),
+           ("Slowest running speed", f"{_spd(slow_run[RUN])}" + ("" if slow_run[RUN] >= 400 else
+                                                                   f" at {_f(slow_run['bit_md'])} ft")),
+           ("Pump-out stations", f"{len(pump_rows)} of {len(rows)}"),
+           ("Static EMW on bottom", f"{rows[0]['static_bhp_emw']:.2f} ppg")]
+    return _with_highlights(hl_, f"Trip out of hole: {case.name}", "Swab-controlled trip schedule and pump-out procedure",
                     _meta(case, "Tripping procedure"), secs)
 
 
 def _emw_chart(rows, case) -> bytes:
     import matplotlib
 
-    matplotlib.use("Agg")
+    from wellsim.reports import style as _S
+
+    _S.apply_mpl()
     import matplotlib.pyplot as plt
 
     d = [r["bit_md"] for r in rows]
@@ -222,13 +244,13 @@ def _emw_chart(rows, case) -> bytes:
 
     pore, frac = _window(case.drilling, tdv, [])
     tr = case.drilling.trip
-    ax.axvline(pore + tr.swab_margin, color="#B03A2E", ls=":", lw=1, label="pore + swab margin at TD")
-    ax.axvline(frac - tr.surge_margin, color="#1F3A5F", ls=":", lw=1, label="fracture - surge margin at TD")
+    ax.axvline(pore + tr.swab_margin, color="#DC3C3D", ls=":", lw=1, label="pore + swab margin at TD")
+    ax.axvline(frac - tr.surge_margin, color="#0E2A47", ls=":", lw=1, label="fracture - surge margin at TD")
     ax.invert_yaxis()
     ax.set_xlabel("Equivalent mud weight at TD, ppg")
     ax.set_ylabel("Bit depth, ft MD")
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=7, loc="lower left")
+    _S.finish(ax)
     fig.tight_layout()
     buf = io.BytesIO()
     fig.savefig(buf, format="png")
@@ -297,7 +319,12 @@ def backream_procedure(case, an: dict) -> Document:
     secs.append(Section("Procedure", proc))
     secs.append(Section("Assumptions and limitations", [Bullets(an["warnings"])]))
     secs.append(Section("Approval", [SignOff(["Drilling engineer", "Drilling superintendent", "Company representative"])]))
-    return Document(f"Backreaming: {case.name}", "Backreaming parameters, downhole conditions and procedure",
+    fails = [r for r in rows if not (r["ok_swab"] and r["ok_frac"])]
+    hl_ = [("Pump rate and rotation", f"{bk.pump_rate:g} gpm, {bk.rpm:g} rpm"),
+           ("Pulling speed", f"{bk.pull_speed:g} ft/min"),
+           ("Stations outside the window", f"{len(fails)} of {len(rows)}"),
+           ("Poor hole cleaning", f"{len(poor)} station{'s' if len(poor) != 1 else ''}")]
+    return _with_highlights(hl_, f"Backreaming: {case.name}", "Backreaming parameters, downhole conditions and procedure",
                     _meta(case, "Backreaming procedure"), secs)
 
 
@@ -366,29 +393,35 @@ def kill_procedure(case, result) -> Document:
     secs.append(Section("Assumptions and warnings", [Bullets(list(result.warnings))]))
     secs.append(Section("Approval", [SignOff(["Well-control engineer", "Relief-well superintendent",
                                               "Company representative"])]))
-    return Document(f"Dynamic kill: {case.name}", "Dynamic kill design and pumping procedure",
+    hl_ = [("Minimum kill rate", f"{_f(q, '.2f')} bbl/min"),
+           ("Kill fluid", f"{k.get('rho_k_ppg', 0):.2f} ppg"),
+           ("Blowout gas rate", f"{_f(result.gas_rate)} Mscf/d"),
+           ("Static hold margin", f"{_f(st.get('margin_psi'))} psi")]
+    return _with_highlights(hl_, f"Dynamic kill: {case.name}", "Dynamic kill design and pumping procedure",
                     _meta(case, "Kill procedure"), secs)
 
 
 def _kt_chart(rows, xkey: str, xlabel: str, ykey: str = "volume_bbl", invert: bool = False, mark=None) -> bytes:
     import matplotlib
 
-    matplotlib.use("Agg")
+    from wellsim.reports import style as _S
+
+    _S.apply_mpl()
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(6.4, 3.8), dpi=150)
     if invert:
-        ax.plot([r[ykey] for r in rows], [r[xkey] for r in rows], "o-", color="#1F3A5F")
+        ax.plot([r[ykey] for r in rows], [r[xkey] for r in rows], "o-", color="#257DE0")
         ax.invert_yaxis()
         ax.set_xlabel("Kick tolerance, bbl (pit gain at shut-in)")
         ax.set_ylabel(xlabel)
     else:
-        ax.plot([r[xkey] for r in rows], [r[ykey] for r in rows], "o-", color="#1F3A5F")
+        ax.plot([r[xkey] for r in rows], [r[ykey] for r in rows], "o-", color="#257DE0")
         ax.set_xlabel(xlabel)
         ax.set_ylabel("Kick tolerance, bbl (pit gain at shut-in)")
         if mark is not None:
-            ax.axvline(mark, color="#B03A2E", ls=":", lw=1.2, label=f"design intensity {mark:g} ppg")
-            ax.legend(fontsize=8)
+            ax.axvline(mark, color="#DC3C3D", ls=":", lw=1.2, label=f"design intensity {mark:g} ppg")
+            _S.finish(ax)
     ax.grid(alpha=0.3)
     fig.tight_layout()
     buf = io.BytesIO()
@@ -472,7 +505,11 @@ def kick_tolerance_sheet(case, r: dict, by_intensity: list | None = None, by_dep
     secs.append(Section("Actions", [Steps(steps, start=1)]))
     secs.append(Section("Assumptions and warnings", [Bullets(list(r["warnings"]))]))
     secs.append(Section("Approval", [SignOff(["Drilling engineer", "Drilling superintendent", "Company representative"])]))
-    return Document(f"Kick tolerance: {case.name}", "Kick tolerance for the open-hole section", _meta(case, "Kick tolerance"),
+    hl_ = [("Kick tolerance", "zero" if r.get("zero_fails") else (f"{vol:.1f} bbl" if vol is not None else "n/a")),
+           ("Kick intensity", f"{r['intensity_ppg']:.2f} ppg"),
+           ("Largest intensity", f"{_f(r.get('max_intensity_ppg'), '.2f')} ppg"),
+           ("Governed by", str(r.get("governing", "n/a")).replace("_", " "))]
+    return _with_highlights(hl_, f"Kick tolerance: {case.name}", "Kick tolerance for the open-hole section", _meta(case, "Kick tolerance"),
                     secs)
 
 
@@ -537,26 +574,28 @@ def gel_steps(a: dict) -> list[str]:
 def _gel_chart(a: dict) -> bytes:
     import matplotlib
 
-    matplotlib.use("Agg")
+    from wellsim.reports import style as _S
+
+    _S.apply_mpl()
     import matplotlib.pyplot as plt
 
     rows = a["rows"]
     cap = 7 * 24 * 60.0
     fig, ax = plt.subplots(figsize=(6.4, 4.2), dpi=150)
-    for key, lab, col, sty in (("pull_t_max_min", "first pull (swab)", "#1F3A5F", "o-"),
-                               ("run_t_max_min", "first run (surge)", "#7A8B99", "s--"),
-                               ("pump_t_max_min", "breaking circulation", "#B03A2E", "^:")):
+    for key, lab, col, sty in (("pull_t_max_min", "first pull (swab)", "#257DE0", "o-"),
+                               ("run_t_max_min", "first run (surge)", "#F47230", "s--"),
+                               ("pump_t_max_min", "breaking circulation", "#00B894", "^:")):
         xs = [min(max(r[key], 0.05), cap) for r in rows]
         ax.plot(xs, [r["bit_md"] for r in rows], sty, color=col, label=lab, ms=5)
-    ax.axvline(a["slips_time"], color="#555555", ls=":", lw=1.2, label=f"slips time {a['slips_time']:g} min")
-    ax.axvline(a["static_time"], color="#B03A2E", ls=":", lw=1.0, label=f"static time {a['static_time']:g} min")
+    ax.axvline(a["slips_time"], color="#5B6675", ls=":", lw=1.2, label=f"slips time {a['slips_time']:g} min")
+    ax.axvline(a["static_time"], color="#DC3C3D", ls=":", lw=1.0, label=f"static time {a['static_time']:g} min")
     ax.set_xscale("log")
     ax.set_xlim(0.05, cap * 1.2)
     ax.invert_yaxis()
     ax.set_xlabel("Longest pause before the gel breaks a limit, min (right edge: a week or more)")
     ax.set_ylabel("Bit depth, ft MD")
     ax.grid(alpha=0.3, which="both")
-    ax.legend(fontsize=8)
+    _S.finish(ax)
     fig.tight_layout()
     buf = io.BytesIO()
     fig.savefig(buf, format="png")
@@ -619,7 +658,12 @@ def gel_breaking_sheet(case, a: dict) -> Document:
     ], start=1)]))
     secs.append(Section("Assumptions and warnings", [Bullets(list(a["warnings"]))]))
     secs.append(Section("Approval", [SignOff(["Drilling engineer", "Mud engineer", "Drilling superintendent"])]))
-    return Document(f"Gel breaking: {case.name}", "Gel-breaking pressures and pause limits", _meta(case, "Gel breaking"),
+    lim = _gel_limits(a)
+    hl_ = [("Standpipe to break circulation", f"{_f(b['spp_psi'])} psi"),
+           ("Bottomhole rise on breaking", f"{_f(b['bit_gel_psi'])} psi"),
+           ("Longest pause before pulling", fmt_minutes(lim["pull"]["pull_t_max_min"])),
+           ("Longest static before circulating", fmt_minutes(lim["pump"]["pump_t_max_min"]))]
+    return _with_highlights(hl_, f"Gel breaking: {case.name}", "Gel-breaking pressures and pause limits", _meta(case, "Gel breaking"),
                     secs)
 
 
@@ -628,29 +672,31 @@ def gel_breaking_sheet(case, a: dict) -> Document:
 def _sbp_chart(a: dict) -> bytes:
     import matplotlib
 
-    matplotlib.use("Agg")
+    from wellsim.reports import style as _S
+
+    _S.apply_mpl()
     import matplotlib.pyplot as plt
 
     rows = a["rows"]
     y = [r["bit_md"] for r in rows]
     fig, ax = plt.subplots(figsize=(6.4, 4.2), dpi=150)
-    ax.fill_betweenx(y, [max(r["static_lo"], 0.0) for r in rows], [r["static_hi"] for r in rows], color="#DDE6F0",
+    ax.fill_betweenx(y, [max(r["static_lo"], 0.0) for r in rows], [r["static_hi"] for r in rows], color="#E3EEFB",
                      label="open-hole SBP window at rest")
-    ax.plot([r["sbp_static"] for r in rows], y, "o-", color="#1F3A5F", label="hold at rest (connection)")
-    ax.plot([r["sbp_circ"] for r in rows], y, "s--", color="#7A8B99", label=f"circulating {a['pump_rate_gpm']:g} gpm")
-    ax.plot([r["sbp_strip"] for r in rows], y, "^-", color="#B03A2E",
+    ax.plot([r["sbp_static"] for r in rows], y, "o-", color="#257DE0", label="hold at rest (connection)")
+    ax.plot([r["sbp_circ"] for r in rows], y, "s--", color="#F47230", label=f"circulating {a['pump_rate_gpm']:g} gpm")
+    ax.plot([r["sbp_strip"] for r in rows], y, "^-", color="#00B894",
             label=f"stripping {a['strip_speed_ft_min']:g} ft/min")
     if a["rcd_dynamic"] is not None:
-        ax.axvline(a["rcd_dynamic"], color="#B03A2E", ls=":", lw=1.2, label=f"RCD dynamic {a['rcd_dynamic']:g} psi")
+        ax.axvline(a["rcd_dynamic"], color="#DC3C3D", ls=":", lw=1.2, label=f"RCD dynamic {a['rcd_dynamic']:g} psi")
     if a["rcd_static"] is not None:
-        ax.axvline(a["rcd_static"], color="#555555", ls=":", lw=1.2, label=f"RCD static {a['rcd_static']:g} psi")
-    ax.axvline(a["min_sbp"], color="#999999", ls="-.", lw=1.0, label=f"choke minimum {a['min_sbp']:g} psi")
+        ax.axvline(a["rcd_static"], color="#5B6675", ls=":", lw=1.2, label=f"RCD static {a['rcd_static']:g} psi")
+    ax.axvline(a["min_sbp"], color="#8A94A3", ls="-.", lw=1.0, label=f"choke minimum {a['min_sbp']:g} psi")
     ax.invert_yaxis()
     ax.set_xlim(left=0.0)
     ax.set_xlabel("Surface back pressure, psi")
     ax.set_ylabel("Bit depth, ft MD")
     ax.grid(alpha=0.3)
-    ax.legend(fontsize=7)
+    _S.finish(ax)
     fig.tight_layout()
     buf = io.BytesIO()
     fig.savefig(buf, format="png")
@@ -785,4 +831,13 @@ def mpd_sheet(case, a: dict) -> Document:
     ], start=1)]))
     secs.append(Section("Assumptions and warnings", [Bullets(list(a["warnings"]))]))
     secs.append(Section("Approval", [SignOff(["Drilling engineer", "MPD supervisor", "Drilling superintendent"])]))
-    return Document(f"MPD: {case.name}", "Surface back pressure and stripping schedule", _meta(case, "MPD"), secs)
+    slow = min(a["rows"], key=lambda r: r["v_cbhp_ft_min"])
+    hl_ = [(f"SBP drilling, {a['pump_rate_gpm']:g} gpm", f"{_f(a['connection'][0]['sbp_set'])} psi"),
+           ("SBP on connection", f"{_f(max(a['rows'][0]['sbp_static'], 0.0))} psi"),
+           ("Max stripping speed", f"{_f(slow['v_cbhp_ft_min'])} ft/min")]
+    if c is not None and c["ok"] and c["fills"][c["recommended"]].get("needed"):
+        hl_.append(("Heavy cap", f"{_f(c['fills'][c['recommended']]['volume_bbl'])} bbl of {c['cap_density']:g} ppg"))
+    else:
+        hl_.append(("SBP window at rest", f"{_f(max(a['rows'][0]['static_lo'], 0.0))} to {_f(a['rows'][0]['static_hi'])} psi"))
+    return _with_highlights(hl_, f"Managed pressure drilling: {case.name}", "Surface back pressure and stripping schedule",
+                            _meta(case, "MPD"), secs)

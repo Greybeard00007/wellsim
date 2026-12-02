@@ -6,5 +6,75 @@ headless = true
 [browser]
 gatherUsageStats = false
 
+# The wellsim visual system (wellsim/reports/style.py): navy brand, one interactive blue, Segoe UI,
+# and the validated chart palette (fixed order; dark steps chosen for the dark surface).
 [theme]
-primaryColor = "#c0392b"
+font = "'Segoe UI', Inter:https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
+headingFont = "'Segoe UI', Inter:https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&display=swap"
+codeFont = "'Cascadia Code', 'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+baseFontSize = 15
+headingFontSizes = ["30px", "22px", "18px", "16px", "14px", "12px"]
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+baseRadius = "8px"
+buttonRadius = "8px"
+showWidgetBorder = true
+showSidebarBorder = false
+linkUnderline = false
+
+[theme.light]
+primaryColor = "#1B64BE"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F6F9"
+textColor = "#16202C"
+linkColor = "#1B64BE"
+borderColor = "#DDE3EA"
+codeBackgroundColor = "#F4F6F9"
+dataframeBorderColor = "#E3E8EE"
+dataframeHeaderBackgroundColor = "#F4F6F9"
+chartCategoricalColors = ["#257DE0", "#F47230", "#00B894", "#F2A600", "#EE7FAC", "#008A17", "#6A4CE2", "#EC4647"]
+chartSequentialColors = ["#CCE3FD", "#B6D5F8", "#9DC8F7", "#84B9F3", "#6AABF1", "#519CED", "#338CED", "#2370CD", "#1757AC", "#0E3D7E"]
+redColor = "#DC3C3D"
+orangeColor = "#E07A14"
+yellowColor = "#D99A00"
+greenColor = "#0A8A1D"
+blueColor = "#1B64BE"
+violetColor = "#6A4CE2"
+grayColor = "#5B6675"
+
+[theme.light.sidebar]
+backgroundColor = "#0E2A47"
+secondaryBackgroundColor = "#16365A"
+codeBackgroundColor = "#16365A"
+textColor = "#E8EEF5"
+borderColor = "#264A72"
+primaryColor = "#6AABF1"
+linkColor = "#9DC8F7"
+
+[theme.dark]
+primaryColor = "#2370CD"
+backgroundColor = "#0D131B"
+secondaryBackgroundColor = "#161F2B"
+textColor = "#E6EDF5"
+linkColor = "#6AABF1"
+borderColor = "#263445"
+codeBackgroundColor = "#161F2B"
+dataframeBorderColor = "#263445"
+dataframeHeaderBackgroundColor = "#161F2B"
+chartCategoricalColors = ["#338CED", "#E76624", "#00A888", "#D28E05", "#E24D8B", "#0AAC23", "#9887EF", "#EB6263"]
+chartSequentialColors = ["#0E3D7E", "#0F4A96", "#1757AC", "#1B64BE", "#2370CD", "#257DE0", "#338CED", "#519CED", "#84B9F3", "#B6D5F8"]
+redColor = "#EB6263"
+orangeColor = "#F18A59"
+yellowColor = "#FBB315"
+greenColor = "#53C556"
+blueColor = "#6AABF1"
+violetColor = "#9887EF"
+grayColor = "#9AA5B4"
+
+[theme.dark.sidebar]
+backgroundColor = "#08101A"
+secondaryBackgroundColor = "#121C28"
+codeBackgroundColor = "#121C28"
+textColor = "#E6EDF5"
+borderColor = "#1E2C3C"
+primaryColor = "#6AABF1"
+linkColor = "#9DC8F7"
