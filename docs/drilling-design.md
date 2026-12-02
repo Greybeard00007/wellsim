@@ -73,3 +73,15 @@ well-design and well-operations system on ONE well model and ONE UI.
   inverting the gel law exactly. drilling_hpht: the first pull on bottom after 2 min swabs below the
   trip margin (longest pause 17 s). Not modelled: gels at downhole temperature, the float opening
   pressure, the start's water hammer (transient model).
+- Q6 drillstring stretch done 2 Dec 2026 (`core/hydraulics/string_dynamics.py`, coupled into
+  `transient.simulate`, on by default: `drilling.string_dynamics`). The string is an elastic rod
+  (steel stiffness, steel plus bore-mud mass) solved by characteristics on a travel-time grid; the
+  block drives the top. Node loads: mud drag on the pipe wall (exact laminar slot wall stress),
+  annulus pressure on shoulders and the closed bit (solved implicitly with the fluid: an explicit lag
+  pumped energy into the string's ringing and blew up), and soft-string Coulomb wall friction with
+  stick-slip. Every fluid node sees its local pipe speed. Findings: on the vertical example the bit
+  overshoots the block by 32% during the 3 s ramp (string period 3.4 s) but the BHP swab moves by 1%;
+  on the deviated example wall friction holds the bit until about 80,000 lbf of overpull and it then
+  lurches to 1.73 times the block speed, so the swab peak is 8.8% ABOVE the rigid string's (-136.8 vs
+  -125.7 psi). Time-step check: 0.42% (100 travel-time cells minimum; 40 gave 0.67%). The Q3
+  statement that a rigid string is conservative was wrong and is withdrawn.

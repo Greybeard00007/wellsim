@@ -854,3 +854,26 @@ balance derived here (COMPUTED); the same expression appears in standard drillin
 texts (MEMORY, not read in-session). The log-time gel growth between the API 10-s / 10-min / 30-min
 readings is an interpolation choice, not a published correlation. No field gel-breaking pressure
 was compared against.
+
+## Q6: elastic drillstring in the transient model (2 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| string_dynamics :: test_grid_conserves_mass_and_travel_time | sum of cell masses = m L to 1e-12; travel time L / c (scaled); scaling under 1/(2 N_MIN) | COMPUTED | travel-time grid |
+| string_dynamics :: test_velocity_step_doubles_at_the_free_end | top tension Z V at once; bit still until L/c; 2V on (L/c, 3L/c); at rest on (3L/c, 5L/c), to 1e-9 | COMPUTED | classical elastic rod (d'Alembert) |
+| string_dynamics :: test_straight_slant_contact_force | 30 deg straight slant: capacity mu w_b sin(30) L, cased / open split at the shoe, to 1e-4 | COMPUTED | soft-string N with no curvature |
+| string_dynamics :: test_coulomb_friction_holds_the_bit | 60 deg, mu 1: the bit moves only after more than 2 L/c, with the hook load change >= 0.9 of the capacity | COMPUTED | quasi-static requirement |
+| string_dynamics :: test_long_hold_reaches_the_steady_model | held 1 ft/s, averaged over the last 8 string periods: bit speed 1 to 2e-6 and BHP dp = steady swab to 1e-6 | COMPUTED | the scheme's steady state |
+| string_dynamics :: test_stiff_string_tends_to_the_rigid_model | 3x Young's modulus moves the peak swab toward the rigid value | COMPUTED | trend |
+| string_dynamics :: test_pulling_and_running_mirror_each_other | vertical well: dp(run) = -dp(pull) to 1e-9, bit velocity to 1e-12 | COMPUTED | odd symmetry; caught a missing interval width in the elastic friction lookup |
+| transient :: Joukowsky and wave-front tests | now run with elastic=False | COMPUTED | fluid-wave anchors of the rigid-string model, unchanged |
+| ui_smoke :: test_transient_page_shows_the_elastic_string | page simulates and renders the bit/block chart | COMPUTED | wiring |
+| Steel E 30e6 psi, density 490 lbm/ft3 | schema defaults | MEMORY | textbook steel values |
+| Friction factors 0.25 cased, 0.30 open hole | schema defaults | MEMORY | common torque-and-drag planning values; warned when defaulted in an inclined well |
+| Example results (illustrative) | drilling_trip, 1 ft/s peak, 3 s ramps: peak BHP swab -205.1 psi elastic vs -206.8 rigid, bit to 1.32 ft/s, string period 3.39 s; drilling_deviated: -136.8 vs -125.7 (stick-slip: bit held until about 80,000 lbf of overpull, then 1.73 ft/s) | COMPUTED | not validation |
+
+Method sources: the axial wave equation of an elastic rod and its characteristics are textbook
+mechanics (COMPUTED here from Newton and Hooke); the soft-string contact force
+N = |T kappa + w_b g_perp| is the vector form of the Johancsik et al. (1984) torque-and-drag model
+(MEMORY, not read in-session). No published coupled surge / string-dynamics case was read; one (for
+example Lubinski-style dynamic surge results) is on the hand-check list.

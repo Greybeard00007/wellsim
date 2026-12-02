@@ -25,6 +25,7 @@ the non-conservative side for swab is avoided only by the trip margin; stated on
 
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass
 
@@ -72,6 +73,7 @@ def _turbulent(hb: HerschelBulkley, rho: float, v_e: float, d_h: float, g_lam: f
     return math.copysign(g, g_lam), "transitional", re
 
 
+@functools.lru_cache(maxsize=262144)  # pure; the transient's friction and drag tables (Q6) ask for the same points
 def annulus(hb: HerschelBulkley, rho: float, q: float, vp: float, d_outer_in: float, d_inner_in: float) -> FlowState:
     """``q`` ft3/s up the annulus (fixed frame), ``vp`` ft/s pipe velocity (+ up), diameters in
     inches, ``rho`` lbm/ft3. Slot representation of the concentric annulus."""

@@ -1331,6 +1331,19 @@ class GelSettings(WellsimModel):
         "logging run or a repair). None: the longest gel reading's time is used and warned")
 
 
+class StringDynamics(WellsimModel):
+    """Q6: the drillstring as an elastic rod in the transient model. The block moves the top; the bit
+    follows through axial stress waves, loaded by mud drag, the pressure on the bit and shoulders, and
+    wall friction where the hole is inclined or curved."""
+    elastic: bool = Field(default=True, description="False: rigid string, the bit moves exactly with the block (Q3)")
+    friction_cased: Annotated[float, Field(ge=0, le=1)] = Field(
+        default=0.25, description="Coulomb friction factor pipe on casing (warned when defaulted in a deviated well)")
+    friction_open: Annotated[float, Field(ge=0, le=1)] = Field(
+        default=0.30, description="Coulomb friction factor pipe on open hole (warned when defaulted in a deviated well)")
+    youngs_modulus: Annotated[float, Field(gt=1e6, lt=1e8)] = Field(default=30.0e6, description="psi (steel)")
+    steel_density: Annotated[float, Field(gt=100, lt=1000)] = Field(default=490.0, description="lbm/ft3 (steel)")
+
+
 class Drilling(WellsimModel):
     mud: DrillingMud
     window: list[WindowPoint] = Field(min_length=1, description="Pore / fracture window by TVD")
@@ -1345,6 +1358,8 @@ class Drilling(WellsimModel):
         "applied to every component without its own value. Concentric (0) is warned when defaulted")
     kick: KickSettings = Field(default_factory=KickSettings, description="Q4: kick tolerance settings")
     gel: GelSettings = Field(default_factory=GelSettings, description="Q5: gel-breaking settings")
+    string_dynamics: StringDynamics = Field(default_factory=StringDynamics,
+                                           description="Q6: elastic drillstring in the transient model")
 
     @model_validator(mode="after")
     def _check(self) -> "Drilling":

@@ -39,10 +39,12 @@ with st.form("tr_form"):
         t_ramp = st.number_input("Pump ramp time, s", 0.1, 120.0, 10.0, 1.0, key="tr_tr")
         c_mud = st.number_input("Mud compressibility, 1/psi (blank = default)", value=None, format="%.2e",
                                 placeholder="3e-6", key="tr_c")
+        elastic = st.toggle("Elastic drillstring", value=dr.string_dynamics.elastic, key="tr_el",
+                            help="The bit follows the block through stress waves in the steel; off = rigid string")
     go = st.form_submit_button("Simulate", type="primary", icon=":material/play_arrow:")
 
 params = {"op": op, "bit": bit, "speed": speed, "t_acc": t_acc, "t_dec": t_dec, "q": q_gpm, "t_ramp": t_ramp,
-          "c": c_mud}
+          "c": c_mud, "elastic": elastic}
 key = case_key({"well": d["well"], "drilling": d["drilling"]}, "transient|" + json.dumps(params, sort_keys=True))
 st.session_state.setdefault("transients", {})
 if go:
@@ -59,7 +61,7 @@ if go:
         steady_v, steady_q = v, 0.0
     with st.spinner("Simulating the pressure waves..."):
         try:
-            res = T.simulate(case.well, dr, bit, mo, mud_compressibility=c_mud)
+            res = T.simulate(case.well, dr, bit, mo, mud_compressibility=c_mud, elastic=elastic)
             hb = surge.mud_model(dr.mud)
             geom = surge.build_geometry(case.well, dr, bit)
             steady = surge.profile(case.well, dr, hb, geom, steady_v, steady_q, [p["md"] for p in res["points"]])
@@ -110,6 +112,25 @@ rules = alt.Chart(lims).mark_rule(strokeDash=[5, 4]).encode(y="EMW, ppg:Q", colo
                                                            tooltip=["Limit:N", "EMW, ppg:Q"])
 st.altair_chart((lines + rules).properties(height=420))
 mo = res["motion"]
+if res.get("elastic"):
+    st.markdown("**The drillstring: block against bit**")
+    with st.container(horizontal=True):
+        st.metric("String period", V.fmt(res["string_period_s"], ".2f", "s"), border=True,
+                  help=f"4 L / c, steel wave speed {res['string_wave_speed_ft_s']:,.0f} ft/s with the bore mud carried")
+        st.metric("Largest bit lag", V.fmt(res["max_bit_lag_ft_s"] * 60.0, ",.0f", "ft/min"), border=True,
+                  help="Largest difference between bit and block speed")
+        st.metric("Hook load swing", f"{res['hook_load_change_lbf'].min():+,.0f} / {res['hook_load_change_lbf'].max():+,.0f} lbf",
+                  border=True, help="Dynamic change of the hook load from the static string")
+        st.metric("Wall friction capacity", V.fmt(res["wall_friction_capacity_lbf"], ",.0f", "lbf"), border=True,
+                  help="Soft-string Coulomb friction the whole string can mobilise")
+    tt = res["t"][::2]
+    vdf = pd.concat([
+        pd.DataFrame({"Time, s": tt, "Speed, ft/min": np.interp(tt, mo.t, mo.vp) * 60.0, "Where": "block"}),
+        pd.DataFrame({"Time, s": tt, "Speed, ft/min": res["bit_velocity"][::2] * 60.0, "Where": "bit"})])
+    st.altair_chart(alt.Chart(vdf).mark_line().encode(
+        x="Time, s:Q", y="Speed, ft/min:Q", color=alt.Color("Where:N", legend=alt.Legend(orient="bottom", title=None)),
+        tooltip=["Where:N", alt.Tooltip("Time, s:Q", format=".2f"), alt.Tooltip("Speed, ft/min:Q", format=".1f")])
+        .properties(height=260))
 mdf = pd.DataFrame({"Time, s": mo.t, "Pipe speed, ft/min": mo.vp * 60.0, "Pump, gpm": mo.q_pump * 448.8311688})
 with st.expander("Motion and run details", icon=":material/timeline:"):
     st.dataframe(mdf, hide_index=True)

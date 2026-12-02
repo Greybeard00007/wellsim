@@ -154,3 +154,15 @@ def pipe_gradient(hb: HerschelBulkley, q_rel: float, r: float) -> float:
     scale = max(8.0 * hb.k_psf * abs(q_rel) / (math.pi * r ** 4), 2.0 * hb.tau_y_psf / r, 1e-6)
     lo, hi, flo, fhi = _bracket_root(lambda gg: pipe_flow(hb, gg, r), q_rel, scale)
     return brent(lambda gg: pipe_flow(hb, gg, r) - q_rel, lo, hi, fa=flo, fb=fhi, xtol=1e-12 * scale, rtol=1e-10)
+
+
+def slot_wall_stress(hb: HerschelBulkley, g: float, vp: float, h: float) -> float:
+    """Q6: shear stress on the MOVING wall (y = 0, the pipe), lbf/ft2, + pushes the pipe UP, at frictional
+    gradient ``g`` with the pipe at ``vp``. tau(y) = tau_0 - G y, so this is tau_0 from the no-slip root.
+    At G -> 0 (Couette) the stress is uniform and f(tau_0) = -vp / h fixes it."""
+    p = _HB(hb)
+    if abs(g) < G_SMALL:
+        if vp == 0.0:
+            return 0.0
+        return -math.copysign(p.ty + p.k * (abs(vp) / h) ** p.n, vp)
+    return _tau0_slot(p, g, vp, h)

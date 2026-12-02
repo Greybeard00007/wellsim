@@ -84,6 +84,19 @@ def render(case: dict, apply) -> None:
             qmax = F.num(TS, "trip", trip, "max_pump_rate", "Max pump rate, gpm", optional=True)
         with t4:
             stn = F.num(TS, "trip", trip, "station_interval", "Station interval, ft", optional=True)
+        st.markdown("**Drillstring stretch in the transient model** (empty boxes use the defaults)")
+        sdd = dr.get("string_dynamics") or {}
+        SDM = S.StringDynamics
+        s1, s2, s3, s4 = st.columns(4)
+        with s1:
+            sd_el = st.toggle("Elastic drillstring", value=sdd.get("elastic", True), key=f"dr.sd_el.{rev}",
+                              help=F.field_help(SDM, "elastic"))
+        with s2:
+            sd_fc = F.num(SDM, "sd", sdd, "friction_cased", "Friction factor, cased", optional=True, fmt="%.2f")
+        with s3:
+            sd_fo = F.num(SDM, "sd", sdd, "friction_open", "Friction factor, open hole", optional=True, fmt="%.2f")
+        with s4:
+            sd_e = F.num(SDM, "sd", sdd, "youngs_modulus", "Young's modulus, psi", optional=True, fmt="%.3g")
         st.markdown("**Kick tolerance** (empty boxes use the defaults, listed as warnings)")
         kk = dr.get("kick") or {}
         KS = S.KickSettings
@@ -197,6 +210,12 @@ def render(case: dict, apply) -> None:
                         if v is not None}
                 if kick:
                     case["drilling"]["kick"] = kick
+                sdyn = {k: v for k, v in {"friction_cased": sd_fc, "friction_open": sd_fo,
+                                          "youngs_modulus": sd_e}.items() if v is not None}
+                if not sd_el:
+                    sdyn["elastic"] = False
+                if sdyn:
+                    case["drilling"]["string_dynamics"] = sdyn
                 for k, v in (("gel_10s", gel10s), ("gel_10min", gel10m), ("gel_30min", gel30m)):
                     if v is not None:
                         m[k] = v
