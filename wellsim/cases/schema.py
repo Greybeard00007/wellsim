@@ -1344,6 +1344,41 @@ class StringDynamics(WellsimModel):
     steel_density: Annotated[float, Field(gt=100, lt=1000)] = Field(default=490.0, description="lbm/ft3 (steel)")
 
 
+class MPDSettings(WellsimModel):
+    """Q7: managed pressure drilling with surface back pressure (SBP) on a rotating control device:
+    constant bottomhole pressure on connections, the SBP window, stripping out of hole and the heavy
+    cap spotted before the RCD element comes off."""
+    pump_rate: Annotated[float, Field(gt=0)] = Field(description="gpm while drilling (the ECD the SBP replaces on a "
+                                                     "connection)")
+    target_emw: Optional[Annotated[float, Field(gt=0, lt=30)]] = Field(
+        default=None, description="ppg EMW held at the control point. None: the pore pressure there plus the trip "
+        "swab margin (warned)")
+    control_md: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="ft MD of the control point where the pressure is held constant. None: TD")
+    min_sbp: Annotated[float, Field(ge=0)] = Field(
+        default=50.0, description="psi: the lowest SBP the choke controls well (warned when defaulted)")
+    rcd_static_rating: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="psi: RCD rating with the pipe still (connections). None: not checked (warned)")
+    rcd_dynamic_rating: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="psi: RCD rating while rotating or stripping. None: not checked (warned)")
+    strip_speed: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="ft/min average stripping speed planned. None: trip.practical_pull_speed (warned)")
+    cap_density: Optional[Annotated[float, Field(gt=0, lt=30)]] = Field(
+        default=None, description="ppg: heavy cap spotted from surface before the RCD element is removed. None: no "
+        "cap designed")
+    cap_spot_md: Optional[Annotated[float, Field(gt=0)]] = Field(
+        default=None, description="ft MD of the bit when the cap is spotted. None: the shoe")
+    ramp_steps: Annotated[int, Field(ge=1, le=20)] = Field(
+        default=4, description="Pump-rate steps on a connection ramp (each step gets its SBP)")
+
+    @model_validator(mode="after")
+    def _check(self) -> "MPDSettings":
+        if (self.rcd_static_rating is not None and self.rcd_dynamic_rating is not None
+                and self.rcd_dynamic_rating > self.rcd_static_rating):
+            raise ValueError("the RCD dynamic rating cannot exceed its static rating")
+        return self
+
+
 class Drilling(WellsimModel):
     mud: DrillingMud
     window: list[WindowPoint] = Field(min_length=1, description="Pore / fracture window by TVD")
@@ -1360,6 +1395,7 @@ class Drilling(WellsimModel):
     gel: GelSettings = Field(default_factory=GelSettings, description="Q5: gel-breaking settings")
     string_dynamics: StringDynamics = Field(default_factory=StringDynamics,
                                            description="Q6: elastic drillstring in the transient model")
+    mpd: Optional[MPDSettings] = Field(default=None, description="Q7: managed pressure drilling (SBP) settings")
 
     @model_validator(mode="after")
     def _check(self) -> "Drilling":

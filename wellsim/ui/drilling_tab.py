@@ -123,6 +123,25 @@ def render(case: dict, apply) -> None:
             g_slips = F.num(GS, "gel", gs, "slips_time", "Slips time, min", optional=True, fmt="%.1f")
         with g5:
             g_static = F.num(GS, "gel", gs, "static_time", "Static before circulating, min", optional=True, fmt="%.0f")
+        st.markdown("**Managed pressure drilling** (surface back pressure on a rotating control device)")
+        mp = dr.get("mpd") or {}
+        MS = S.MPDSettings
+        mp_on = st.toggle("Plan MPD", value=bool(dr.get("mpd")), key=f"dr.mp_on.{rev}")
+        m1, m2, m3, m4 = st.columns(4)
+        with m1:
+            mp_q = F.num(MS, "mpd", mp, "pump_rate", "Drilling rate, gpm", optional=True)
+            mp_t = F.num(MS, "mpd", mp, "target_emw", "Target, ppg EMW", optional=True, fmt="%.2f")
+            mp_c = F.num(MS, "mpd", mp, "control_md", "Control point, ft MD (TD)", optional=True)
+        with m2:
+            mp_min = F.num(MS, "mpd", mp, "min_sbp", "Choke minimum SBP, psi", optional=True)
+            mp_rs = F.num(MS, "mpd", mp, "rcd_static_rating", "RCD static rating, psi", optional=True)
+            mp_rd = F.num(MS, "mpd", mp, "rcd_dynamic_rating", "RCD dynamic rating, psi", optional=True)
+        with m3:
+            mp_v = F.num(MS, "mpd", mp, "strip_speed", "Stripping speed, ft/min", optional=True)
+            mp_n = F.num(MS, "mpd", mp, "ramp_steps", "Connection ramp steps", optional=True, fmt="%d")
+        with m4:
+            mp_cd = F.num(MS, "mpd", mp, "cap_density", "Heavy cap, ppg", optional=True, fmt="%.2f")
+            mp_cs = F.num(MS, "mpd", mp, "cap_spot_md", "Spot cap at, ft MD (shoe)", optional=True)
         st.markdown("**Backreaming** (pumping, rotating and pulling together)")
         bk = dr.get("backream") or {}
         BS = S.BackreamSettings
@@ -245,6 +264,13 @@ def render(case: dict, apply) -> None:
                         pv_["table"] = [r for r in dtab if None not in (r.get("pressure"), r.get("temperature"),
                                                                         r.get("density"))]
                     m["pvt"] = pv_
+                if mp_on:
+                    case["drilling"]["mpd"] = {k: v for k, v in {
+                        "pump_rate": mp_q if mp_q is not None else 400.0, "target_emw": mp_t, "control_md": mp_c,
+                        "min_sbp": mp_min, "rcd_static_rating": mp_rs, "rcd_dynamic_rating": mp_rd,
+                        "strip_speed": mp_v, "ramp_steps": int(mp_n) if mp_n is not None else None,
+                        "cap_density": mp_cd, "cap_spot_md": mp_cs,
+                    }.items() if v is not None}
                 if bk_on:
                     case["drilling"]["backream"] = {k: v for k, v in {
                         "pump_rate": bq if bq is not None else 400.0, "rpm": brpm if brpm is not None else 60.0,

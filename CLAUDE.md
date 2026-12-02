@@ -42,6 +42,7 @@ wellsim/core/          physics, oilfield units, pure functions, no UI
                        pump-out window), helical.py (rotation, D4), cuttings.py, backream.py, eccentric.py (D4b),
                        gel.py (Q5: gel-breaking peaks on pipe and pump starts, longest safe pause),
                        string_dynamics.py (Q6: elastic drillstring coupled into transient.simulate)
+                       mpd.py (Q7: managed pressure drilling, SBP, stripping out, heavy cap)
 wellsim/reports/      D5: document.py (one model, PDF via reportlab), docx_writer.py (Word with stdlib only:
                        lxml is blocked on this box), procedures.py (trip-out and kill procedures)
 wellsim/cases/         schema.py (pydantic, canonical units), loader.py, examples/*.yaml and mc_wgr.json
@@ -171,6 +172,11 @@ Q6 (2 Dec 2026): hydraulics/string_dynamics.py, the elastic drillstring, default
 the old rigid string and the Q3 fluid-wave anchor tests use it. Shoulder and bit pressure coupling is
 IMPLICIT (explicit lag is unstable). Deviated example: stick-slip makes the swab 8.8% above rigid.
 flow.annulus is lru_cached (pure) so the drag table reuses the friction table's solves.
+Q7 (2 Dec 2026): hydraulics/mpd.py, the Managed pressure drilling page (after Gel breaking) and the MPD
+sheet; drilling.mpd (pump_rate, target_emw, control_md, min_sbp, RCD ratings, strip_speed, cap). SBP on
+the D3 profile at p_atm + SBP; roots land on the safe side; float required. drilling_mpd example. A fixed
+choke cannot strip a yield-stress mud with a small margin; a cap's pressure swings by the pipe-in/out
+area ratio. No external MPD validation exists yet (PROVENANCE Q7).
 NOT yet: open-end transient, circulating temperature, gas
 solubility in OBM for kicks, a published kick-tolerance worked example, any swab/surge validation dataset.
 

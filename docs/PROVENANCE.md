@@ -877,3 +877,34 @@ mechanics (COMPUTED here from Newton and Hooke); the soft-string contact force
 N = |T kappa + w_b g_perp| is the vector form of the Johancsik et al. (1984) torque-and-drag model
 (MEMORY, not read in-session). No published coupled surge / string-dynamics case was read; one (for
 example Lubinski-style dynamic surge results) is on the hand-check list.
+
+
+## Q7: managed pressure drilling (2 Dec 2026)
+
+| Test / item | Value | Tag | Notes |
+|---|---|---|---|
+| mpd :: test_static_sbp_by_hand | static SBP (12.75 - 11.8) K 12,000 = 592.2 psi to 1e-6; window 561.0 (TD pore + margin) to 888.3 (shoe fracture - margin) to 0.002 psi; same at every bit depth | COMPUTED | hand, K = 7.480519480/144 |
+| mpd :: test_bounds_are_proven_brackets | each bound passes, 0.002 psi past it fails | COMPUTED | bracket |
+| mpd :: test_connection_replaces_the_annulus_friction | SBP off - on = D3 annulus friction (318.1 psi) to 1e-6; every ramp step holds 12.75 ppg to 1e-6; SBP rises as the rate falls | COMPUTED | identity |
+| mpd :: test_stripping_sbp_adds_the_swab | stripping SBP - static SBP = D3 swab at the control point, each station, to 1e-6 | COMPUTED | identity (constant mud) |
+| mpd :: test_max_stripping_speed_is_bracketed | compensated speed passes, 0.5% faster fails | COMPUTED | the search's own tolerance |
+| mpd :: test_fixed_choke_cannot_strip_a_yield_stress_mud | 31.2 psi margin at rest; negative at 1e-4 ft/s; no fixed-choke speed passes; flagged | COMPUTED | yield-stress limit of the D2 engine |
+| mpd :: test_gel_start_backs_off_the_sbp | gel at the control point = tau x Q5 annulus coefficient (145.4 psi) to 1e-9; start SBP = static - that | COMPUTED | identity with Q5 |
+| mpd :: test_cap_by_hand | cap pressure K drho dTVD; minimum over the pull = requirement (0.01 ft search); annulus and bore volumes from the casing, pipe and tool-joint areas to 1e-9; base-fill slug height scales by the area ratio | COMPUTED | hand, volume balance |
+| mpd :: test_cap_fails_in_a_narrow_window | shoe fracture 13.6 ppg: window top 701.3 psi; no cap works; flagged | COMPUTED | |
+| mpd :: test_mud_weight_range | heaviest mud: drilling SBP 50 psi to 0.1 psi; lightest: the stricter RCD rating to 0.1 psi | COMPUTED | search (1e-4 ppg) |
+| mpd :: test_rcd_static_rating_flagged, test_float_is_required, test_heavy_mud_below_choke_minimum_flagged | flags and the float refusal | COMPUTED | logic |
+| mpd :: test_compressible_mud_holds_the_target | drilling_hpht at 15.8 ppg: control point on target to 1e-6, never below; dp_ctrl/dSBP > 1 and equal to exp(integral of (d rho/d p)/144 dz) by an independent 4,000-step quadrature to 1e-4 | COMPUTED | linearised column (first bound tried, < 1.05, was a guess and wrong: 1.052) |
+| mpd :: test_sheet_renders; ui_smoke :: test_mpd_page_computes | PDF, Word and page | COMPUTED | wiring |
+| min_sbp 50 psi | schema default | MEMORY | common choke-control practice; warned when defaulted |
+| RCD ratings 2,000 static / 1,000 dynamic psi (drilling_mpd) | example inputs | MEMORY | illustrative only; no default, unchecked when not given (warned) |
+
+Method: the CBHP relation BHP = SBP + hydrostatic + annular friction is the standard MPD statement
+(COMPUTED here from the D3 profile). Searched for a published worked example 2 Dec 2026: US patent
+records give field anecdotes without reproducible inputs; the Politecnico di Torino thesis
+(Gheisari Karestani 2024, webthesis.biblio.polito.it/31476, read in-session with pypdf) describes the
+same CBHP back-pressure calculation (its Eq. 39 sets the target at PP + 0.15 (FP - PP)) but its
+result table (Table 2, p. 57) is an image with no extractable numbers. So there is NO external
+validation of the MPD numbers; every check above is a hand calculation or an identity with the
+D2/D3/Q5 engines, which carry their own validation status. A published MPD connection or stripping
+case with full inputs is on the hand-check list.
