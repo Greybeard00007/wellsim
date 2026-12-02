@@ -1,0 +1,9 @@
+services:
+  wellsim:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: wellsim_simulator
+    ports:
+      - "8081:8080"
+    restart: unless-stopped

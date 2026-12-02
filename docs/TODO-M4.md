@@ -174,7 +174,7 @@ Open on rw-3, in the order they matter:
    Carlo are not wired; `montecarlo.run` is still gas-only.
 
 **`docs/M4-design.md` is the authoritative M4 plan** (owner design session, 25 Sep 2026;
-committed b53e56e). It carries the owner decisions -- water always its own phase,
+committed 1731565). It carries the owner decisions -- water always its own phase,
 Vasquez-Beggs primary with Standing as the toggle, the A/B/C fluid input tiers, the tight
 emulsion default and its oil-water no-slip consequence, the required `pvt_sensitivity`
 run and its 25% shoe-margin criterion -- and the M4-0 to M4-5 sequence. Do not plan M4
@@ -524,7 +524,7 @@ constants and the slug rise-velocity blend, both still on the hand-check list.
 
 ## Performance pass (done 22 Sep 2026; before Monte Carlo in M7)
 
-Done (perf-2, commits ec80c9e, 08cccd9, 6d1e0e9): injection junction without
+Done (perf-2, commits dd45291, 18f6cbc, 5072b69): injection junction without
 re-marching, analytic holdup sensitivity, closed-form closure solve. After: dry gas
 0.30 s, WGR nodal 0.55 s, kill search 5.6 s, 19-row sweep 75 s (out/perf.md).
 Done (perf step 4, 22 Sep 2026): warm-started kill search, each residual-minimum

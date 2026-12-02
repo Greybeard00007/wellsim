@@ -37,7 +37,7 @@ well-design and well-operations system on ONE well model and ONE UI.
 
 ## Status (1 Dec 2026)
 
-- D1, D2, D3, D5: done (commit 0ea738e).
+- D1, D2, D3, D5: done (commit 8ccd8a2).
 - D4 backreaming: done. Concentric helical laminar flow solved exactly (Newtonian decoupling
   checked), cuttings slip by sphere drag with the transport ratio, cuttings-load sensitivity,
   four downhole states per depth, a Backreaming page and a backreaming procedure. The field

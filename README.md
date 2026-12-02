@@ -1,6 +1,32 @@
 # wellsim
 
-Personal steady-state blowout-rate and dynamic-kill simulator. Spec and validation
+Well control and drilling hydraulics, in one modelling system with a web app and professional
+PDF / Word procedures.
+
+- **Blowout and kill:** steady-state blowout rate (dry gas, gas-water, black oil), dynamic kill
+  with a proven minimum kill rate, relief-well hydraulics, inverse mode and Monte Carlo.
+- **Drilling:** well design and pressure window, kick tolerance, swab/surge (steady, eccentric and
+  transient with an elastic drillstring), trip schedules and pump-out, gel breaking, backreaming,
+  and managed pressure drilling (surface back pressure on connections and stripping out of hole).
+- **Procedures:** every result exports to a branded PDF and Word document.
+
+Every number the model reports is traced to a public source or a derivation
+(`docs/PROVENANCE.md`); assumptions are reported as warnings, never applied silently. This is
+engineering software: review and approve its output before use.
+
+## Run it
+
+```
+pip install -r requirements.txt
+streamlit run streamlit_app.py          # http://localhost:8501
+python -m pytest                        # the default suite
+```
+
+Or with Docker: `docker compose up -d --build` serves the app on port 8081.
+
+## Development notes
+
+The first stage was a steady-state blowout-rate and dynamic-kill simulator. Spec and validation
 library are in `docs/`.
 
 - Internal units are oilfield units (`wellsim/core/units.py`). Conversion happens only at
