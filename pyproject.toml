@@ -7,7 +7,7 @@ name = "wellsim"
 version = "0.0.1"
 description = "Well control and drilling hydraulics: blowout, dynamic kill, swab/surge, MPD, procedures"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
     "numpy",
     "scipy",
