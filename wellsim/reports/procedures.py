@@ -10,6 +10,7 @@ import math
 
 from wellsim.reports.document import (Bullets, Callout, Document, Image, ImageRow, Para, Section, SignOff, Steps, Table)
 from wellsim.reports.figures import schematic_png, window_png
+from wellsim.core.solver_black_oil import BLACK_OIL_UNVALIDATED
 
 __all__ = ["trip_out_procedure", "kill_procedure", "backream_procedure", "kick_tolerance_sheet", "gel_breaking_sheet",
            "gel_steps", "fmt_minutes", "mpd_sheet", "mpd_steps"]
@@ -344,7 +345,7 @@ def kill_procedure(case, result) -> Document:
              f"{k.get('rho_k_ppg', 0):.2f} ppg kill fluid at {_f(k.get('z_inj_tvd_ft'))} ft TVD, at a rate high enough that "
              "the well has no flowing solution, then hold it with the static kill column."),
         Callout("note", TEMPLATE_NOTE),
-    ]))
+    ] + ([Callout("warning", BLACK_OIL_UNVALIDATED)] if oil else [])))
     rate_rows = [
         ["Blowout rate", (f"{_f(result.oil_rate)} stb/d oil, " if oil else "") +
          f"{_f(result.gas_rate)} Mscf/d gas, {_f(result.water_rate)} stb/d water"],

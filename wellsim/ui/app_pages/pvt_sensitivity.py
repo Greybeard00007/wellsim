@@ -15,6 +15,7 @@ case = V.require_valid(d)
 if d["fluid"]["type"] != "black_oil":
     st.info("The current case is not a black-oil case.", icon=":material/info:")
     st.stop()
+V.black_oil_notice()
 if case.dynamic_kill is None or case.well.formation_strength is None:
     st.warning("The verdict needs a dynamic kill and a formation strength at the shoe; without them the rates "
                "are still compared but the shoe criterion is not evaluable.", icon=":material/warning:")

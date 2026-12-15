@@ -897,7 +897,7 @@ def _close_arrival_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
         t_geo = geothermal_at(case, temperature["lower_bound"]["t_inject_degf"],
                               case.well.md_to_tvd(md_inj))
         geo = min_kill_rate(case, pvt, ipr, _replace(kill, t_inject=t_geo), md_inj, liq_form,
-                            q_start=q_hot)
+                            q_start=q_reported)
         temperature["geothermal_bound"] = {
             "label": "kill fluid fully equilibrated with the formation at z_inj (the rw-1 upper bound)",
             "t_inject_degf": t_geo, "q_k_min_bpm": geo["q_k_min_bpm"],

@@ -58,8 +58,17 @@ def solve_cached(d: dict, kind: str, label: str) -> dict | None:
     return rec
 
 
+def black_oil_notice() -> None:
+    """The banner every black-oil result is shown under: the path has not passed G3."""
+    from wellsim.core.solver_black_oil import BLACK_OIL_UNVALIDATED
+
+    st.warning(BLACK_OIL_UNVALIDATED, icon=":material/science:")
+
+
 def rate_metrics(res) -> None:
     oil = res.fluid_type == "black_oil"
+    if oil:
+        black_oil_notice()
     with st.container(horizontal=True):
         if oil:
             st.metric("Oil rate", fmt(res.oil_rate, ",.0f", "stb/d"), border=True)
