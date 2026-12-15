@@ -24,7 +24,7 @@ import math
 from typing import Any
 
 from wellsim.core.hydraulics import cuttings as C
-from wellsim.core.hydraulics import flow, surge
+from wellsim.core.hydraulics import surge
 
 __all__ = ["analyse", "TRANSPORT_RATIO_FLAG"]
 

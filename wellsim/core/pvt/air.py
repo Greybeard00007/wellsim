@@ -30,9 +30,14 @@ from __future__ import annotations
 import math
 import warnings
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from wellsim.core.pvt.base import RangeWarning
 from wellsim.core.constants import G_C
+
+if TYPE_CHECKING:  # annotations only; both modules import this one
+    from wellsim.core.pvt.base import PVTState
+    from wellsim.core.pvt.real_gas_thermo import ThermoState
 
 __all__ = [
     "AirIdealGas", "R_AIR", "M_AIR_LBM_LBMOL", "K_AIR", "SUTHERLAND_MU0_CP",

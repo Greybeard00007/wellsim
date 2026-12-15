@@ -20,12 +20,12 @@ import numpy as np
 import pytest
 
 from wellsim.cases.loader import case_from_dict, case_to_dict, load_case
-from wellsim.core.exit import G_C, gas_mass_rate
+from wellsim.core.exit import gas_mass_rate
 from wellsim.core.geometry import FlowSegment
 from wellsim.core.pvt import DryGasPVT
 from wellsim.core.pvt.base import M_AIR, R_PSIA_FT3, PVTModel, PVTState, RangeWarning, rankine
 from wellsim.core.pvt.heat_capacity import R_BTU_LBMOL_R
-from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU, thermo_from_state
+from wellsim.core.pvt.real_gas_thermo import thermo_from_state
 from wellsim.core.solver import solve
 from wellsim.core.vlp.correlations.single_phase_gas import gas_gradient_adiabatic
 from wellsim.core.vlp.march import march
@@ -226,7 +226,7 @@ def test_nine_well_profile_march_unchanged():
     }
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RangeWarning)
-        for name, depth, gamma, length, q_mm, ptf, ttf, twf, d, pwf_cs, pwf_meas in WELLS:
+        for name, _depth, gamma, length, q_mm, ptf, ttf, twf, d, _pwf_cs, _pwf_meas in WELLS:
             r = march(DryGasPVT(gamma), [tubing(length, d, ROUGHNESS_IN)],
                       LinearTemperature(t_res=twf, t_exit=ttf, md_res=length),
                       gas_mass_rate(1000.0 * q_mm, gamma), ptf, 0.0, length)
@@ -237,7 +237,7 @@ def test_nine_well_profile_march_unchanged():
 # --- 8. result fields, warnings and notes -------------------------------------------------
 
 def test_adiabatic_result_reports_temperatures(adiabatic_results):
-    for name, r in adiabatic_results.items():
+    for r in adiabatic_results.values():
         ti = r.temperature
         assert ti["model"] == "adiabatic" and ti["sandface_jt"] is True
         assert ti["exit_t"] == r.exit.t and ti["exit_mach"] == r.exit.mach

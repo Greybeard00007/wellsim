@@ -43,6 +43,7 @@ from wellsim.core.numerics import brent
 from wellsim.core.pvt.base import P_SC, R_PSIA_FT3, rankine
 from wellsim.core.pvt.dry_gas import _DAK_A
 from wellsim.core.pvt.heat_capacity import R_BTU_LBMOL_R
+from wellsim.core.pvt.heat_capacity import T_REF_DEGF as T_REF  # degF; ideal-gas enthalpy zero
 
 __all__ = [
     "T_REF",
@@ -67,7 +68,6 @@ __all__ = [
 
 J_FT_LBF_PER_BTU = 778.169  # mechanical equivalent of heat (MEMORY standard value)
 
-from wellsim.core.pvt.heat_capacity import T_REF_DEGF as T_REF  # degF; ideal-gas enthalpy zero
 BTU_PER_PSIA_FT3 = 144.0 / 778.169  # 0.185049 (778.169 ft lbf per Btu, MEMORY standard value)
 # Gas constant in energy units, derived from the same R_PSIA_FT3 and J that the pressure
 # derivatives use (1.985866 Btu/(lbmol degR)); the SI-derived R_BTU_LBMOL_R (1.985875) differs

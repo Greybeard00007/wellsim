@@ -20,7 +20,7 @@ from wellsim.core.exit import G_C, drho_dp_isothermal, sonic_velocity
 from wellsim.core.pvt import DryGasPVT
 from wellsim.core.pvt import dry_gas as dg
 from wellsim.core.pvt.base import M_AIR, R_PSIA_FT3, RangeWarning, rankine
-from wellsim.core.pvt.dry_gas import dak_partials, dak_reduced_density, z_dak, z_dak_full
+from wellsim.core.pvt.dry_gas import dak_partials, z_dak, z_dak_full
 from wellsim.core.pvt.real_gas_thermo import (
     R,
     cp_real,

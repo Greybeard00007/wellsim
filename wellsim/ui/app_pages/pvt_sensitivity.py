@@ -2,7 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from wellsim.ui import views as V
-from wellsim.ui.state import case_key, validate
+from wellsim.ui.state import case_key
 
 st.title("PVT sensitivity", anchor=False)
 st.caption("Black-oil cases only (M4-5). Solves the case three times, one factor moved from the base: the "

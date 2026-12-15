@@ -99,7 +99,7 @@ def _cullender_smith_two_step(pvt, seg, temp, q_mscfd, p_top, length, n_iter=30)
     q_mm = q_mscfd / 1000.0
     w = gas_mass_rate(q_mscfd, pvt.gas_sg)
 
-    def I(p, t_f):
+    def integrand(p, t_f):
         st = pvt.state(p, t_f)
         v = w / (st.rho_g * seg.area)
         f = darcy_friction_factor(reynolds_number(st.rho_g, v, seg.d_ft, st.mu_g), seg.rel_rough)
@@ -109,17 +109,17 @@ def _cullender_smith_two_step(pvt, seg, temp, q_mscfd, p_top, length, n_iter=30)
 
     rhs = 18.75 * pvt.gas_sg * length
     t_top, t_mid, t_bot = temp.at(0.0), temp.at(0.5 * length), temp.at(length)
-    i_top = I(p_top, t_top)
+    i_top = integrand(p_top, t_top)
     p_mid = p_top + 0.5 * rhs / i_top
     for _ in range(n_iter):
-        i_mid = I(p_mid, t_mid)
+        i_mid = integrand(p_mid, t_mid)
         p_new = p_top + rhs / (i_top + i_mid)
         if abs(p_new - p_mid) < 1e-6:
             break
         p_mid = p_new
     p_bot = p_mid + 0.5 * rhs / i_mid
     for _ in range(n_iter):
-        i_bot = I(p_bot, t_bot)
+        i_bot = integrand(p_bot, t_bot)
         p_new = p_mid + rhs / (i_mid + i_bot)
         if abs(p_new - p_bot) < 1e-6:
             break

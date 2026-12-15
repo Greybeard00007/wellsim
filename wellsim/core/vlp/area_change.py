@@ -34,7 +34,6 @@ balance inside (Newton with the bracketed fallback), the same rule everywhere.
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 
 from wellsim.core.exit import (
@@ -45,8 +44,7 @@ from wellsim.core.exit import (
     temperature_from_total_enthalpy,
 )
 from wellsim.core.numerics import brent
-from wellsim.core.pvt.base import M_AIR
-from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, entropy_from_state, thermo_from_state
+from wellsim.core.pvt.real_gas_thermo import entropy_from_state, thermo_from_state
 
 __all__ = ["AreaChange", "crane_contraction_coefficient", "expansion_borda_carnot", "isentropic_step",
            "contraction_with_loss"]

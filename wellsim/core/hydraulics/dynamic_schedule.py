@@ -51,7 +51,6 @@ def stand_motion_for_check(v_peak: float, stand: float, t_acc: float, t_dec: flo
 
 def _allowances(well, drilling, pts_md: list[float]) -> tuple[np.ndarray, np.ndarray]:
     """psi each point may fall (swab) and rise (surge) from the static column before crossing its limit."""
-    tr = drilling.trip
     swab, surge_ = [], []
     hb = surge.mud_model(drilling.mud)
     geom0 = surge.build_geometry(well, drilling, well.total_depth_md)

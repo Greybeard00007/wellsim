@@ -14,12 +14,11 @@ import warnings
 import numpy as np
 import pytest
 
-from wellsim.cases.loader import case_from_dict, case_to_dict, load_case
+from wellsim.cases.loader import case_from_dict, load_case
 from wellsim.core.exit import G_C, temperature_from_total_enthalpy
 from wellsim.core.pvt import DryGasPVT
 from wellsim.core.pvt.base import M_AIR, RangeWarning, rankine
 from wellsim.core.pvt.dry_gas import _dak_coeffs, dak_partials
-from wellsim.core.pvt.heat_capacity import R_BTU_LBMOL_R
 from wellsim.core.pvt.real_gas_thermo import (
     J_FT_LBF_PER_BTU,
     R,

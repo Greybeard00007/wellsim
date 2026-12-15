@@ -395,7 +395,7 @@ def _fixed_point_alpha(ctx: "_Ctx", v_sg: float, v_sl: float, v_m: float, blende
     iterations = 0
     converged = False
     step = 0.0
-    for iterations in range(1, FIXED_POINT_MAX_ITER + 1):
+    for iterations in range(1, FIXED_POINT_MAX_ITER + 1):  # noqa: B007 (read after the loop)
         c0, v_d, dvd = blended(alpha)
         den = c0 * v_m + v_d
         g = v_sg / den

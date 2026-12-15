@@ -103,11 +103,10 @@ from wellsim.core.exit import (
 from wellsim.core.friction import darcy_friction_factor, reynolds_number
 from wellsim.core.numerics import brent
 from wellsim.core.pvt.base import M_AIR, P_SC, rankine
-from wellsim.core.pvt.dry_gas import DryGasPVT
-from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, T_REF, entropy_from_state, thermo_from_state
+from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, T_REF, entropy_from_state
 from wellsim.core.vlp.area_change import AreaChange, AreaChangeNotEvaluable, P_FLOOR, crane_contraction_coefficient
 from wellsim.core.vlp.holdup import holdup
-from wellsim.core.vlp.march import InternalChoke, MarchResult, SupersonicError, march
+from wellsim.core.vlp.march import InternalChoke, MarchResult, march
 from wellsim.core.constants import FT3_PER_BBL
 
 if TYPE_CHECKING:
@@ -529,8 +528,8 @@ def expansion_mix(pvt, liq, w_g, w_l, geom_large, geom_small, p_large, t_large, 
     def residual(p_s):
         try:
             ms = _state_energy(pvt, liq, p_s, w_g, w_l, geom_small, h_total, t_large)
-        except (RuntimeError, ValueError, OverflowError, ZeroDivisionError):
-            raise ValueError("state outside the gas region")
+        except (RuntimeError, ValueError, OverflowError, ZeroDivisionError) as err:
+            raise ValueError("state outside the gas region") from err
         return p_s * geom_large.area * 144.0 + ms.mflux / G_C - rhs, ms
 
     p_star, t_star = _sonic_or_floor_mix(pvt, liq, w_g, w_l, geom_small, h_total, t_large, p_max)

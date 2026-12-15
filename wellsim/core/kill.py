@@ -51,7 +51,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -269,7 +269,7 @@ def outflow_with_kill(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, ki
     (the scanned sandface pressure is a good seed when z_inj is the sandface)."""
     if w_k <= 0.0:
         return tp.outflow_profile(case, pvt, q_gas_mscfd, w_liquid)
-    res, tm = case.reservoir, case.temperature
+    res = case.reservoir
     md_res = float(res.depth_md)
     tvd_res = case.well.md_to_tvd(md_res)
     tvd_inj = case.well.md_to_tvd(md_inj)
@@ -739,10 +739,10 @@ def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float
             rw["notes"].append(
                 f"arrival temperature {arrival.t_arrival_degf:.2f} degF is the "
                 + ("finite-U estimate" if case.relief_well.finite_u else "Ramey upper bound")
-                + f" at this "
-                f"kill rate, but the rate itself was found with the kill fluid entering at the blowing "
-                f"stream temperature at z_inj (the M3-4 default), not at the arrival temperature: "
-                f"relief_well.temperature_runs is off"
+                + " at this "
+                "kill rate, but the rate itself was found with the kill fluid entering at the blowing "
+                "stream temperature at z_inj (the M3-4 default), not at the arrival temperature: "
+                "relief_well.temperature_runs is off"
             )
             warnings.extend(w for w in arrival.warnings if w not in warnings)
         out["relief_well"] = rw

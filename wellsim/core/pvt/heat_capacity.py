@@ -128,7 +128,7 @@ _POLY_INT = {name: np.polyint(p) for name, p in _POLY.items()}  # antiderivative
 
 def _shomate_range(name: str, t_k: float):
     ranges = SHOMATE[name]
-    for (lo, hi), coef in ranges:
+    for (_lo, hi), coef in ranges:
         if t_k <= hi:
             return coef
     return ranges[-1][1]
@@ -171,7 +171,7 @@ def _shomate_h_from_200(name: str, t_k: float) -> float:
     total = 0.0
     t_lo = 200.0
     ranges = SHOMATE[name]
-    for (lo, hi), coef in ranges:
+    for (_lo, hi), coef in ranges:
         if t_k <= hi:
             return total + _shomate_integral(coef, t_lo, t_k)
         total += _shomate_integral(coef, t_lo, hi)
@@ -184,7 +184,7 @@ def _shomate_s_from_200(name: str, t_k: float) -> float:
     total = 0.0
     t_lo = 200.0
     ranges = SHOMATE[name]
-    for (lo, hi), coef in ranges:
+    for (_lo, hi), coef in ranges:
         if t_k <= hi:
             return total + _shomate_s_integral(coef, t_lo, t_k)
         total += _shomate_s_integral(coef, t_lo, hi)

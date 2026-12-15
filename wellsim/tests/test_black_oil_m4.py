@@ -22,7 +22,7 @@ from wellsim.core.pvt.black_oil import (
     emulsion_viscosity,
     vasquez_beggs_gas_sg_correction,
 )
-from wellsim.core.vlp.black_oil_stream import STB_FT3, BlackOilStream, outflow_profile_bo
+from wellsim.core.vlp.black_oil_stream import BlackOilStream, outflow_profile_bo
 
 
 @pytest.fixture(autouse=True)

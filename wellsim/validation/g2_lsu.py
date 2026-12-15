@@ -58,7 +58,7 @@ from __future__ import annotations
 import csv
 import math
 import pathlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Sequence
 
 from wellsim.core.geometry import FlowSegment

@@ -25,7 +25,6 @@ from wellsim.core.vlp.holdup import (
     dispersed_bubble_velocity,
     harmathy_rise_velocity,
     holdup,
-    inclination_factor,
     slug_drift,
     taylor_bubble_velocity,
 )
@@ -327,7 +326,7 @@ def test_closed_form_matches_fixed_point_on_the_sweeps(v_sl, d_o, theta, capsys)
 
 
 def test_closed_form_matches_fixed_point_on_the_hand_points():
-    for name, v_sg, v_sl, regime, v_d, alpha in HAND_POINTS:
+    for _name, v_sg, v_sl, regime, _v_d, _alpha in HAND_POINTS:
         a = _df(v_sg, v_sl)
         b = holdup(v_sg, v_sl, RHO_G, RHO_L, MU_L, SIGMA, D_O, solver="fixed_point")
         assert abs(a.alpha_g - b.alpha_g) < 1e-10 and a.regime == b.regime == regime

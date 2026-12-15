@@ -8,7 +8,6 @@ overshooting the steady swab (fluid inertia) and slow acceleration not.
 
 from __future__ import annotations
 
-import math
 
 import numpy as np
 import pytest

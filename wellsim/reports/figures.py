@@ -12,7 +12,6 @@ __all__ = ["schematic_png", "window_png"]
 
 
 def _fig():
-    import matplotlib
 
     _S.apply_mpl()
     import matplotlib.pyplot as plt

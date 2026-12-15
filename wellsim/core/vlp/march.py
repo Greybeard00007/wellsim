@@ -310,7 +310,8 @@ def march(
                 if not down:
                     raise NotImplementedError("adiabatic upward march across an area change is not supported")
                 # sudden area change (M2.5-4): the state above is known, solve the state below
-                h_local = k1[3].h_total  # h/M + v^2/2 at the boundary, previous conduit
+                # k1 is always set: prev_area is only non-None after a conduit's first k1 = rhs(...)
+                h_local = k1[3].h_total  # noqa: F821  (h/M + v^2/2 at the boundary, previous conduit)
                 try:
                     if model is not None:
                         p_new, t_new, ac, choke = model.area_change(prev_seg, seg, x, p, t, h_local, p_max, k_c)

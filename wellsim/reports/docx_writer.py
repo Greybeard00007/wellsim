@@ -116,8 +116,8 @@ def _cell(content: str, width: int, fill=None, borders: dict | None = None, vali
     if fill:
         tcpr += f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>'
     if mar:
-        t, l, b, r = mar
-        tcpr += (f'<w:tcMar><w:top w:w="{t}" w:type="dxa"/><w:left w:w="{l}" w:type="dxa"/>'
+        t, left, b, r = mar
+        tcpr += (f'<w:tcMar><w:top w:w="{t}" w:type="dxa"/><w:left w:w="{left}" w:type="dxa"/>'
                  f'<w:bottom w:w="{b}" w:type="dxa"/><w:right w:w="{r}" w:type="dxa"/></w:tcMar>')
     tcpr += f'<w:vAlign w:val="{valign}"/>'
     return f"<w:tc><w:tcPr>{tcpr}</w:tcPr>{content or _p('')}</w:tc>"
@@ -126,12 +126,12 @@ def _cell(content: str, width: int, fill=None, borders: dict | None = None, vali
 def _table(rows: list[str], widths: list[int], borders: dict | None = None, cell_mar=(70, 110, 70, 110),
            spacing: int = 0) -> str:
     grid = "".join(f'<w:gridCol w:w="{w}"/>' for w in widths)
-    t, l, b, r = cell_mar
+    t, left, b, r = cell_mar
     tblpr = (f'<w:tblPr><w:tblW w:w="{sum(widths)}" w:type="dxa"/><w:jc w:val="left"/>'
              + (f'<w:tblCellSpacing w:w="{spacing}" w:type="dxa"/>' if spacing else "")
              + _borders("tblBorders", borders or {})
              + '<w:tblLayout w:type="fixed"/><w:tblCellMar>'
-             f'<w:top w:w="{t}" w:type="dxa"/><w:left w:w="{l}" w:type="dxa"/><w:bottom w:w="{b}" w:type="dxa"/>'
+             f'<w:top w:w="{t}" w:type="dxa"/><w:left w:w="{left}" w:type="dxa"/><w:bottom w:w="{b}" w:type="dxa"/>'
              f'<w:right w:w="{r}" w:type="dxa"/></w:tblCellMar></w:tblPr>')
     return f"<w:tbl>{tblpr}<w:tblGrid>{grid}</w:tblGrid>{''.join(rows)}</w:tbl>"
 

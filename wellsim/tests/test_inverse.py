@@ -6,7 +6,6 @@ the owner set (the RK4 error is far below it)."""
 
 from __future__ import annotations
 
-import math
 from pathlib import Path
 
 import pytest

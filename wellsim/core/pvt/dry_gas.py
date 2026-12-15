@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 import wellsim.core.pvt.heat_capacity as heat_capacity
 from wellsim.core.pvt.base import (
@@ -38,6 +38,9 @@ from wellsim.core.pvt.base import (
     check_range,
     rankine,
 )
+
+if TYPE_CHECKING:  # annotation only; real_gas_thermo imports this module
+    from wellsim.core.pvt.real_gas_thermo import ThermoState
 
 __all__ = [
     "sutton_pseudocriticals",
