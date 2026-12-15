@@ -3,7 +3,6 @@ perf commit must reproduce to 1e-6 relative. COMPUTED at HEAD 421d145."""
 
 from __future__ import annotations
 
-import pytest
 
 from wellsim.cases.loader import load_case
 from wellsim.cases.schema import Case

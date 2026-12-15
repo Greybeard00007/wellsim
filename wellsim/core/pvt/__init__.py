@@ -34,7 +34,7 @@ __all__ = [
 ]
 
 
-def make_pvt(fluid: "BlackOil | DryGas", correlations: "Correlations | None" = None) -> PVTModel:
+def make_pvt(fluid: BlackOil | DryGas, correlations: Correlations | None = None) -> PVTModel:
     """Build a PVT model from a case fluid block and (optional) correlation choices."""
     from wellsim.cases.schema import Correlations
 

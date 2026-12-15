@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import math
 import warnings
-from typing import Callable
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 import wellsim.core.pvt.heat_capacity as heat_capacity
 from wellsim.core.pvt.base import (
@@ -38,6 +39,9 @@ from wellsim.core.pvt.base import (
     check_range,
     rankine,
 )
+
+if TYPE_CHECKING:  # annotation only; real_gas_thermo imports this module
+    from wellsim.core.pvt.real_gas_thermo import ThermoState
 
 __all__ = [
     "sutton_pseudocriticals",
@@ -421,7 +425,7 @@ class DryGasPVT(PVTModel):
         Eakin, Standing and the non-Darcy D all take a genuine specific gravity."""
         return M_AIR * self.gas_sg
 
-    def thermo(self, p: float, t: float, state: PVTState | None = None) -> "ThermoState":
+    def thermo(self, p: float, t: float, state: PVTState | None = None) -> ThermoState:
         """Real-gas properties through the DAK departures: today's
         ``thermo_from_state(self, state)``, moved behind the method so the march does not
         have to know how it is made. Verbatim; no behaviour change.

@@ -27,6 +27,7 @@ ui = [
 dev = [
     "pytest>=8",
     "pypdf>=6.21.1",  # test-only (reads generated PDFs); security floor
+    "ruff>=0.17",
 ]
 
 [tool.setuptools.packages.find]
@@ -34,6 +35,19 @@ include = ["wellsim*"]
 
 [tool.setuptools.package-data]
 wellsim = ["cases/examples/*.yaml", "validation/cases/**/*.yaml"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["F", "E", "W", "B", "UP"]
+ignore = [
+    "E501",  # long lines: left for a separate formatting pass
+    "E731",  # lambda assigned to a name: style only
+    "B023",  # loop variable in a closure: all 18 sites audited 2026-12-14, the closures run inside the loop
+    "B905",  # zip() without strict=: adding strict=True changes behaviour, so it gets its own reviewed branch
+]
 
 [tool.pytest.ini_options]
 testpaths = ["wellsim/tests"]

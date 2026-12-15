@@ -47,7 +47,8 @@ Model (COMPUTED from the D3 steady profile; nothing here is fitted):
 from __future__ import annotations
 
 import math
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from wellsim.core.hydraulics import surge
 from wellsim.core.numerics import brent
@@ -464,7 +465,7 @@ def analysis(well, drilling, progress: Callable[[int, int], None] | None = None)
         g_ctrl = tau * co.annulus_above(min(ctrl_md, td))
         s_start = max(bot["sbp_static"] - g_ctrl, 0.0)
         e = ctx.ev(td, s_start)
-        worst = min(((p["surge_margin_psi"] - tau * co.annulus_above(min(p["md"], td)), p["md"]) for p in e["points"]))
+        worst = min((p["surge_margin_psi"] - tau * co.annulus_above(min(p["md"], td)), p["md"]) for p in e["points"])
         gel_start = {"t_min": t_c, "tau": tau, "extrapolated": curve.extrapolated(t_c), "gel_ctrl_psi": g_ctrl,
                      "sbp_start": s_start, "compensated": bot["sbp_static"] - g_ctrl >= 0.0,
                      "frac_margin_psi": worst[0], "worst_md": worst[1], "ok": worst[0] >= -MARGIN_TOL,

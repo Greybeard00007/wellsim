@@ -53,7 +53,6 @@ def _hole_table(well) -> Table:
 
 
 def _speed_chart(rows, practical: float) -> bytes:
-    import matplotlib
 
     from wellsim.reports import style as _S
 
@@ -91,7 +90,6 @@ def trip_out_procedure(case, sched: dict, gel: dict | None = None) -> Document:
                                     ("pull_avg_ft_min", "pull_s_per_stand", "run_avg_ft_min", "run_s_per_stand",
                                      "pump_out"))
     pump_rows = [r for r in rows if r[PUMP]]
-    deepest_safe_elev = next((r for r in rows if not r[PUMP]), None)
     secs: list[Section] = []
 
     secs.append(Section("Purpose and scope", [
@@ -228,7 +226,6 @@ def trip_out_procedure(case, sched: dict, gel: dict | None = None) -> Document:
 
 
 def _emw_chart(rows, case) -> bytes:
-    import matplotlib
 
     from wellsim.reports import style as _S
 
@@ -403,7 +400,6 @@ def kill_procedure(case, result) -> Document:
 
 
 def _kt_chart(rows, xkey: str, xlabel: str, ykey: str = "volume_bbl", invert: bool = False, mark=None) -> bytes:
-    import matplotlib
 
     from wellsim.reports import style as _S
 
@@ -573,7 +569,6 @@ def gel_steps(a: dict) -> list[str]:
 
 
 def _gel_chart(a: dict) -> bytes:
-    import matplotlib
 
     from wellsim.reports import style as _S
 
@@ -671,7 +666,6 @@ def gel_breaking_sheet(case, a: dict) -> Document:
 # --- Q7: managed pressure drilling ----------------------------------------------------------------
 
 def _sbp_chart(a: dict) -> bytes:
-    import matplotlib
 
     from wellsim.reports import style as _S
 

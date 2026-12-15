@@ -68,7 +68,8 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any
+from collections.abc import Sequence
 
 from wellsim.core.exit import G_C
 from wellsim.core.friction import darcy_friction_factor, reynolds_number
@@ -184,7 +185,7 @@ def intersection_loss(k: float, rho_lbm_ft3: float, v_ft_s: float) -> float:
 # --- the balance ------------------------------------------------------------------------------------
 
 
-def _legs(rw: "ReliefWell", kill: KillFluid, q_bpm: float) -> tuple[list[Leg], float, float, float]:
+def _legs(rw: ReliefWell, kill: KillFluid, q_bpm: float) -> tuple[list[Leg], float, float, float]:
     """(legs, string friction psi, surface friction psi, hydrostatic psi)."""
     q_ft3_s = q_bpm * FT3_PER_BBL / 60.0
     legs: list[Leg] = []
@@ -216,7 +217,7 @@ def _legs(rw: "ReliefWell", kill: KillFluid, q_bpm: float) -> tuple[list[Leg], f
     return legs, fric_string, fric_surface, hydrostatic
 
 
-def pump_pressure(rw: "ReliefWell", kill: KillFluid, q_bpm: float, p_zinj: float) -> PumpPoint:
+def pump_pressure(rw: ReliefWell, kill: KillFluid, q_bpm: float, p_zinj: float) -> PumpPoint:
     """The pump balance at ``q_bpm`` bbl/min with the blowing well at ``p_zinj`` psia at
     z_inj. Pure: nothing here touches the blowing-well model."""
     q_gpm = q_bpm * GAL_PER_BBL
@@ -262,7 +263,7 @@ def pump_pressure(rw: "ReliefWell", kill: KillFluid, q_bpm: float, p_zinj: float
     )
 
 
-def free_fall_rate(rw: "ReliefWell", kill: KillFluid, p_zinj: float, *,
+def free_fall_rate(rw: ReliefWell, kill: KillFluid, p_zinj: float, *,
                    q_hi: float = 1000.0, xtol: float = 1e-6) -> float | None:
     """The rate at which the balance reaches atmospheric: below it the string is on
     vacuum, above it the pumps control. None when the string is never on vacuum (the
@@ -289,7 +290,7 @@ def free_fall_rate(rw: "ReliefWell", kill: KillFluid, p_zinj: float, *,
     return brent(f, a, b, fa=fa, fb=fb, xtol=xtol, rtol=0.0)
 
 
-def pump_schedule(rw: "ReliefWell", kill: KillFluid, q_k_min: float, p_zinj: float,
+def pump_schedule(rw: ReliefWell, kill: KillFluid, q_k_min: float, p_zinj: float,
                   *, steps: int = 10, top_factor: float = 1.5) -> list[PumpPoint]:
     """p_pump and HHP from q_k_min to ``top_factor`` q_k_min in ``steps`` rows.
 
@@ -307,7 +308,7 @@ def pump_schedule(rw: "ReliefWell", kill: KillFluid, q_k_min: float, p_zinj: flo
 # --- the analysis attached to a kill result ------------------------------------------------------
 
 
-def relief_well_analysis(case: "Case", kill: KillFluid, q_k_min: float | None,
+def relief_well_analysis(case: Case, kill: KillFluid, q_k_min: float | None,
                          z_inj_state: dict[str, Any] | None) -> dict[str, Any]:
     """Pump pressure, HHP, free-fall check and the pump schedule at the kill condition."""
     rw = case.relief_well
@@ -548,7 +549,7 @@ def arrival_temperature(stations: Sequence[tuple[float, float]], t_inlet: float,
     return t, rows
 
 
-def ramey_arrival(case: "Case", kill: KillFluid, q_k_bpm: float) -> ArrivalProfile:
+def ramey_arrival(case: Case, kill: KillFluid, q_k_bpm: float) -> ArrivalProfile:
     """The Ramey upper bound on the kill fluid arrival temperature at z_inj, at ``q_k_bpm``.
 
     A BOUND, NOT AN ESTIMATE. A = w c_p f(t) / (2 pi k_e) is the U -> infinity limit of the
@@ -705,7 +706,7 @@ class SegmentThermal:
         }
 
 
-def ramey_arrival_finite_u(case: "Case", kill: KillFluid, q_k_bpm: float) -> ArrivalProfile:
+def ramey_arrival_finite_u(case: Case, kill: KillFluid, q_k_bpm: float) -> ArrivalProfile:
     """The kill fluid arrival temperature at z_inj with a FINITE U: an estimate, not a bound.
 
     Same Ramey integration as :func:`ramey_arrival`, but A carries the string's own

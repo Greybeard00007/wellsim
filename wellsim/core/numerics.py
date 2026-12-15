@@ -6,7 +6,7 @@ solve run once per case, but keeping them here avoids a scipy import in the hot 
 from __future__ import annotations
 
 import math
-from typing import Callable
+from collections.abc import Callable
 
 __all__ = ["brent", "bracket_upward"]
 

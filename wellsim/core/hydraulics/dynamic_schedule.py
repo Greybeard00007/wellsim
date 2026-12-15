@@ -24,7 +24,8 @@ speed are inside every limit (the proof is a simulation, not the extrapolation).
 from __future__ import annotations
 
 import math
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import numpy as np
 
@@ -51,7 +52,6 @@ def stand_motion_for_check(v_peak: float, stand: float, t_acc: float, t_dec: flo
 
 def _allowances(well, drilling, pts_md: list[float]) -> tuple[np.ndarray, np.ndarray]:
     """psi each point may fall (swab) and rise (surge) from the static column before crossing its limit."""
-    tr = drilling.trip
     swab, surge_ = [], []
     hb = surge.mud_model(drilling.mud)
     geom0 = surge.build_geometry(well, drilling, well.total_depth_md)

@@ -58,8 +58,9 @@ from __future__ import annotations
 import csv
 import math
 import pathlib
-from dataclasses import dataclass, field
-from typing import Any, Callable, Sequence
+from dataclasses import dataclass
+from typing import Any
+from collections.abc import Callable, Sequence
 
 from wellsim.core.geometry import FlowSegment
 from wellsim.core.pvt.air import AirIdealGas

@@ -103,11 +103,10 @@ from wellsim.core.exit import (
 from wellsim.core.friction import darcy_friction_factor, reynolds_number
 from wellsim.core.numerics import brent
 from wellsim.core.pvt.base import M_AIR, P_SC, rankine
-from wellsim.core.pvt.dry_gas import DryGasPVT
-from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, T_REF, entropy_from_state, thermo_from_state
+from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, T_REF, entropy_from_state
 from wellsim.core.vlp.area_change import AreaChange, AreaChangeNotEvaluable, P_FLOOR, crane_contraction_coefficient
 from wellsim.core.vlp.holdup import holdup
-from wellsim.core.vlp.march import InternalChoke, MarchResult, SupersonicError, march
+from wellsim.core.vlp.march import InternalChoke, MarchResult, march
 from wellsim.core.constants import FT3_PER_BBL
 
 if TYPE_CHECKING:
@@ -147,7 +146,7 @@ class LiquidProps:
     warnings: tuple[str, ...] = ()
 
     @classmethod
-    def from_schema(cls, liquid: "Liquid") -> "LiquidProps":
+    def from_schema(cls, liquid: Liquid) -> LiquidProps:
         sigma, w1 = liquid.sigma_or_default()
         c_l, w2 = liquid.c_l_or_default()
         return cls(liquid.rho_l_lbm_ft3, liquid.mu_l, liquid.cp_l, sigma, c_l, tuple(w for w in (w1, w2) if w))
@@ -181,7 +180,7 @@ class Geometry:
         return math.degrees(math.asin(min(1.0, max(0.0, self.sin_theta))))
 
 
-def geometry_of(seg: "FlowSegment") -> Geometry:
+def geometry_of(seg: FlowSegment) -> Geometry:
     return Geometry(seg.area, seg.d_hyd, seg.d_o, seg.d_i, seg.sin_theta, seg.rel_rough, seg.conduit)
 
 
@@ -349,7 +348,7 @@ class TwoPhaseGradient:
 
 
 def two_phase_gradient(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: float,
-                       seg: "FlowSegment", closure=None) -> TwoPhaseGradient:
+                       seg: FlowSegment, closure=None) -> TwoPhaseGradient:
     """``closure`` is forwarded to :func:`mixture_state`, which has always taken one; it is
     exposed here (g2-4) so the G2 gate can run its Beggs-Brill cross-check through this
     function instead of reimplementing the gradient around a different closure."""
@@ -529,8 +528,8 @@ def expansion_mix(pvt, liq, w_g, w_l, geom_large, geom_small, p_large, t_large, 
     def residual(p_s):
         try:
             ms = _state_energy(pvt, liq, p_s, w_g, w_l, geom_small, h_total, t_large)
-        except (RuntimeError, ValueError, OverflowError, ZeroDivisionError):
-            raise ValueError("state outside the gas region")
+        except (RuntimeError, ValueError, OverflowError, ZeroDivisionError) as err:
+            raise ValueError("state outside the gas region") from err
         return p_s * geom_large.area * 144.0 + ms.mflux / G_C - rhs, ms
 
     p_star, t_star = _sonic_or_floor_mix(pvt, liq, w_g, w_l, geom_small, h_total, t_large, p_max)
@@ -647,7 +646,7 @@ class Outflow:
         return self.profile.p_end if self.profile is not None and self.profile.ok else None
 
 
-def _gas_outflow(case: "Case", pvt, q_gas, segments, a_exit, a_exit_geom, cd, restricted_exit, d_exit_in,
+def _gas_outflow(case: Case, pvt, q_gas, segments, a_exit, a_exit_geom, cd, restricted_exit, d_exit_in,
                  p_in) -> Outflow:
     """The solver's gas branch, unchanged (M3-2 hand-off)."""
     from dataclasses import replace
@@ -702,7 +701,7 @@ def _gas_outflow(case: "Case", pvt, q_gas, segments, a_exit, a_exit_geom, cd, re
     return out
 
 
-def march_leg(case: "Case", pvt, liq: LiquidProps, w_g: float, w_l: float, p_start: float, t_start: float,
+def march_leg(case: Case, pvt, liq: LiquidProps, w_g: float, w_l: float, p_start: float, t_start: float,
               md_start: float, md_end: float) -> MarchResult:
     """A two-phase march from a known state (M3-4: the leg below an injection point)."""
     from wellsim.core.geometry import flow_path_segments
@@ -717,7 +716,7 @@ def march_leg(case: "Case", pvt, liq: LiquidProps, w_g: float, w_l: float, p_sta
     )
 
 
-def outflow_profile(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, *, p_in: float | None = None,
+def outflow_profile(case: Case, pvt, q_gas_mscfd: float, w_liquid: float, *, p_in: float | None = None,
                     liquid: LiquidProps | None = None, h_total: float | None = None,
                     md_end: float | None = None) -> Outflow:
     """Exit state and downward march for a gas rate (Mscf/d) and a liquid mass rate (lbm/s).

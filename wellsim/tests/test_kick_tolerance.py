@@ -48,6 +48,7 @@ def _closed_form(case):
     A = math.pi / 4.0 * ((8.5 / 12) ** 2 - (5.0 / 12) ** 2)
     # shut in
     H = 1000.0
+    rho = 0.0  # not read on the first pass
     for _ in range(60):
         rho = gas.gas_density(p_bh - 0.5 * H * rho / 144.0 if _ else p_bh, T(D - H / 2))
         H = (p_frac - p_bh + g_m * (D - Ds)) / (g_m - rho / 144.0)

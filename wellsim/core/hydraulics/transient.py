@@ -402,7 +402,6 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
         pidx = np.nonzero(piped)[0]
         md_p = md_node[pidx]
         seg_len = np.diff(md_p)
-        jf = {k: int(ends[k]) for k in range(len(reaches))}
         # junctions whose pipe-OD change couples the annulus pressure to the pipe: (junction, pipe node, dA)
         coupled = []
         for k in range(len(reaches) - 1):
@@ -449,8 +448,9 @@ def simulate(well, drilling, bit_md: float, motion: MotionProfile, *, dt: float 
                 h00, h10, h01, h11 = 2 * t3 - 3 * t2 + 1, (t3 - 2 * t2 + tt) * h, 3 * t2 - 2 * t3, (t3 - t2) * h
 
                 def _herm(kk):
-                    return (h00 * T3[reach_of, kk, i] + h10 * S3[reach_of, kk, i] + h01 * T3[reach_of, kk, i + 1]
-                            + h11 * S3[reach_of, kk, i + 1])
+                    # noqa reason: ruff loses reach_of because of the `del` at the end of the function
+                    return (h00 * T3[reach_of, kk, i] + h10 * S3[reach_of, kk, i] + h01 * T3[reach_of, kk, i + 1]  # noqa: F821
+                            + h11 * S3[reach_of, kk, i + 1])  # noqa: F821
 
                 g = (1.0 - wv) * _herm(kv) + wv * _herm(kv + 1)
                 d_lo = D3[reach_of, kv, i] + tt * (D3[reach_of, kv, i + 1] - D3[reach_of, kv, i])

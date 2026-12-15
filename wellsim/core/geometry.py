@@ -79,7 +79,7 @@ def _section_at(sections, md: float):
     return None
 
 
-def flow_path_segments(well: "Well", flow_path: str, bottom_md: float) -> list[FlowSegment]:
+def flow_path_segments(well: Well, flow_path: str, bottom_md: float) -> list[FlowSegment]:
     """Segments from surface (0) down to ``bottom_md``, ordered top to bottom."""
     if bottom_md <= 0.0 or bottom_md > well.total_depth_md + _MD_TOL:
         raise ValueError(f"bottom_md {bottom_md} must be within (0, total_depth_md]")

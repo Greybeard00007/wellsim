@@ -103,7 +103,7 @@ class PseudoPressure:
     relative accuracy for the differences the IPR uses.
     """
 
-    def __init__(self, pvt: "PVTModel", t: float, p_max: float, n: int = 400):
+    def __init__(self, pvt: PVTModel, t: float, p_max: float, n: int = 400):
         if n % 2:
             n += 1
         self.t = t
@@ -145,7 +145,7 @@ class PseudoPressure:
 class GasIPR:
     """Pseudo-steady-state gas IPR. Immutable after construction; pure functions of rate."""
 
-    pvt: "PVTModel"
+    pvt: PVTModel
     p_res: float  # psia
     t_res: float  # degF
     k: float  # md

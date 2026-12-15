@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 __all__ = ["solve_two_phase"]
 
 
-def solve_two_phase(case: "Case", pvt, ipr: "GasIPR", notes: list[str], warnings: list[str], t0: float):
+def solve_two_phase(case: Case, pvt, ipr: GasIPR, notes: list[str], warnings: list[str], t0: float):
     from wellsim.core.solver import Result
 
     res, num, tm = case.reservoir, case.options.numerics, case.temperature

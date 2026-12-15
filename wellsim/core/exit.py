@@ -54,7 +54,7 @@ def gas_mass_rate(q_mscfd: float, gas_sg: float) -> float:
     return q_mscfd * 1000.0 * rho_sc / 86400.0
 
 
-def drho_dp_isothermal(pvt: "PVTModel", p: float, t: float, rho: float | None = None) -> float:
+def drho_dp_isothermal(pvt: PVTModel, p: float, t: float, rho: float | None = None) -> float:
     """(drho/dp)_T in lbm/ft3 per psi, the inverse of the analytic (dp/drho)_T carried on
     the PVT state (M2.5-3a: (R T / M)(Z + rho_r dZ/drho_r) for DAK). ``rho`` is accepted for
     backward compatibility and unused."""
@@ -62,12 +62,12 @@ def drho_dp_isothermal(pvt: "PVTModel", p: float, t: float, rho: float | None = 
 
 
 def sonic_velocity(
-    pvt: "PVTModel",
+    pvt: PVTModel,
     p: float,
     t: float,
     k: float | None = None,
     rho: float | None = None,
-    state: "PVTState | None" = None,
+    state: PVTState | None = None,
 ) -> float:
     """Isentropic real-gas sonic velocity, ft/s: c^2 = k g_c (dp/drho)_T. ``k`` None means
     the PVT model's ideal-gas cp0/cv0 at ``t``; a number is used as given (override).
@@ -114,7 +114,7 @@ def _mach(pvt, p, t, w, area, k):
     return v / c, rho, v, c
 
 
-def sonic_pressure(pvt: "PVTModel", w: float, t: float, area: float, p_lo: float, k: float | None = None) -> float:
+def sonic_pressure(pvt: PVTModel, w: float, t: float, area: float, p_lo: float, k: float | None = None) -> float:
     """Pressure at which mass rate ``w`` (lbm/s) through ``area`` (ft2) at ``t`` is exactly
     Mach 1. ``p_lo`` must be a pressure at which Mach >= 1 (the bracket grows upward from it).
     Used for a choked exit and for a choked internal restriction."""
@@ -132,7 +132,7 @@ def sonic_pressure(pvt: "PVTModel", w: float, t: float, area: float, p_lo: float
 
 
 def exit_state(
-    pvt: "PVTModel",
+    pvt: PVTModel,
     q_mscfd: float,
     p_ambient: float,
     t_exit: float,

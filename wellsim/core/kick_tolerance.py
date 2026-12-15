@@ -48,7 +48,8 @@ from __future__ import annotations
 import bisect
 import math
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from wellsim.core.hydraulics import surge
 from wellsim.core.hydraulics.mud_pvt import mud_state

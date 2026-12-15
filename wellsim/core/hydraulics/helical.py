@@ -30,7 +30,6 @@ model. The concentric result is reported as such and never as the field answer.
 
 from __future__ import annotations
 
-import math
 
 import numpy as np
 

@@ -6,7 +6,7 @@ flow-path / string agreement). Physics-range warnings belong to the solver.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, Optional, Union
+from typing import Annotated, Literal
 
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -51,7 +51,7 @@ class Reservoir(WellsimModel):
     )]
     temperature: Annotated[Temperature, Field(gt=-100)]
     depth_md: Annotated[Length, Field(gt=0, description="MD of the inflow node (middle of exposed interval)")]
-    datum_tvd: Optional[Annotated[Length, Field(gt=0)]] = Field(
+    datum_tvd: Annotated[Length, Field(gt=0)] | None = Field(
         default=None,
         description="TVD the reservoir pressure is referenced to. None means the TVD of depth_md from the survey",
     )
@@ -60,35 +60,35 @@ class Reservoir(WellsimModel):
     wellbore_radius: Annotated[Length, Field(gt=0)]
     drainage_radius: Annotated[Length, Field(gt=0)]
     skin: float = 0.0
-    exposed_interval: Optional[Annotated[Length, Field(gt=0)]] = Field(
+    exposed_interval: Annotated[Length, Field(gt=0)] | None = Field(
         default=None, description="h_p: open (perforated) interval length; None means full net pay"
     )
     exposed_top_offset: Annotated[Length, Field(ge=0)] = Field(
         default=0.0,
         description="h_1: distance from the top of the zone to the top of the open interval; 0 = drilled in from the top",
     )
-    kv_kh: Optional[Annotated[float, Field(gt=0)]] = Field(
+    kv_kh: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="Vertical/horizontal permeability ratio for the partial-penetration skin; None with a partial interval uses 0.1 and warns",
     )
-    porosity: Optional[Fraction] = Field(default=None, description="Needed only for transient IPR")
-    total_compressibility: Optional[Annotated[Compressibility, Field(gt=0)]] = Field(
+    porosity: Fraction | None = Field(default=None, description="Needed only for transient IPR")
+    total_compressibility: Annotated[Compressibility, Field(gt=0)] | None = Field(
         default=None, description="Needed only for transient IPR"
     )
-    time_since_start: Optional[Annotated[Time, Field(gt=0)]] = Field(
+    time_since_start: Annotated[Time, Field(gt=0)] | None = Field(
         default=None, description="Time since blowout start; enables transient IPR"
     )
-    non_darcy_beta: Optional[Annotated[float, Field(gt=0)]] = Field(
+    non_darcy_beta: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="Override for gas non-Darcy beta, 1/ft; None uses the correlation"
     )
-    productivity_index: Optional[Annotated[float, Field(gt=0)]] = Field(
+    productivity_index: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="M4-3, oil wells: straight-line productivity index J, stb/d/psi, replacing the Darcy J "
         "(Vogel still applies below the bubble point)",
     )
 
     @model_validator(mode="after")
-    def _check(self) -> "Reservoir":
+    def _check(self) -> Reservoir:
         if self.wellbore_radius >= self.drainage_radius:
             raise ValueError("wellbore_radius must be smaller than drainage_radius")
         if self.exposed_interval is not None and self.exposed_interval > self.net_pay + _DEPTH_TOL_FT:
@@ -110,19 +110,19 @@ class BlackOil(WellsimModel):
     gor: Annotated[GasOilRatio, Field(ge=0, description="Producing gas-oil ratio")]
     water_cut: Fraction = 0.0
     water_salinity: Salinity = Field(default=0.0, description="TDS; 0 = fresh water")
-    bubble_point: Optional[Annotated[Pressure, Field(gt=0)]] = Field(
+    bubble_point: Annotated[Pressure, Field(gt=0)] | None = Field(
         default=None, description="None means calculated from the Rs correlation"
     )
-    separator_pressure: Optional[Annotated[Pressure, Field(gt=0)]] = Field(
+    separator_pressure: Annotated[Pressure, Field(gt=0)] | None = Field(
         default=None,
         description="M4-1: separator pressure the gas gravity was measured at, for the Vasquez-Beggs gravity "
         "correction. None (with or without a temperature) takes the gravity as already at the 100 psig "
         "reference and says so on the result",
     )
-    separator_temperature: Optional[Temperature] = Field(
+    separator_temperature: Temperature | None = Field(
         default=None, description="M4-1: separator temperature, degF (Vasquez-Beggs gravity correction)"
     )
-    oil_cp: Optional[Annotated[float, Field(gt=0)]] = Field(
+    oil_cp: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="M4-2: oil heat capacity, Btu/(lbm degF); None means 0.5 with a warning"
     )
     emulsion: Literal["tight", "medium", "loose", "none"] = Field(
@@ -131,15 +131,15 @@ class BlackOil(WellsimModel):
         "emulsion) uses the Woelflin tight curve below the inversion water cut; 'none' volume-weights mu_o and "
         "mu_w. Tight is NON-conservative on both rate and kill rate if the flow is not emulsified",
     )
-    inversion_water_cut: Optional[Annotated[float, Field(gt=0, lt=1)]] = Field(
+    inversion_water_cut: Annotated[float, Field(gt=0, lt=1)] | None = Field(
         default=None, description="M4: water cut at which the emulsion turns water-continuous; None means 0.6, warned"
     )
-    c_l: Optional[Annotated[float, Field(gt=0)]] = Field(
+    c_l: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="Liquid speed of sound, ft/s (Wallis diagnostic only); None means 4,900, warned"
     )
 
     @model_validator(mode="after")
-    def _check_bo(self) -> "BlackOil":
+    def _check_bo(self) -> BlackOil:
         if self.water_cut >= 1.0:
             raise ValueError("water_cut must be below 1 for a black-oil well")
         return self
@@ -158,7 +158,7 @@ class DryGas(WellsimModel):
     condensate_yield: Annotated[float, Field(ge=0, description="stb/MMscf; must be 0 in Stage 1")] = 0.0
 
     @model_validator(mode="after")
-    def _check(self) -> "DryGas":
+    def _check(self) -> DryGas:
         if self.n2 + self.co2 + self.h2s >= 1.0:
             raise ValueError("n2 + co2 + h2s must be less than 1")
         if self.condensate_yield > 0:
@@ -166,7 +166,7 @@ class DryGas(WellsimModel):
         return self
 
 
-Fluid = Annotated[Union[BlackOil, DryGas], Field(discriminator="type")]
+Fluid = Annotated[BlackOil | DryGas, Field(discriminator="type")]
 
 DEFAULT_SIGMA_DYNE_CM = 30.0  # gas-liquid surface tension used when none is given; always warned (M3-1)
 DEFAULT_C_L_FT_S = 4900.0  # liquid speed of sound used when none is given; always warned (M3-2)
@@ -183,12 +183,12 @@ class Liquid(WellsimModel):
     )]
     mu_l: Annotated[Viscosity, Field(gt=0, description="Liquid viscosity, cp")]
     cp_l: Annotated[float, Field(gt=0, description="Liquid heat capacity, Btu/(lbm degF)")]
-    sigma: Optional[Annotated[float, Field(gt=0)]] = Field(
+    sigma: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="Gas-liquid surface tension, dyne/cm. None means DEFAULT_SIGMA_DYNE_CM (30) with a "
         "warning on the result; never a silent default",
     )
-    c_l: Optional[Annotated[float, Field(gt=0)]] = Field(
+    c_l: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="Liquid speed of sound, ft/s, for the homogeneous frozen (Wallis) mixture sound speed. "
         "None means DEFAULT_C_L_FT_S (4,900) with a warning on the result",
@@ -199,7 +199,7 @@ class Liquid(WellsimModel):
         """Liquid density in the core's lbm/ft3 (1 ppg = 7.480519480 lbm/ft3, exact)."""
         return self.rho_l * LBM_PER_FT3_PER_PPG
 
-    def c_l_or_default(self) -> tuple[float, Optional[str]]:
+    def c_l_or_default(self) -> tuple[float, str | None]:
         """(c_l in ft/s, warning text or None)."""
         if self.c_l is not None:
             return float(self.c_l), None
@@ -207,7 +207,7 @@ class Liquid(WellsimModel):
             f"liquid.c_l not supplied; liquid speed of sound defaulted to {DEFAULT_C_L_FT_S:g} ft/s"
         )
 
-    def sigma_or_default(self) -> tuple[float, Optional[str]]:
+    def sigma_or_default(self) -> tuple[float, str | None]:
         """(sigma in dyne/cm, warning text or None). The warning must be attached to the result."""
         if self.sigma is not None:
             return float(self.sigma), None
@@ -220,15 +220,15 @@ class LiquidInflow(WellsimModel):
     """Liquid inflow for the gas-liquid nodal solve (M3-3). Exactly one mode:
     'wgr': q_l = water_gas_ratio (bbl/MMscf) x q_g(pwf); 'pi': q_l = J (p_r - pwf), floored at 0."""
     mode: Literal["wgr", "pi"]
-    water_gas_ratio: Optional[Annotated[float, Field(ge=0)]] = Field(
+    water_gas_ratio: Annotated[float, Field(ge=0)] | None = Field(
         default=None, description="bbl/MMscf, mode 'wgr' only"
     )
-    productivity_index: Optional[Annotated[float, Field(ge=0)]] = Field(
+    productivity_index: Annotated[float, Field(ge=0)] | None = Field(
         default=None, description="J, stb/d per psi of drawdown, mode 'pi' only"
     )
 
     @model_validator(mode="after")
-    def _check(self) -> "LiquidInflow":
+    def _check(self) -> LiquidInflow:
         if self.mode == "wgr":
             if self.water_gas_ratio is None or self.productivity_index is not None:
                 raise ValueError("liquid_inflow mode 'wgr' needs water_gas_ratio and no productivity_index")
@@ -253,34 +253,34 @@ class DynamicKill(WellsimModel):
     )]
     mu_k: Annotated[Viscosity, Field(gt=0, description="Kill-fluid viscosity, cp (Newtonian)")]
     cp_k: Annotated[float, Field(gt=0, description="Kill-fluid heat capacity, Btu/(lbm degF)")] = 1.0
-    z_inj: Optional[Annotated[Length, Field(gt=0)]] = Field(
+    z_inj: Annotated[Length, Field(gt=0)] | None = Field(
         default=None, description="Injection depth, ft TVD; None means the sandface"
     )
-    rate_bpm: Optional[Annotated[float, Field(ge=0)]] = Field(
+    rate_bpm: Annotated[float, Field(ge=0)] | None = Field(
         default=None, description="Injection rate, bbl/min, to evaluate the well at (None: only q_k_min is searched)"
     )
     find_min_rate: bool = Field(
         default=True, description="Search q_k_min (10 to 30 s per solve); False reports only the static hold, "
         "the Blount-Soeiinah rate and, if rate_bpm is given, the solve at that rate"
     )
-    sigma: Optional[Annotated[float, Field(gt=0)]] = Field(
+    sigma: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="Kill-fluid gas-liquid surface tension, dyne/cm; None means 30 with a warning"
     )
-    c_k: Optional[Annotated[float, Field(gt=0)]] = Field(
+    c_k: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="Kill-fluid speed of sound, ft/s; None means 4,900 with a warning"
     )
-    k_f: Optional[Annotated[float, Field(gt=0)]] = Field(
+    k_f: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="rw-3: kill-fluid thermal conductivity, Btu/(hr ft degF), for the Dittus-Boelter inside "
         "film coefficient. None means 0.4 (water-based) with a warning",
     )
 
-    def sigma_or_default(self) -> tuple[float, Optional[str]]:
+    def sigma_or_default(self) -> tuple[float, str | None]:
         if self.sigma is not None:
             return float(self.sigma), None
         return DEFAULT_SIGMA_DYNE_CM, f"dynamic_kill.sigma not supplied; defaulted to {DEFAULT_SIGMA_DYNE_CM:g} dyne/cm"
 
-    def c_or_default(self) -> tuple[float, Optional[str]]:
+    def c_or_default(self) -> tuple[float, str | None]:
         if self.c_k is not None:
             return float(self.c_k), None
         return DEFAULT_C_L_FT_S, f"dynamic_kill.c_k not supplied; defaulted to {DEFAULT_C_L_FT_S:g} ft/s"
@@ -292,9 +292,9 @@ class SurveyPoint(WellsimModel):
     """A survey station: MD with either TVD, or inclination and azimuth (degrees) from which
     TVD is computed by minimum curvature. A station may carry both; they must then agree."""
     md: Annotated[Length, Field(ge=0)]
-    tvd: Optional[Annotated[Length, Field(ge=0)]] = None
-    inc: Optional[Annotated[float, Field(ge=0, le=120)]] = Field(default=None, description="Inclination, degrees")
-    azi: Optional[Annotated[float, Field(ge=0, lt=360)]] = Field(default=None, description="Azimuth, degrees")
+    tvd: Annotated[Length, Field(ge=0)] | None = None
+    inc: Annotated[float, Field(ge=0, le=120)] | None = Field(default=None, description="Inclination, degrees")
+    azi: Annotated[float, Field(ge=0, lt=360)] | None = Field(default=None, description="Azimuth, degrees")
 
 
 def _unit(inc_deg: float, azi_deg: float) -> np.ndarray:
@@ -322,15 +322,15 @@ class HoleSection(WellsimModel):
     bottom_md: Annotated[Length, Field(gt=0)]
     id: Annotated[Diameter, Field(gt=0)]
     kind: Literal["casing", "liner", "open_hole"] = "casing"
-    caliper: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
+    caliper: Annotated[Diameter, Field(gt=0)] | None = Field(
         default=None, description="Measured (caliper) or estimated hole diameter, in, used for the flow area "
         "instead of id; a washout lowers annular friction and velocity. None means id (gauge hole)")
-    roughness: Optional[Annotated[Diameter, Field(ge=0)]] = Field(
+    roughness: Annotated[Diameter, Field(ge=0)] | None = Field(
         default=None, description="None -> steel default, or open-hole default for kind=open_hole"
     )
 
     @model_validator(mode="after")
-    def _check(self) -> "HoleSection":
+    def _check(self) -> HoleSection:
         if self.bottom_md <= self.top_md:
             raise ValueError("bottom_md must be greater than top_md")
         if self.roughness is None:
@@ -352,7 +352,7 @@ class StringSection(WellsimModel):
     roughness: Annotated[Diameter, Field(ge=0)] = STEEL_ROUGHNESS_IN
 
     @model_validator(mode="after")
-    def _check(self) -> "StringSection":
+    def _check(self) -> StringSection:
         if self.bottom_md <= self.top_md:
             raise ValueError("bottom_md must be greater than top_md")
         if self.id >= self.od:
@@ -376,15 +376,15 @@ class FormationStrength(WellsimModel):
     leak-off / formation-integrity result as an equivalent mud weight (ppg), or the fracture
     pressure at the shoe directly (psia). Converted at the shoe TVD with 0.052 psi/ft
     per ppg, the constant a LOT/FIT EMW is reported with (core/units.py, audit S1)."""
-    lot_emw: Optional[Annotated[MudWeight, Field(gt=0)]] = Field(
+    lot_emw: Annotated[MudWeight, Field(gt=0)] | None = Field(
         default=None, description="LOT/FIT equivalent mud weight at the shoe, ppg"
     )
-    fracture_pressure: Optional[Annotated[Pressure, Field(gt=0)]] = Field(
+    fracture_pressure: Annotated[Pressure, Field(gt=0)] | None = Field(
         default=None, description="Fracture pressure at the shoe, psia"
     )
 
     @model_validator(mode="after")
-    def _one(self) -> "FormationStrength":
+    def _one(self) -> FormationStrength:
         if (self.lot_emw is None) == (self.fracture_pressure is None):
             raise ValueError("formation_strength needs exactly one of lot_emw or fracture_pressure")
         return self
@@ -392,26 +392,26 @@ class FormationStrength(WellsimModel):
 
 class Well(WellsimModel):
     total_depth_md: Annotated[Length, Field(gt=0)]
-    survey: Optional[list[SurveyPoint]] = Field(default=None, description="None means vertical (tvd = md)")
+    survey: list[SurveyPoint] | None = Field(default=None, description="None means vertical (tvd = md)")
     hole: list[HoleSection] = Field(min_length=1)
-    string: Optional[list[StringSection]] = Field(default=None, description="None means no string in hole")
-    formation_strength: Optional[FormationStrength] = Field(
+    string: list[StringSection] | None = Field(default=None, description="None means no string in hole")
+    formation_strength: FormationStrength | None = Field(
         default=None,
         description="M4-4: LOT/FIT EMW or fracture pressure at the casing shoe (the bottom of the deepest "
         "'casing' section). None omits the shoe-pressure comparison with a warning",
     )
 
     @property
-    def string_bottom_md(self) -> Optional[float]:
+    def string_bottom_md(self) -> float | None:
         return self.string[-1].bottom_md if self.string else None
 
     @property
-    def shoe_md(self) -> Optional[float]:
+    def shoe_md(self) -> float | None:
         """The casing shoe: bottom_md of the deepest section with kind 'casing'; None if none."""
         casing = [h for h in self.hole if h.kind == "casing"]
         return max(h.bottom_md for h in casing) if casing else None
 
-    def fracture_pressure_at_shoe(self) -> Optional[float]:
+    def fracture_pressure_at_shoe(self) -> float | None:
         """psia, from formation_strength at the shoe TVD; None when either is missing.
         EMW uses 0.052 psi/ft per ppg (core/units.py), plus 14.696 psi:
         an EMW is a gauge quantity (surface at atmospheric) and the march pressures are psia."""
@@ -467,7 +467,7 @@ class Well(WellsimModel):
         return 0.0
 
     @model_validator(mode="after")
-    def _survey_tvd(self) -> "Well":
+    def _survey_tvd(self) -> Well:
         """Minimum-curvature TVD for a survey given by inclination (and azimuth)."""
         sv = self.survey
         if not sv:
@@ -494,7 +494,7 @@ class Well(WellsimModel):
         return self
 
     @model_validator(mode="after")
-    def _check(self) -> "Well":
+    def _check(self) -> Well:
         td = self.total_depth_md
         if self.survey is not None:
             if len(self.survey) < 2:
@@ -541,7 +541,7 @@ class Exit(WellsimModel):
     ambient_pressure: Annotated[Pressure, Field(gt=0)] = Field(
         default=14.7, description="Pressure the flow discharges into; subsea becomes mudline hydrostatic later"
     )
-    exit_id: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
+    exit_id: Annotated[Diameter, Field(gt=0)] | None = Field(
         default=None, description="Exit restriction ID; None means the flow-path ID at surface"
     )
     cd: Annotated[float, Field(ge=0.3, le=1.0)] = Field(
@@ -553,7 +553,7 @@ class Exit(WellsimModel):
         "coefficient already carries the entry loss. Sharp orifice typically 0.6 to 0.65, rounded 0.95 to "
         "0.98 (Crane TP-410, MEMORY)",
     )
-    k_override: Optional[Annotated[float, Field(gt=1.0, lt=2.0)]] = Field(
+    k_override: Annotated[float, Field(gt=1.0, lt=2.0)] | None = Field(
         default=None,
         description="Fixed heat capacity ratio for the sonic velocity; None uses the ideal-gas cp0(T)/cv0(T) "
         "of the gas at local temperature. 1.28 reproduces pre-M2.5-2 results",
@@ -567,7 +567,7 @@ class TemperatureModel(WellsimModel):
         "'profile': prescribed linear flowing profile between reservoir and exit temperature "
         "(pre-3b behaviour; 'linear' is accepted as an alias)",
     )
-    exit_temperature: Optional[Temperature] = Field(
+    exit_temperature: Temperature | None = Field(
         default=None,
         description="'profile' only: flowing temperature at exit; None means reservoir temperature minus default_exit_loss",
     )
@@ -581,7 +581,7 @@ class TemperatureModel(WellsimModel):
     )
 
     @model_validator(mode="after")
-    def _alias(self) -> "TemperatureModel":
+    def _alias(self) -> TemperatureModel:
         if self.model == "linear":
             object.__setattr__(self, "model", "profile")
         return self
@@ -601,11 +601,11 @@ class InjectionSection(WellsimModel):
     """One leg of the injection path. Annular if od_inner is set."""
     length: Annotated[Length, Field(gt=0)]
     id: Annotated[Diameter, Field(gt=0)]
-    od_inner: Optional[Annotated[Diameter, Field(gt=0)]] = None
+    od_inner: Annotated[Diameter, Field(gt=0)] | None = None
     roughness: Annotated[Diameter, Field(ge=0)] = STEEL_ROUGHNESS_IN
 
     @model_validator(mode="after")
-    def _check(self) -> "InjectionSection":
+    def _check(self) -> InjectionSection:
         if self.od_inner is not None and self.od_inner >= self.id:
             raise ValueError("od_inner must be smaller than id")
         return self
@@ -619,7 +619,7 @@ class InjectionPath(WellsimModel):
     )
 
     @model_validator(mode="after")
-    def _check(self) -> "InjectionPath":
+    def _check(self) -> InjectionPath:
         if self.type == "relief_well" and not self.sections:
             raise ValueError("relief_well injection path needs at least one section")
         return self
@@ -644,14 +644,14 @@ class ObservedRate(WellsimModel):
     rate the forward nodal solve must reproduce; q_g_low / q_g_high are optional bounds
     on the observation (both or neither) and are inverted alongside it."""
     q_g: Annotated[GasRate, Field(gt=0, description="Observed gas rate, Mscf/d")]
-    q_l: Optional[Annotated[LiquidRate, Field(ge=0)]] = Field(
+    q_l: Annotated[LiquidRate, Field(ge=0)] | None = Field(
         default=None, description="Observed liquid rate, stb/d; with liquid_inflow mode 'wgr' it sets the WGR"
     )
-    q_g_low: Optional[Annotated[GasRate, Field(gt=0)]] = Field(default=None, description="Lower bound on q_g, Mscf/d")
-    q_g_high: Optional[Annotated[GasRate, Field(gt=0)]] = Field(default=None, description="Upper bound on q_g, Mscf/d")
+    q_g_low: Annotated[GasRate, Field(gt=0)] | None = Field(default=None, description="Lower bound on q_g, Mscf/d")
+    q_g_high: Annotated[GasRate, Field(gt=0)] | None = Field(default=None, description="Upper bound on q_g, Mscf/d")
 
     @model_validator(mode="after")
-    def _check(self) -> "ObservedRate":
+    def _check(self) -> ObservedRate:
         if (self.q_g_low is None) != (self.q_g_high is None):
             raise ValueError("observed.rate needs both q_g_low and q_g_high, or neither")
         if self.q_g_low is not None and not (self.q_g_low < self.q_g < self.q_g_high):
@@ -671,11 +671,11 @@ class ObservedSIWHP(WellsimModel):
 
 class Observed(WellsimModel):
     """Exactly one observation: a rate (kh inverse) or a shut-in wellhead pressure (p_r inverse)."""
-    rate: Optional[ObservedRate] = None
-    siwhp: Optional[ObservedSIWHP] = None
+    rate: ObservedRate | None = None
+    siwhp: ObservedSIWHP | None = None
 
     @model_validator(mode="after")
-    def _check(self) -> "Observed":
+    def _check(self) -> Observed:
         if (self.rate is None) == (self.siwhp is None):
             raise ValueError("observed needs exactly one of rate or siwhp")
         return self
@@ -702,7 +702,7 @@ class ReliefStringSection(WellsimModel):
     md: Annotated[Length, Field(gt=0, description="Bottom MD of this section, ft")]
     tvd: Annotated[Length, Field(gt=0, description="Bottom TVD of this section, ft")]
     id: Annotated[Diameter, Field(gt=0, description="Inside diameter of the injection string, in")]
-    od: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
+    od: Annotated[Diameter, Field(gt=0)] | None = Field(
         default=None,
         description="rw-3: outside diameter of the injection string, in. None means the relief_well "
         "string_od, and if that is absent too the OD is taken equal to the ID with a warning, which "
@@ -717,7 +717,7 @@ class ReliefStringSection(WellsimModel):
     roughness: Annotated[Diameter, Field(ge=0)] = STEEL_ROUGHNESS_IN
 
     @model_validator(mode="after")
-    def _check_od(self) -> "ReliefStringSection":
+    def _check_od(self) -> ReliefStringSection:
         if self.od is not None and self.od <= self.id:
             raise ValueError(f"relief string od {self.od} in must exceed id {self.id} in")
         return self
@@ -735,13 +735,11 @@ class ReliefRestriction(WellsimModel):
     There is no default: a relief-well job either has nozzles or it does not, and guessing
     silently would put a few hundred psi of pump pressure in or out of the answer.
     """
-    bit_tfa: Optional[Annotated[float, Field(gt=0, description="Bit total flow area, in^2")]] = None
-    intersection_k: Optional[Annotated[float, Field(
-        ge=0, description="Intersection loss coefficient K, dimensionless, at the string ID"
-    )]] = None
+    bit_tfa: Annotated[float, Field(gt=0, description="Bit total flow area, in^2")] | None = None
+    intersection_k: Annotated[float, Field(ge=0, description="Intersection loss coefficient K, dimensionless, at the string ID")] | None = None
 
     @model_validator(mode="after")
-    def _check(self) -> "ReliefRestriction":
+    def _check(self) -> ReliefRestriction:
         if (self.bit_tfa is None) == (self.intersection_k is None):
             raise ValueError(
                 "relief_well.restriction needs exactly one of bit_tfa (in^2) or intersection_k; "
@@ -757,14 +755,14 @@ class ReliefRestriction(WellsimModel):
 class ReliefRatings(WellsimModel):
     """Pressure ratings the pump pressure is checked against, gauge psi. Optional: with
     none given nothing is flagged and the result says so."""
-    surface_iron: Optional[Annotated[DPressure, Field(gt=0, description="Surface iron working pressure, psi")]] = None
-    string_burst: Optional[Annotated[DPressure, Field(gt=0, description="Injection string burst, psi")]] = None
+    surface_iron: Annotated[DPressure, Field(gt=0, description="Surface iron working pressure, psi")] | None = None
+    string_burst: Annotated[DPressure, Field(gt=0, description="Injection string burst, psi")] | None = None
 
 
 class Pumps(WellsimModel):
     """What is on location. Optional, like the ratings."""
-    max_pressure: Optional[Annotated[DPressure, Field(gt=0, description="Maximum pump pressure, psi gauge")]] = None
-    total_hhp: Optional[Annotated[Power, Field(gt=0, description="Total hydraulic horsepower available")]] = None
+    max_pressure: Annotated[DPressure, Field(gt=0, description="Maximum pump pressure, psi gauge")] | None = None
+    total_hhp: Annotated[Power, Field(gt=0, description="Total hydraulic horsepower available")] | None = None
 
 
 class ReliefWell(WellsimModel):
@@ -789,7 +787,7 @@ class ReliefWell(WellsimModel):
         "reduces to p_zinj plus the restriction loss",
     )
     restriction: ReliefRestriction
-    surface_temperature: Optional[Temperature] = Field(
+    surface_temperature: Temperature | None = Field(
         default=None,
         description="Kill-fluid temperature at the pumps, degF. None defaults to 60 degF with a warning on "
         "the result; it sets the cold end of the injection-temperature bounds",
@@ -803,17 +801,17 @@ class ReliefWell(WellsimModel):
         "MINUTES (named in the unit because the schema Time kind is days and a 1,440x slip here is silent). "
         "It enters only through t_D",
     )]
-    k_e: Optional[Annotated[float, Field(gt=0)]] = Field(
+    k_e: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="rw-2: formation thermal conductivity, Btu/(hr ft degF). None means 1.4 with a warning; "
         "the Ramey relaxation length goes as 1/k_e",
     )
-    string_od: Optional[Annotated[Diameter, Field(gt=0)]] = Field(
+    string_od: Annotated[Diameter, Field(gt=0)] | None = Field(
         default=None,
         description="rw-3: injection-string outside diameter, in, used for every section that does not give "
         "its own od. None with no section od takes the OD equal to the ID and warns: no pipe-wall resistance",
     )
-    k_pipe: Optional[Annotated[float, Field(gt=0)]] = Field(
+    k_pipe: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="rw-3: pipe thermal conductivity, Btu/(hr ft degF). None means 25 (steel) with a warning",
     )
@@ -825,13 +823,13 @@ class ReliefWell(WellsimModel):
         "fluid goes down the string and out at the intersection, so nothing returns up the annulus and "
         "there is no circulation to carry heat",
     )
-    k_annulus: Optional[Annotated[float, Field(gt=0)]] = Field(
+    k_annulus: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="rw-3b: thermal conductivity of whatever fills the annulus, Btu/(hr ft degF). None "
         "takes the annulus_fill default with a warning. Uncemented sections use k_e over the same annulus "
         "instead, whatever this says",
     )
-    k_cem: Optional[Annotated[float, Field(gt=0)]] = Field(
+    k_cem: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="DEPRECATED alias for k_annulus (rw-3 called it k_cem). Accepted so existing cases "
         "load, with a warning on the result; give k_annulus instead",
@@ -848,7 +846,7 @@ class ReliefWell(WellsimModel):
         "(an estimate) as well as the U -> infinity bound. The reported kill rate is the finite-U estimate, "
         "with the surface and infinite-U rates bracketing it. False keeps the rw-2 bound-only behaviour",
     )
-    alpha: Optional[Annotated[float, Field(gt=0)]] = Field(
+    alpha: Annotated[float, Field(gt=0)] | None = Field(
         default=None,
         description="rw-2: formation thermal diffusivity, ft2/hr. None means 0.04 with a warning; it enters "
         "only through t_D",
@@ -872,7 +870,7 @@ class ReliefWell(WellsimModel):
     )
 
     @model_validator(mode="after")
-    def _check(self) -> "ReliefWell":
+    def _check(self) -> ReliefWell:
         prev_md = prev_tvd = 0.0
         for i, s in enumerate(self.string):
             if s.md <= prev_md:
@@ -912,7 +910,7 @@ class _Triangular(WellsimModel):
     case and is allowed: it reproduces the deterministic input exactly."""
 
     @model_validator(mode="after")
-    def _check(self) -> "_Triangular":
+    def _check(self) -> _Triangular:
         if not (self.min <= self.mode <= self.max):
             raise ValueError(f"triangular needs min <= mode <= max, got {self.min}, {self.mode}, {self.max}")
         return self
@@ -952,7 +950,7 @@ class LogUniform(WellsimModel):
     high: Annotated[float, Field(gt=0)]
 
     @model_validator(mode="after")
-    def _check(self) -> "LogUniform":
+    def _check(self) -> LogUniform:
         if self.low > self.high:
             raise ValueError(f"log-uniform needs low <= high, got {self.low}, {self.high}")
         return self
@@ -968,11 +966,11 @@ class ExitScenario(WellsimModel):
     Monte Carlo varies."""
     name: str
     weight: Annotated[float, Field(gt=0)] = 1.0
-    cd: Optional[Annotated[float, Field(ge=0.3, le=1.0)]] = None
-    exit_id: Optional[Annotated[Diameter, Field(gt=0)]] = None
+    cd: Annotated[float, Field(ge=0.3, le=1.0)] | None = None
+    exit_id: Annotated[Diameter, Field(gt=0)] | None = None
 
     @model_validator(mode="after")
-    def _check(self) -> "ExitScenario":
+    def _check(self) -> ExitScenario:
         if self.cd is None and self.exit_id is None:
             raise ValueError(f"exit scenario '{self.name}' sets neither cd nor exit_id")
         return self
@@ -988,7 +986,7 @@ class RateBand(WellsimModel):
     q_high: Annotated[GasRate, Field(gt=0)]
 
     @model_validator(mode="after")
-    def _check(self) -> "RateBand":
+    def _check(self) -> RateBand:
         if self.q_low >= self.q_high:
             raise ValueError("rate_band needs q_low < q_high")
         return self
@@ -1002,7 +1000,7 @@ class MonteCarloKill(WellsimModel):
     )]
     mu_k: Annotated[Viscosity, Field(gt=0, description="Kill-fluid viscosity, cp (Newtonian)")] = 1.0
     cp_k: Annotated[float, Field(gt=0)] = 1.0
-    z_inj: Optional[Annotated[Length, Field(gt=0)]] = Field(
+    z_inj: Annotated[Length, Field(gt=0)] | None = Field(
         default=None, description="Injection depth, ft TVD; None means the sandface"
     )
     n_kill: Annotated[int, Field(ge=1)] = Field(
@@ -1030,25 +1028,25 @@ class MonteCarlo(WellsimModel):
     seed: int = Field(description="Required: the sampler is deterministic given the seed")
     n_samples: Annotated[int, Field(ge=2)] = 2000
     workers: Annotated[int, Field(ge=1)] = 1
-    p_res: Optional[TriangularPressure] = None
-    net_pay: Optional[TriangularLength] = None
-    exposed_interval: Optional[Union[TriangularLength, Literal["net_pay"]]] = Field(
+    p_res: TriangularPressure | None = None
+    net_pay: TriangularLength | None = None
+    exposed_interval: TriangularLength | Literal["net_pay"] | None = Field(
         default=None,
         description="h_p: a triangular in ft, or 'net_pay' to tie it to the sampled net pay (full penetration). "
         "None keeps the case value",
     )
-    cd: Optional[TriangularCd] = None
-    exit_id: Optional[TriangularDiameter] = None
-    kh: Optional[LogUniform] = Field(default=None, description="md-ft, log-uniform over [low, high]")
-    exit_scenarios: Optional[list[ExitScenario]] = Field(
+    cd: TriangularCd | None = None
+    exit_id: TriangularDiameter | None = None
+    kh: LogUniform | None = Field(default=None, description="md-ft, log-uniform over [low, high]")
+    exit_scenarios: list[ExitScenario] | None = Field(
         default=None,
         description="Discrete exit conditions with weights, instead of the continuous cd / exit_id triangulars",
     )
-    rate_band: Optional[RateBand] = None
-    kill: Optional[MonteCarloKill] = None
+    rate_band: RateBand | None = None
+    kill: MonteCarloKill | None = None
 
     @model_validator(mode="after")
-    def _check(self) -> "MonteCarlo":
+    def _check(self) -> MonteCarlo:
         if self.exit_scenarios is not None:
             if not self.exit_scenarios:
                 raise ValueError("exit_scenarios is empty; use null for no scenarios")
@@ -1089,7 +1087,7 @@ class Correlations(WellsimModel):
         "permeability is given, Geertsma when reservoir.porosity is also supplied; the result notes which "
         "was used. geertsma needs porosity; firoozabadi_katz is an unattributed placeholder",
     )
-    vlp: Optional[list[VlpCorrelation]] = Field(
+    vlp: list[VlpCorrelation] | None = Field(
         default=None, description="Correlations to run; None means the default for the fluid type"
     )
 
@@ -1141,10 +1139,10 @@ class MudPVT(WellsimModel):
         default=5.0e-6, description="1/psi (MEMORY typical for diesel and mineral oils; warned when defaulted)")
     base_oil_expansion: Annotated[float, Field(gt=0, lt=5e-3)] = Field(
         default=4.5e-4, description="1/degF (MEMORY typical; warned when defaulted)")
-    table: Optional[list[DensityPoint]] = Field(default=None, description="Measured density points, mode 'table'")
+    table: list[DensityPoint] | None = Field(default=None, description="Measured density points, mode 'table'")
 
     @model_validator(mode="after")
-    def _check(self) -> "MudPVT":
+    def _check(self) -> MudPVT:
         if self.mode == "compositional" and self.oil_fraction + self.water_fraction >= 1.0:
             raise ValueError("oil_fraction + water_fraction must leave room for solids (sum below 1)")
         if self.mode == "compositional" and self.oil_fraction + self.water_fraction <= 0.0:
@@ -1163,7 +1161,7 @@ class DrillingTemperature(WellsimModel):
     """Q2: static (geothermal) mud temperature, linear in TVD."""
     surface: Temperature = Field(default=70.0, description="degF at surface")
     bottomhole: Temperature = Field(description="degF at the bottom (static formation temperature)")
-    bottomhole_tvd: Optional[Annotated[Length, Field(gt=0)]] = Field(
+    bottomhole_tvd: Annotated[Length, Field(gt=0)] | None = Field(
         default=None, description="TVD of the bottomhole temperature; None means TD")
 
 
@@ -1172,30 +1170,30 @@ class DrillingMud(WellsimModel):
     or from PV/YP (Bingham plastic); exactly one."""
     density: Annotated[MudWeight, Field(ge=MIN_KILL_FLUID_PPG, le=MAX_KILL_FLUID_PPG,
                                         description="Mud weight, ppg")]
-    fann: Optional[dict[int, Annotated[float, Field(ge=0)]]] = Field(
+    fann: dict[int, Annotated[float, Field(ge=0)]] | None = Field(
         default=None, description="Viscometer dial readings by rpm, e.g. {600: 62, 300: 40, 200: 32, 100: 23, "
         "6: 8, 3: 7}; the API fit needs 600, 300, 6 and 3")
-    pv: Optional[Annotated[float, Field(gt=0)]] = Field(default=None, description="Plastic viscosity, cp")
-    yp: Optional[Annotated[float, Field(ge=0)]] = Field(default=None, description="Yield point, lbf/100 ft2")
+    pv: Annotated[float, Field(gt=0)] | None = Field(default=None, description="Plastic viscosity, cp")
+    yp: Annotated[float, Field(ge=0)] | None = Field(default=None, description="Yield point, lbf/100 ft2")
     fit: Literal["api", "least_squares"] = Field(
         default="api", description="Herschel-Bulkley fit: the API RP 13D three-point fit, or least squares "
         "over every reading")
-    reference_temperature: Optional[Temperature] = Field(
+    reference_temperature: Temperature | None = Field(
         default=None, description="Q2: temperature the mud weight was measured at, degF")
-    rheology_temperature: Optional[Temperature] = Field(
+    rheology_temperature: Temperature | None = Field(
         default=None, description="Q2: temperature of the main viscometer readings, degF")
-    rheology_sets: Optional[list[RheologySet]] = Field(
+    rheology_sets: list[RheologySet] | None = Field(
         default=None, description="Q2: viscometer readings at other temperatures (interpolated in temperature)")
-    pvt: Optional[MudPVT] = Field(default=None, description="Q2: density against pressure and temperature")
-    gel_10s: Optional[Annotated[float, Field(ge=0)]] = Field(
+    pvt: MudPVT | None = Field(default=None, description="Q2: density against pressure and temperature")
+    gel_10s: Annotated[float, Field(ge=0)] | None = Field(
         default=None, description="Q5: 10-second gel strength, lbf/100 ft2 (API RP 13B)")
-    gel_10min: Optional[Annotated[float, Field(ge=0)]] = Field(
+    gel_10min: Annotated[float, Field(ge=0)] | None = Field(
         default=None, description="Q5: 10-minute gel strength, lbf/100 ft2")
-    gel_30min: Optional[Annotated[float, Field(ge=0)]] = Field(
+    gel_30min: Annotated[float, Field(ge=0)] | None = Field(
         default=None, description="Q5: 30-minute gel strength, lbf/100 ft2 (optional)")
 
     @model_validator(mode="after")
-    def _gels(self) -> "DrillingMud":
+    def _gels(self) -> DrillingMud:
         if self.gel_10s is None and self.gel_10min is None and self.gel_30min is None:
             return self
         if self.gel_10s is None or self.gel_10min is None:
@@ -1206,7 +1204,7 @@ class DrillingMud(WellsimModel):
         return self
 
     @model_validator(mode="after")
-    def _one(self) -> "DrillingMud":
+    def _one(self) -> DrillingMud:
         has_fann = self.fann is not None
         has_b = self.pv is not None or self.yp is not None
         if has_fann == has_b:
@@ -1222,7 +1220,7 @@ class WindowPoint(WellsimModel):
     frac_emw: Annotated[MudWeight, Field(gt=0, description="Fracture pressure, ppg EMW")]
 
     @model_validator(mode="after")
-    def _order(self) -> "WindowPoint":
+    def _order(self) -> WindowPoint:
         if self.frac_emw <= self.pore_emw:
             raise ValueError(f"fracture EMW must exceed pore EMW at {self.tvd} ft TVD")
         return self
@@ -1232,19 +1230,19 @@ class DrillstringComponent(WellsimModel):
     """One component of the drillstring, listed from the BIT UPWARD. Tool joints are averaged
     over the joint length (body and joint carry the same mass rate and add their losses)."""
     name: str = ""
-    length: Optional[Annotated[Length, Field(gt=0)]] = Field(
+    length: Annotated[Length, Field(gt=0)] | None = Field(
         default=None, description="ft; None on the TOP component only means 'to surface'")
     od: Annotated[Diameter, Field(gt=0)]
     id: Annotated[Diameter, Field(gt=0)]
-    tool_joint_od: Optional[Annotated[Diameter, Field(gt=0)]] = None
+    tool_joint_od: Annotated[Diameter, Field(gt=0)] | None = None
     tool_joint_length: Annotated[Length, Field(ge=0)] = Field(default=0.0, description="ft per joint")
     joint_length: Annotated[Length, Field(gt=0)] = Field(default=31.0, description="ft per joint")
-    eccentricity: Optional[Annotated[float, Field(ge=0, lt=1)]] = Field(
+    eccentricity: Annotated[float, Field(ge=0, lt=1)] | None = Field(
         default=None, description="D4b: pipe offset / (R_hole - R_pipe) for this component; None uses the "
         "drilling-block value (a stabilised BHA is typically 0)")
 
     @model_validator(mode="after")
-    def _check(self) -> "DrillstringComponent":
+    def _check(self) -> DrillstringComponent:
         if self.id >= self.od:
             raise ValueError(f"component {self.name!r}: id must be smaller than od")
         if self.tool_joint_od is not None and self.tool_joint_od < self.od:
@@ -1257,7 +1255,7 @@ class DrillstringComponent(WellsimModel):
 class Bit(WellsimModel):
     float_valve: bool = Field(default=True, description="A float in the string makes the pipe closed-ended "
                               "when the pumps are off (all displacement goes up the annulus)")
-    tfa: Optional[Annotated[float, Field(gt=0)]] = Field(default=None, description="Total flow area, in2")
+    tfa: Annotated[float, Field(gt=0)] | None = Field(default=None, description="Total flow area, in2")
 
 
 class TripSettings(WellsimModel):
@@ -1297,7 +1295,7 @@ class BackreamSettings(WellsimModel):
     cuttings_concentration: Annotated[float, Field(ge=0, lt=0.3)] = Field(
         default=0.0, description="Volume fraction of cuttings assumed in the annulus while backreaming. Nothing "
         "here predicts it; the result also shows the ECD at 1, 3 and 5%")
-    rotation_ecd_increase: Optional[Annotated[float, Field(ge=0)]] = Field(
+    rotation_ecd_increase: Annotated[float, Field(ge=0)] | None = Field(
         default=None, description="ppg: a MEASURED increase of ECD with rotation (PWD or offset data) added on top "
         "of the concentric model; None adds nothing and says so")
 
@@ -1314,7 +1312,7 @@ class KickSettings(WellsimModel):
     safety_margin: Annotated[float, Field(ge=0, le=2)] = Field(
         default=0.0, description="ppg EMW kept below the fracture pressure at every open-hole point (warned when "
         "defaulted)")
-    surface_rating: Optional[Annotated[float, Field(gt=0)]] = Field(
+    surface_rating: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="psi gauge: the lowest rated working pressure of the BOP, wellhead, choke manifold "
         "and casing at surface; the annulus pressure at surface is kept below it while shut in and while the gas "
         "is circulated out. None: not checked (warned)")
@@ -1327,7 +1325,7 @@ class GelSettings(WellsimModel):
     slips_time: Annotated[float, Field(gt=0, le=1440)] = Field(
         default=2.0, description="minutes the pipe stands in the slips between stands (connection time) before the "
         "next stand is pulled or run (warned when defaulted)")
-    static_time: Optional[Annotated[float, Field(gt=0, le=10080)]] = Field(
+    static_time: Annotated[float, Field(gt=0, le=10080)] | None = Field(
         default=None, description="minutes the mud has been static when circulation is broken (after a trip, a "
         "logging run or a repair). None: the longest gel reading's time is used and warned")
 
@@ -1351,29 +1349,29 @@ class MPDSettings(WellsimModel):
     cap spotted before the RCD element comes off."""
     pump_rate: Annotated[float, Field(gt=0)] = Field(description="gpm while drilling (the ECD the SBP replaces on a "
                                                      "connection)")
-    target_emw: Optional[Annotated[float, Field(gt=0, lt=30)]] = Field(
+    target_emw: Annotated[float, Field(gt=0, lt=30)] | None = Field(
         default=None, description="ppg EMW held at the control point. None: the pore pressure there plus the trip "
         "swab margin (warned)")
-    control_md: Optional[Annotated[float, Field(gt=0)]] = Field(
+    control_md: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="ft MD of the control point where the pressure is held constant. None: TD")
     min_sbp: Annotated[float, Field(ge=0)] = Field(
         default=50.0, description="psi: the lowest SBP the choke controls well (warned when defaulted)")
-    rcd_static_rating: Optional[Annotated[float, Field(gt=0)]] = Field(
+    rcd_static_rating: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="psi: RCD rating with the pipe still (connections). None: not checked (warned)")
-    rcd_dynamic_rating: Optional[Annotated[float, Field(gt=0)]] = Field(
+    rcd_dynamic_rating: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="psi: RCD rating while rotating or stripping. None: not checked (warned)")
-    strip_speed: Optional[Annotated[float, Field(gt=0)]] = Field(
+    strip_speed: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="ft/min average stripping speed planned. None: trip.practical_pull_speed (warned)")
-    cap_density: Optional[Annotated[float, Field(gt=0, lt=30)]] = Field(
+    cap_density: Annotated[float, Field(gt=0, lt=30)] | None = Field(
         default=None, description="ppg: heavy cap spotted from surface before the RCD element is removed. None: no "
         "cap designed")
-    cap_spot_md: Optional[Annotated[float, Field(gt=0)]] = Field(
+    cap_spot_md: Annotated[float, Field(gt=0)] | None = Field(
         default=None, description="ft MD of the bit when the cap is spotted. None: the shoe")
     ramp_steps: Annotated[int, Field(ge=1, le=20)] = Field(
         default=4, description="Pump-rate steps on a connection ramp (each step gets its SBP)")
 
     @model_validator(mode="after")
-    def _check(self) -> "MPDSettings":
+    def _check(self) -> MPDSettings:
         if (self.rcd_static_rating is not None and self.rcd_dynamic_rating is not None
                 and self.rcd_dynamic_rating > self.rcd_static_rating):
             raise ValueError("the RCD dynamic rating cannot exceed its static rating")
@@ -1386,8 +1384,8 @@ class Drilling(WellsimModel):
     string: list[DrillstringComponent] = Field(min_length=1, description="From the bit upward")
     bit: Bit = Field(default_factory=Bit)
     trip: TripSettings = Field(default_factory=TripSettings)
-    backream: Optional[BackreamSettings] = None
-    temperature: Optional[DrillingTemperature] = Field(
+    backream: BackreamSettings | None = None
+    temperature: DrillingTemperature | None = Field(
         default=None, description="Q2: static mud temperature profile; needed by mud.pvt and rheology_sets")
     eccentricity: Annotated[float, Field(ge=0, lt=1)] = Field(
         default=0.0, description="D4b: pipe offset / (R_hole - R_pipe), 0 concentric to just under 1 on the wall; "
@@ -1396,10 +1394,10 @@ class Drilling(WellsimModel):
     gel: GelSettings = Field(default_factory=GelSettings, description="Q5: gel-breaking settings")
     string_dynamics: StringDynamics = Field(default_factory=StringDynamics,
                                            description="Q6: elastic drillstring in the transient model")
-    mpd: Optional[MPDSettings] = Field(default=None, description="Q7: managed pressure drilling (SBP) settings")
+    mpd: MPDSettings | None = Field(default=None, description="Q7: managed pressure drilling (SBP) settings")
 
     @model_validator(mode="after")
-    def _check(self) -> "Drilling":
+    def _check(self) -> Drilling:
         for c in self.string[:-1]:
             if c.length is None:
                 raise ValueError("only the top drillstring component may omit its length (to surface)")
@@ -1418,12 +1416,12 @@ class Case(WellsimModel):
     notes: str = Field(default="", description="Anything assumed because the source did not state it")
     reservoir: Reservoir
     fluid: Fluid
-    liquid: Optional[Liquid] = Field(
+    liquid: Liquid | None = Field(
         default=None,
         description="M3: explicit liquid-phase properties for the multiphase closure; None means "
         "single-phase gas (dry gas) or, from M4, values from the black-oil PVT",
     )
-    liquid_inflow: Optional[LiquidInflow] = Field(
+    liquid_inflow: LiquidInflow | None = Field(
         default=None,
         description="M3-3: liquid inflow (wgr or pi). With liquid properties present this switches the solve "
         "to the gas-liquid nodal; absent, the dry-gas solve runs unchanged",
@@ -1432,27 +1430,27 @@ class Case(WellsimModel):
     flow_path: FlowPath
     exit: Exit = Field(default_factory=Exit)
     temperature: TemperatureModel = Field(default_factory=TemperatureModel)
-    kill: Optional[Kill] = None
-    dynamic_kill: Optional[DynamicKill] = Field(
+    kill: Kill | None = None
+    dynamic_kill: DynamicKill | None = Field(
         default=None, description="M3-4: dynamic kill of the blowing well with a Newtonian kill fluid"
     )
-    observed: Optional[Observed] = Field(
+    observed: Observed | None = Field(
         default=None,
         description="Inverse mode: an observed rate (kh from the forward nodal solve) or a shut-in wellhead "
         "pressure (p_r from a static gas column). The forward solve ignores it; core/inverse.py returns a "
         "case copy with the inverted value set",
     )
-    relief_well: Optional[ReliefWell] = Field(
+    relief_well: ReliefWell | None = Field(
         default=None,
         description="rw-1: relief-well hydraulics for the dynamic kill (surface lines, injection string, "
         "restriction, ratings, pumps). Needs dynamic_kill; core/relief_well.py runs it",
     )
-    mc: Optional[MonteCarlo] = Field(
+    mc: MonteCarlo | None = Field(
         default=None,
         description="mc-1: forward Monte Carlo on blowout rate, static-hold mud weight and kill rate. The "
         "forward solve ignores it; core/montecarlo.py runs it",
     )
-    drilling: Optional[Drilling] = Field(
+    drilling: Drilling | None = Field(
         default=None,
         description="D1: mud, pore/fracture window, drillstring and trip settings for swab / surge, the trip "
         "schedule and the pump-out decision (core/hydraulics). The blowout solve ignores it",
@@ -1463,7 +1461,7 @@ class Case(WellsimModel):
         return self.well.md_to_tvd(md)
 
     @model_validator(mode="after")
-    def _check(self) -> "Case":
+    def _check(self) -> Case:
         td = self.well.total_depth_md
         if self.reservoir.depth_md > td + _DEPTH_TOL_FT:
             raise ValueError("reservoir depth_md cannot be below well total_depth_md")

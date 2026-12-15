@@ -3,7 +3,6 @@ parted-tubing example, plus the march safety net. All COMPUTED."""
 
 from __future__ import annotations
 
-import copy
 from pathlib import Path
 
 import numpy as np

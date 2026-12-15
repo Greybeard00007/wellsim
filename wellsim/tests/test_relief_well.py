@@ -33,7 +33,7 @@ def kill_fluid(rho_ppg: float, mu_cp: float = 1.0) -> KillFluid:
     return KillFluid(rho_ppg * LBM_PER_FT3_PER_PPG, mu_cp, 1.0, 30.0, 4900.0)
 
 
-def relief_well(**kw) -> "rwm.ReliefWell":
+def relief_well(**kw) -> rwm.ReliefWell:
     """A ReliefWell built straight from the schema, with no case around it."""
     from wellsim.cases.schema import ReliefWell
 
@@ -620,7 +620,6 @@ def test_rw3_hand_check_on_rw_wgr(examples_dir, capsys):
     """4c hand check (COMPUTED, with MEMORY forms): every term of U and A printed for
     rw_wgr, so the series resistance can be redone on paper. No kill search: the arrival
     temperature is evaluated at a fixed rate."""
-    from dataclasses import replace
 
     case = load_case(examples_dir / "rw_wgr.json")
     kill = KillFluid.from_schema(case.dynamic_kill)
@@ -783,7 +782,7 @@ def test_annulus_fill_names_the_default_and_k_cem_is_a_deprecated_alias(examples
     drilling fluid: the kill fluid goes down the string and out at the intersection, so
     nothing returns and there is no circulation. 'cement' is the other choice. The rw-3
     name k_cem still loads, with a warning."""
-    from wellsim.cases.schema import Case, ReliefWell
+    from wellsim.cases.schema import Case
 
     base = load_case(examples_dir / "rw_wgr.json")
     kill = KillFluid.from_schema(base.dynamic_kill)

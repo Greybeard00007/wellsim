@@ -30,9 +30,14 @@ from __future__ import annotations
 import math
 import warnings
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from wellsim.core.pvt.base import RangeWarning
 from wellsim.core.constants import G_C
+
+if TYPE_CHECKING:  # annotations only; both modules import this one
+    from wellsim.core.pvt.base import PVTState
+    from wellsim.core.pvt.real_gas_thermo import ThermoState
 
 __all__ = [
     "AirIdealGas", "R_AIR", "M_AIR_LBM_LBMOL", "K_AIR", "SUTHERLAND_MU0_CP",
@@ -141,7 +146,7 @@ class AirIdealGas:
         it, and the hydrocarbon correlations that take a gravity must not be handed this."""
         return 1.0
 
-    def state(self, p: float, t: float, warm: bool = False) -> "PVTState":
+    def state(self, p: float, t: float, warm: bool = False) -> PVTState:
         """A :class:`PVTState` with Z = 1 exactly and NO reduced coordinates.
 
         ``tpr``, ``ppr``, ``rho_r`` and both DAK partials are left None on purpose: air has
@@ -161,7 +166,7 @@ class AirIdealGas:
             dp_drho_t=p / rho,
         )
 
-    def thermo(self, p: float, t: float, state: "PVTState | None" = None) -> "ThermoState":
+    def thermo(self, p: float, t: float, state: PVTState | None = None) -> ThermoState:
         """:class:`ThermoState` in closed form, molar units to match the DAK path.
 
             cp    = 7/2 R          diatomic ideal gas, Btu/(lbmol degR)

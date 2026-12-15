@@ -18,7 +18,8 @@ import warnings
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import ClassVar, Iterator
+from typing import ClassVar
+from collections.abc import Iterator
 from wellsim.core.constants import P_SC
 
 __all__ = [
@@ -174,7 +175,7 @@ class PVTModel(ABC):
         having a meaningful specific gravity, which is exactly the air case."""
         return M_AIR * self.gas_sg
 
-    def thermo(self, p: float, t: float, state: "PVTState | None" = None):
+    def thermo(self, p: float, t: float, state: PVTState | None = None):
         """:class:`~wellsim.core.pvt.real_gas_thermo.ThermoState` at (p, t): h, cp, cv,
         mu_jt, c_s, rho_p, rho_t.
 

@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import copy
 import math
 import warnings
 
@@ -22,7 +21,6 @@ from wellsim.core.pvt.heat_capacity import (
     R_BTU_LBMOL_R,
     SHOMATE,
     T_VALID_K,
-    _POLY,
     component_cp_j,
     component_h_j,
     cp0_mass,

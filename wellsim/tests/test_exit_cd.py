@@ -5,7 +5,6 @@ COMPUTED throughout; the Crane TP-410 orifice guidance quoted in the warning is 
 
 from __future__ import annotations
 
-import math
 import warnings
 
 import pytest
