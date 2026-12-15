@@ -73,8 +73,9 @@ from typing import TYPE_CHECKING, Any, Sequence
 from wellsim.core.exit import G_C
 from wellsim.core.friction import darcy_friction_factor, reynolds_number
 from wellsim.core.kill import KillFluid
-from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT_EXACT
+from wellsim.core.constants import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT_EXACT
 from wellsim.core.numerics import brent
+from wellsim.core.constants import FT3_PER_BBL, HHP_DIVISOR, P_EXIT_DEFAULT
 
 if TYPE_CHECKING:
     from wellsim.cases.schema import Case, ReliefWell
@@ -82,7 +83,7 @@ if TYPE_CHECKING:
 __all__ = [
     "Leg", "PumpPoint", "bit_nozzle_loss", "intersection_loss", "pump_pressure",
     "free_fall_rate", "pump_schedule", "relief_well_analysis",
-    "GAL_PER_BBL", "BIT_LOSS_CONSTANT", "HHP_CONSTANT", "DEFAULT_SURFACE_T_DEGF",
+    "GAL_PER_BBL", "BIT_LOSS_CONSTANT", "HHP_DIVISOR", "DEFAULT_SURFACE_T_DEGF",
     "ArrivalProfile", "dimensionless_time", "time_function", "relaxation_length",
     "kill_mass_rate_lbm_hr", "arrival_temperature", "ramey_arrival",
     "RAMEY_K_E_DEFAULT", "RAMEY_ALPHA_DEFAULT",
@@ -92,11 +93,9 @@ __all__ = [
 ]
 
 GAL_PER_BBL = 42.0
-_FT3_PER_BBL = 5.614583
 BIT_LOSS_CONSTANT = 12031.0  # dp = rho q^2 / (12031 TFA^2), rho ppg, q gpm, TFA in^2 (MEMORY)
-HHP_CONSTANT = 1714.0  # HHP = p psi x q gpm / 1714
 DEFAULT_SURFACE_T_DEGF = 60.0
-P_ATM_PSIA = 14.7  # the pump side discharges to atmosphere; the free-fall threshold
+P_ATM_PSIA = P_EXIT_DEFAULT  # 14.7; the pump side discharges to atmosphere; the free-fall threshold
 
 
 def _area_ft2(d_in: float) -> float:
@@ -187,7 +186,7 @@ def intersection_loss(k: float, rho_lbm_ft3: float, v_ft_s: float) -> float:
 
 def _legs(rw: "ReliefWell", kill: KillFluid, q_bpm: float) -> tuple[list[Leg], float, float, float]:
     """(legs, string friction psi, surface friction psi, hydrostatic psi)."""
-    q_ft3_s = q_bpm * _FT3_PER_BBL / 60.0
+    q_ft3_s = q_bpm * FT3_PER_BBL / 60.0
     legs: list[Leg] = []
     fric_string = fric_surface = hydrostatic = 0.0
     for i, line in enumerate(rw.surface_lines):
@@ -227,12 +226,12 @@ def pump_pressure(rw: "ReliefWell", kill: KillFluid, q_bpm: float, p_zinj: float
         dp_restriction = bit_nozzle_loss(kill.rho_ppg, q_gpm, r.bit_tfa)
     else:
         d_in = rw.string[-1].id
-        v = (q_bpm * _FT3_PER_BBL / 60.0) / _area_ft2(d_in)
+        v = (q_bpm * FT3_PER_BBL / 60.0) / _area_ft2(d_in)
         dp_restriction = intersection_loss(r.intersection_k, kill.rho, v)
     balance = p_zinj - hydrostatic + fric_string + fric_surface + dp_restriction
     on_vacuum = balance < P_ATM_PSIA
     p_psig = 0.0 if on_vacuum else balance - P_ATM_PSIA
-    hhp = p_psig * q_gpm / HHP_CONSTANT
+    hhp = p_psig * q_gpm / HHP_DIVISOR
     warnings: list[str] = []
     if on_vacuum:
         warnings.append(
@@ -427,7 +426,7 @@ def relaxation_length(w_lbm_hr: float, cp: float, f_t: float, k_e: float) -> flo
 
 
 def kill_mass_rate_lbm_hr(q_bpm: float, rho_lbm_ft3: float) -> float:
-    return q_bpm * _FT3_PER_BBL * rho_lbm_ft3 * _MIN_PER_HR
+    return q_bpm * FT3_PER_BBL * rho_lbm_ft3 * _MIN_PER_HR
 
 
 def _segment_outlet(t_in: float, t_g_in: float, b: float, length: float, a_relax: float) -> float:
@@ -767,7 +766,7 @@ def ramey_arrival_finite_u(case: "Case", kill: KillFluid, q_k_bpm: float) -> Arr
     f_t = time_function(t_d)
     cp = case.dynamic_kill.cp_k
     w = kill_mass_rate_lbm_hr(q_k_bpm, kill.rho)
-    q_ft3_s = q_k_bpm * _FT3_PER_BBL / 60.0
+    q_ft3_s = q_k_bpm * FT3_PER_BBL / 60.0
     pr = prandtl(cp, kill.mu, k_fluid)
 
     segments: list[SegmentThermal] = []

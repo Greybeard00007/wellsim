@@ -63,9 +63,10 @@ from wellsim.core.nodal import NodalResult, find_operating_point_pwf
 from wellsim.core.numerics import brent
 from wellsim.core.pvt.base import M_AIR, P_SC
 from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, T_REF, enthalpy
-from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT, PSI_PER_PPG_FT_EXACT
+from wellsim.core.constants import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT, PSI_PER_PPG_FT_EXACT
 from wellsim.core.vlp import two_phase as tp
 from wellsim.core.vlp.march import MarchResult
+from wellsim.core.constants import FT3_PER_BBL, LBM_PER_FT3_PER_PPG
 
 if TYPE_CHECKING:
     from wellsim.cases.schema import Case, DynamicKill
@@ -80,8 +81,6 @@ class KillSearchError(RuntimeError):
     (ks-2 proving check). The message carries both residuals."""
 
 
-_FT3_PER_BBL = 5.614583
-LBM_PER_FT3_PER_PPG = 7.480519480
 
 
 @dataclass(frozen=True)
@@ -118,7 +117,7 @@ class KillFluid:
 
 def kill_mass_rate(q_bpm: float, rho: float) -> float:
     """lbm/s from bbl/min at the kill-fluid density (lbm/ft3)."""
-    return q_bpm * _FT3_PER_BBL / 60.0 * rho
+    return q_bpm * FT3_PER_BBL / 60.0 * rho
 
 
 def mixed_liquid(liq_form: tp.LiquidProps | None, w_l: float, kill: KillFluid, w_k: float) -> tp.LiquidProps:
@@ -175,7 +174,7 @@ def _column_pressure(case: "Case", kill: KillFluid, md_inj: float, q_bpm: float)
     q_bpm: ambient + hydrostatic + Moody friction, segment by segment."""
     res = case.reservoir
     segments = flow_path_segments(case.well, case.flow_path, res.depth_md)
-    q_ft3 = q_bpm * _FT3_PER_BBL / 60.0
+    q_ft3 = q_bpm * FT3_PER_BBL / 60.0
     p = case.exit.ambient_pressure
     rows = []
     for seg in segments:

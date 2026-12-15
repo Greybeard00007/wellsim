@@ -63,7 +63,7 @@ def test_hand_check_vertical_string_open_ended(capsys):
     # independent arithmetic, written out here rather than called from the module
     d_ft = 4.778 / 12.0
     area = math.pi * 0.25 * d_ft ** 2
-    q_ft3_s = q_bpm * 5.614583 / 60.0
+    q_ft3_s = q_bpm * 5.614583333 / 60.0  # 42 x 231 / 1728
     v = q_ft3_s / area
     rho = WATER_PPG * LBM_PER_FT3_PER_PPG
     re = reynolds_number(rho, v, d_ft, 1.0)

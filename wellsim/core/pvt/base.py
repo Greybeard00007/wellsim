@@ -19,6 +19,7 @@ from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import ClassVar, Iterator
+from wellsim.core.constants import P_SC
 
 __all__ = [
     "RangeWarning",
@@ -37,7 +38,6 @@ __all__ = [
 R_PSIA_FT3 = 10.7316  # psia ft3 / (lbmol degR)
 M_AIR = 28.9647  # lbm/lbmol
 T_SC_R = 519.67  # 60 degF
-P_SC = 14.696  # psia
 RHO_WATER_SC = 62.368  # lbm/ft3, pure water at standard conditions (McCain)
 
 

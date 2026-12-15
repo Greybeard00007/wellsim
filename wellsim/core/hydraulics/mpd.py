@@ -51,13 +51,13 @@ from typing import Any, Callable
 
 from wellsim.core.hydraulics import surge
 from wellsim.core.numerics import brent
+from wellsim.core.constants import FT3_PER_BBL as BBL_FT3
 
 __all__ = ["analysis", "Context", "passes", "cap_design", "BBL_FT3", "SBP_TOL", "MARGIN_TOL"]
 
 K = surge.PSI_PER_PPG_FT  # EMW conversions (0.052)
 P_ATM = surge.P_ATM
 SBP_TOL = 1e-3  # psi
-BBL_FT3 = 5.614583333
 V_REL_TOL = 0.005
 MARGIN_TOL = 1e-6  # psi
 

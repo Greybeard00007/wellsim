@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 from wellsim.core.numerics import bracket_upward, brent
 from wellsim.core.pvt.base import M_AIR, P_SC, R_PSIA_FT3, T_SC_R
+from wellsim.core.constants import G_C
 
 if TYPE_CHECKING:
     from wellsim.core.pvt.base import PVTModel, PVTState
@@ -45,7 +46,6 @@ __all__ = [
     "is_gas_state",
 ]
 
-G_C = 32.174  # lbm ft / (lbf s2)
 
 
 def gas_mass_rate(q_mscfd: float, gas_sg: float) -> float:

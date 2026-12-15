@@ -64,6 +64,7 @@ from typing import Any, Callable, Sequence
 from wellsim.core.geometry import FlowSegment
 from wellsim.core.pvt.air import AirIdealGas
 from wellsim.core.vlp.two_phase import LiquidProps, two_phase_gradient
+from wellsim.core.constants import G_C
 
 __all__ = [
     "Row", "Point", "load_rows", "evaluate", "evaluate_all", "summarise",
@@ -85,7 +86,6 @@ WATER_SIGMA_DYNE_CM = 72.0
 WATER_CP_BTU_LBM_DEGF = 1.0    # MEMORY; enters only the energy row of the 2x2 system
 WATER_C_FT_S = 4900.0          # MEMORY; enters only the Wallis c_m diagnostic, not dp/dx
 ROUGHNESS_IN = {"PVC": 6.0e-5, "steel": 0.0018}
-G_C = 32.174
 M_S_TO_FT_S = 1.0 / 0.3048
 KPA_M_TO_PSI_FT = 0.1450377 * 0.3048  # kPa -> psi, then per m -> per ft
 

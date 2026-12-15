@@ -38,11 +38,11 @@ from typing import Any
 import numpy as np
 
 from wellsim.core.hydraulics.rheology import HerschelBulkley, fit_api, fit_least_squares
-from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3
+from wellsim.core.constants import MUD_PSI_FT_PER_LBM_FT3
+from wellsim.core.constants import LBM_PER_FT3_PER_PPG as LBM_FT3_PER_PPG
 
 __all__ = ["MudState", "mud_state", "LBM_FT3_PER_PPG"]
 
-LBM_FT3_PER_PPG = 7.480519480
 RHO_WATER_SC = 62.368
 N_GRID = 400
 

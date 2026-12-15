@@ -31,10 +31,10 @@ from dataclasses import dataclass
 
 from wellsim.core.hydraulics import laminar as L
 from wellsim.core.hydraulics.rheology import HerschelBulkley
+from wellsim.core.constants import G_C
 
 __all__ = ["FlowState", "annulus", "pipe", "G_C", "critical_re"]
 
-G_C = 32.174
 
 
 @dataclass(frozen=True)

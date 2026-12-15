@@ -9,7 +9,7 @@ a black-oil well. It carries stock-tank rates and splits them at every (p, T):
     kill      w_k (optional, above an injection point), Q_k = w_k / rho_k
 
 with m_scf the gas mass per scf (Z = 1 at standard conditions, as ``exit.gas_mass_rate``),
-m_od the dead-oil mass per stb (62.368 gamma_o x 5.614583) and m_ws the brine mass per stb.
+m_od the dead-oil mass per stb (62.368 gamma_o x 5.614583333) and m_ws the brine mass per stb.
 Mass is conserved exactly: the gas leaving solution is the gas the free phase gains.
 
 Liquid (COMPUTED, owner decisions 1 and 4): oil, water and kill fluid are ONE liquid for the
@@ -53,10 +53,10 @@ from wellsim.core.exit import G_C
 from wellsim.core.pvt.base import M_AIR, P_SC, R_PSIA_FT3, RHO_WATER_SC, T_SC_R, rankine
 from wellsim.core.pvt.black_oil import WATER_CP, baker_swerdloff_oil, baker_swerdloff_water, emulsion_viscosity
 from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, T_REF, entropy_from_state
+from wellsim.core.constants import FT3_PER_BBL as STB_FT3
 
 __all__ = ["BlackOilStream", "STB_FT3", "gas_mass_per_scf", "DEFAULT_C_L_FT_S"]
 
-STB_FT3 = 5.614583
 DEFAULT_C_L_FT_S = 4900.0
 _DAY = 86400.0
 _REL_DP = 1e-4

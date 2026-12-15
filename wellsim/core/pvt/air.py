@@ -32,6 +32,7 @@ import warnings
 from dataclasses import dataclass
 
 from wellsim.core.pvt.base import RangeWarning
+from wellsim.core.constants import G_C
 
 __all__ = [
     "AirIdealGas", "R_AIR", "M_AIR_LBM_LBMOL", "K_AIR", "SUTHERLAND_MU0_CP",
@@ -44,7 +45,6 @@ M_AIR_LBM_LBMOL = 28.9647           # lbm/lbmol, standard dry air (MEMORY)
 R_UNIVERSAL = 1545.3489             # ft lbf/(lbmol degR) (MEMORY)
 R_AIR = R_UNIVERSAL / M_AIR_LBM_LBMOL   # 53.3533 ft lbf/(lbm degR)
 K_AIR = 1.4                          # cp/cv, diatomic ideal gas (MEMORY)
-G_C = 32.174                         # lbm ft/(lbf s2)
 
 SUTHERLAND_MU0_CP = 1.716e-5 * 1000.0   # 1 Pa s = 1000 cp -> 0.01716 cp
 SUTHERLAND_T0_R = 273.15 * 1.8          # 491.67 degR

@@ -22,7 +22,10 @@ TWO_ROOT = (74.06147895002204, 3999.7297699113624, 185438.65694978897, 2941.4316
 # junction at its 0.2 F / 0.5 psi stopping rule, was under-converged by 1.1e-3 relative
 # (the same junction converged to 1e-7 F gives 27.428757) and is superseded. Rule
 # (CLAUDE.md): evaluations pinned at 1e-6, searched results at the search tolerance.
-KILL_RESIDUAL_27 = (-112.105173291764, 4871.564508407357)  # g(q_k = 27.0 bbl/min) psi, pwf of the minimum; 1e-6
+KILL_RESIDUAL_27 = (-112.10495227178035, 4871.564508407357)  # g(q_k = 27.0 bbl/min) psi, pwf of the minimum; 1e-6
+# N1 (15 Dec 2026): re-pinned when the kill path's ft3/bbl went from the truncated 5.614583 to the
+# shared 5.614583333 (core/constants.py). The previous g, -112.105173291764, moved 2.0e-6 relative;
+# the pwf is unchanged to the last digit.
 # ks-2 (22 Sep 2026): re-pinned after the kill search was fixed. The previous pin,
 # 27.426611518379403 bbl/min, is SUPERSEDED because the well was still flowing there: the
 # residual minimum at that rate is -54.021 psi. The old search accepted it because its

@@ -37,14 +37,12 @@ from typing import Any
 from wellsim.core.hydraulics import flow
 from wellsim.core.hydraulics.rheology import HerschelBulkley, fit_api, fit_least_squares
 from wellsim.core.numerics import brent
-from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT
+from wellsim.core.constants import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT
+from wellsim.core.constants import GPM_PER_FT3S, LBM_PER_FT3_PER_PPG as LBM_FT3_PER_PPG, P_ATM
 
 __all__ = ["Interval", "Geometry", "build_geometry", "mud_model", "profile", "max_speed", "schedule",
            "PSI_PER_PPG_FT", "GPM_PER_FT3S"]
 
-GPM_PER_FT3S = 448.8311688
-LBM_FT3_PER_PPG = 7.480519480
-P_ATM = 14.696
 V_MAX = 20.0  # ft/s peak pipe speed searched (1,200 ft/min)
 
 

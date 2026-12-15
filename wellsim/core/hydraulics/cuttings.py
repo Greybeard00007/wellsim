@@ -27,10 +27,10 @@ import math
 from dataclasses import dataclass
 
 from wellsim.core.hydraulics.rheology import HerschelBulkley
+from wellsim.core.constants import G_C
 
 __all__ = ["slip_velocity", "SlipResult", "suspension_number", "BERIS_Y"]
 
-G = 32.174
 BERIS_Y = 0.048
 
 
@@ -58,9 +58,9 @@ def slip_velocity(hb: HerschelBulkley, rho_m: float, rho_c: float, d_in: float) 
     def mismatch(v):
         gam = v / d
         mu = hb.stress(gam) / 100.0 / gam  # lbf s/ft2
-        re = rho_m * v * d / (mu * G)
+        re = rho_m * v * d / (mu * G_C)
         cd = _cd(re)
-        return v - math.sqrt(4.0 * G * d * drho / (3.0 * cd * rho_m)), re, cd, mu
+        return v - math.sqrt(4.0 * G_C * d * drho / (3.0 * cd * rho_m)), re, cd, mu
 
     lo, hi = 1e-8, 50.0
     if mismatch(lo)[0] >= 0.0:

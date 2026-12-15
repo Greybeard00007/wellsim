@@ -54,11 +54,11 @@ from wellsim.core.hydraulics import surge
 from wellsim.core.hydraulics.mud_pvt import mud_state
 from wellsim.core.numerics import brent
 from wellsim.core.pvt.dry_gas import DryGasPVT
-from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT
+from wellsim.core.constants import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT
+from wellsim.core.constants import FT3_PER_BBL
 
 __all__ = ["KickModel", "kick_tolerance", "tolerance_vs_intensity", "tolerance_vs_depth", "REL_TOL", "N_SWEEP"]
 
-FT3_PER_BBL = 5.614583333
 REL_TOL = 0.002  # on the kick mass, relative to the answer
 N_SWEEP = 40  # uniform bubble-bottom positions between the bit and the shallowest check point
 DS_MAX = 250.0  # ft MD per gas integration step (midpoint rule; the gas gradient is nearly constant)
