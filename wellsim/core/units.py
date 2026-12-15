@@ -54,7 +54,22 @@ __all__ = [
     "from_internal",
     "parse_quantity",
     "coerce",
+    "PSI_PER_PPG_FT",
+    "PSI_PER_PPG_FT_EXACT",
+    "MUD_PSI_FT_PER_LBM_FT3",
 ]
+
+# Hydrostatic gradient per ppg (audit S1, owner's decision 2026-12-15). Every figure in ppg
+# converts to psi with 0.052, the rig-standard kill-sheet constant: EMWs (LOT/FIT, pore and
+# fracture gradients, kick intensity, ECD/EMW read-outs, margins) and the hydrostatic of a
+# drilling-mud or kill-fluid column, so a hand calc on a kill sheet reproduces the result.
+# Mud and kill-fluid columns are integrated from density in lbm/ft3 (mass, PVT and friction stay
+# on the exact 7.480519480 lbm/ft3 per ppg); their gravity term is rho * MUD_PSI_FT_PER_LBM_FT3,
+# i.e. rho / 143.86 in place of rho / 144. Gas, formation-liquid and multiphase production
+# columns are not mud weights and keep the physical rho / 144 (PSI_PER_PPG_FT_EXACT per ppg).
+PSI_PER_PPG_FT = 0.052
+PSI_PER_PPG_FT_EXACT = 7.480519480 / 144.0
+MUD_PSI_FT_PER_LBM_FT3 = PSI_PER_PPG_FT / 7.480519480
 
 
 class UnitError(ValueError):

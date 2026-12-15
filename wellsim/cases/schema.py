@@ -11,6 +11,7 @@ from typing import Annotated, Literal, Optional, Union
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from wellsim.core.units import PSI_PER_PPG_FT
 from wellsim.cases.quantities import (
     Compressibility,
     Diameter,
@@ -373,8 +374,8 @@ def _check_tiling(sections, name: str, start: float = 0.0) -> None:
 class FormationStrength(WellsimModel):
     """M4-4: formation strength at the casing shoe, exactly one form, no default. The
     leak-off / formation-integrity result as an equivalent mud weight (ppg), or the fracture
-    pressure at the shoe directly (psia). Converted at the shoe TVD with the exact
-    rho TVD / 144 basis (not 0.052), as the relief-well hydrostatic is."""
+    pressure at the shoe directly (psia). Converted at the shoe TVD with 0.052 psi/ft
+    per ppg, the constant a LOT/FIT EMW is reported with (core/units.py, audit S1)."""
     lot_emw: Optional[Annotated[MudWeight, Field(gt=0)]] = Field(
         default=None, description="LOT/FIT equivalent mud weight at the shoe, ppg"
     )
@@ -412,14 +413,14 @@ class Well(WellsimModel):
 
     def fracture_pressure_at_shoe(self) -> Optional[float]:
         """psia, from formation_strength at the shoe TVD; None when either is missing.
-        EMW uses rho TVD / 144 with 1 ppg = 7.480519480 lbm/ft3 (exact), plus 14.696 psi:
+        EMW uses 0.052 psi/ft per ppg (core/units.py), plus 14.696 psi:
         an EMW is a gauge quantity (surface at atmospheric) and the march pressures are psia."""
         fs, md = self.formation_strength, self.shoe_md
         if fs is None or md is None:
             return None
         if fs.fracture_pressure is not None:
             return float(fs.fracture_pressure)
-        return 14.696 + fs.lot_emw * LBM_PER_FT3_PER_PPG * self.md_to_tvd(md) / 144.0
+        return 14.696 + fs.lot_emw * PSI_PER_PPG_FT * self.md_to_tvd(md)
 
     def md_to_tvd(self, md: float) -> float:
         """TVD at a measured depth. Vertical well: identity. A survey with inclinations: along the

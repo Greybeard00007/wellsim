@@ -256,8 +256,8 @@ off unless a relief_well block is present). String sections are (md, tvd) statio
 survey's own pair, so a deviated string gets hydrostatic from the drop and friction from
 the measured length; surface lines are horizontal. Restriction is exactly one of bit TFA
 (dp = rho q^2 / (12031 TFA^2), MEMORY) or an intersection K (K rho v^2 / (2 g_c) at the
-string ID); no default. Hydrostatic uses the exact rho TVD / 144, the Blount-Soeiinah
-basis, not 0.052 (0.10% apart; the hand check prints both). p_pump rises monotonically
+string ID); no default. Hydrostatic uses 0.052 rho_k TVD, the Blount-Soeiinah and
+static-hold basis (audit S1; the exact rho TVD / 144 is 0.10% lower and the hand check prints both). p_pump rises monotonically
 with q, so one rate puts the balance at atmospheric: below it the string is on vacuum and
 a negative pump pressure is never reported as a number, only as a diagnostic beside the
 free-fall rate. rw_wgr (on corrected rates, ks-2): q_k_min 26.7735 bbl/min, p_zinj

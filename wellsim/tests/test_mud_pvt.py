@@ -47,7 +47,7 @@ def test_compressible_column_closed_form(hpht):
     assert ms.table_fit["c"] == pytest.approx(c, rel=1e-9)
     rho0 = rho0_ppg * LBM_FT3_PER_PPG
     for z in (5000.0, 12000.0, 18000.0):
-        exact = 14.696 - math.log(1.0 - c * rho0 * z / 144.0) / c
+        exact = 14.696 - math.log(1.0 - c * rho0 * z * 0.052 / 7.480519480) / c  # g_m on the 0.052 basis (S1)
         assert ms.static_pressure(z, 14.696) == pytest.approx(exact, rel=1e-9)
 
 
@@ -80,7 +80,7 @@ def test_constant_mode_is_the_old_arithmetic(examples_dir):
     c = load_case(examples_dir / "drilling_trip.yaml")
     ms = mud_state(c.drilling, c.well)
     assert ms.constant
-    assert ms.static_pressure(12000.0, 14.696) == 14.696 + 12.5 * LBM_FT3_PER_PPG * 12000.0 / 144.0
+    assert ms.static_pressure(12000.0, 14.696) == pytest.approx(14.696 + 0.052 * 12.5 * 12000.0, rel=1e-12)  # 0.052 basis (S1)
 
 
 def test_rheology_interpolates_in_temperature(hpht):

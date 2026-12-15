@@ -109,12 +109,30 @@ def test_blount_soeiinah_hand_check(examples_dir, capsys):
             total = 14.7 + sum(s["dp_hydrostatic_psi"] + s["dp_friction_psi"] for s in bs["segments"])
             assert total == pytest.approx(8000.0, abs=1e-3)
             # hand values (COMPUTED, Colebrook at eps 0.0018 in casing / 0.05 in open hole):
-            # 72.15 bbl/min, casing 8.681 in: v 16.43 ft/s, Re 882,000, f 0.0149, 448 psi;
-            # open hole 6 in: v 34.38 ft/s, Re 1,276,000, f 0.0357, 1,330 psi
-            assert bs["q_bpm"] == pytest.approx(72.15, abs=0.05)
+            # hydrostatic on the 0.052 basis (audit S1): 0.052 x 10 x 10,000 = 5,200 psi casing,
+            # 0.052 x 10 x 1,950 = 1,014 psi open hole; the friction makes up the rest of 8,000 psia:
+            # 72.02 bbl/min, casing 8.681 in: v 16.40 ft/s, Re 880,000, f 0.0149, 446 psi;
+            # open hole 6 in: v 34.32 ft/s, Re 1,274,000, f 0.0357, 1,325 psi
+            assert bs["q_bpm"] == pytest.approx(72.02, abs=0.05)
+            # S1: the static hold and the Blount-Soeiinah column at rest are one quantity
+            assert bs["p_static_psia"] == pytest.approx(st["p_sandface_static_psia"], rel=1e-12)
             seg = bs["segments"]
-            assert seg[0]["re"] == pytest.approx(881867, rel=1e-3) and seg[0]["f"] == pytest.approx(0.01487, abs=1e-4)
-            assert seg[1]["dp_friction_psi"] == pytest.approx(1329.8, abs=1.0)
+            assert seg[0]["re"] == pytest.approx(880313, rel=1e-3) and seg[0]["f"] == pytest.approx(0.01487, abs=1e-4)
+            assert seg[1]["dp_friction_psi"] == pytest.approx(1325.1, abs=1.0)
+
+
+def test_static_hold_flags_a_pass_that_depends_on_0052(examples_dir):
+    """S1: a static hold that passes on 0.052 but fails on the exact 0.0519481 is flagged
+    (ok True, ok_exact False). COMPUTED: dry_gas_vertical, p_r 5,511 psia, p_exit 14.7, TVD
+    11,482.94 ft; the 0.052 balance weight is 5,496.3 / (0.052 x 11,482.94) = 9.2048 ppg."""
+    base = load_case(examples_dir / "dry_gas_vertical.yaml")
+    tvd = base.well.md_to_tvd(base.reservoir.depth_md)
+    rho = (base.reservoir.pressure - base.exit.ambient_pressure) / (0.052 * tvd) + 1e-4
+    case = with_kill(base, rho, find_min_rate=False)
+    st = km.static_hold(case, km.KillFluid.from_schema(case.dynamic_kill))
+    assert st["ok"] and 0.0 < st["margin_psi"] < 0.1
+    assert not st["ok_exact"]
+    assert st["margin_exact_psi"] == pytest.approx(st["margin_psi"] - (0.052 - 7.480519480 / 144.0) * rho * tvd, rel=1e-9)
 
 
 def test_static_hold_absolute_basis_agrees_with_blount_soeiinah(wgr_case, capsys):

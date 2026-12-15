@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from wellsim.core.units import PSI_PER_PPG_FT
 from wellsim.ui import views as V
 from wellsim.ui.state import case_key
 
@@ -81,7 +82,7 @@ deep = max(pts, key=lambda p: p["md"])
 shoe = min(pts, key=lambda p: abs(p["md"] - (case.well.shoe_md or 0.0)))
 st_deep = max(steady.points, key=lambda p: p["md"])
 dyn = deep["max_dp_psi"] if op != "pull" else deep["min_dp_psi"]
-static_p = deep["emw"][0] * 0.051948 * deep["tvd"] + 14.696  # t = 0: the column at rest
+static_p = deep["emw"][0] * PSI_PER_PPG_FT * deep["tvd"] + 14.696  # t = 0: the column at rest
 stdy_dp = st_deep["p_psia"] - static_p
 over = (dyn / stdy_dp - 1.0) if stdy_dp else float("nan")
 extreme_emw = deep["min_emw"] if op == "pull" else deep["max_emw"]

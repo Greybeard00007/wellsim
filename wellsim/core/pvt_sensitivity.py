@@ -28,17 +28,18 @@ import math
 import time
 from typing import Any
 
+from wellsim.core.units import PSI_PER_PPG_FT
+
 __all__ = ["run", "SHOE_CRITERION", "static_hold_mud_weight_ppg", "format_report"]
 
 SHOE_CRITERION = 0.25
-LBM_PER_FT3_PER_PPG = 7.480519480
 
 
 def static_hold_mud_weight_ppg(case) -> float:
     """Mud weight whose column from the exit to the sandface TVD exactly balances p_r,
-    exact basis: (p_r - p_exit) 144 / (TVD 7.4805...)."""
+    on the 0.052 basis (core/units.py, audit S1): (p_r - p_exit) / (0.052 TVD)."""
     tvd = case.well.md_to_tvd(case.reservoir.depth_md)
-    return (case.reservoir.pressure - case.exit.ambient_pressure) * 144.0 / (tvd * LBM_PER_FT3_PER_PPG)
+    return (case.reservoir.pressure - case.exit.ambient_pressure) / (PSI_PER_PPG_FT * tvd)
 
 
 def _variant(case, **fluid_or_corr):
