@@ -53,6 +53,16 @@ def make_stream_factory(case, pvt):
     return stream_of, warns, rsw_in
 
 
+# Black oil is shipped before its validation gate. Every black-oil result carries this
+# first, so it cannot be read as validated like the gas paths (G1, G2). Remove it only
+# when gate G3 passes and the PVT hand checks in docs/PROVENANCE.md are done.
+BLACK_OIL_UNVALIDATED = (
+    "UNVALIDATED: black oil has not passed its validation gate (G3 not run), and the Standing and "
+    "Vasquez-Beggs PVT values it depends on still need hand checks (docs/PROVENANCE.md). Treat these "
+    "results as indicative only; the gas and gas-water paths are the validated ones."
+)
+
+
 def solve_black_oil(case, pvt, notes: list[str], warnings: list[str], t0: float):
     from wellsim.core.solver import Result
 
@@ -60,6 +70,7 @@ def solve_black_oil(case, pvt, notes: list[str], warnings: list[str], t0: float)
     p_amb = case.exit.ambient_pressure
     if tm.model != "adiabatic" or case.exit.k_override is not None:
         raise NotImplementedError("the black-oil solve (M4) needs temperature.model 'adiabatic' without k_override")
+    warnings.insert(0, BLACK_OIL_UNVALIDATED)
     ipr = build_oil_ipr(case, pvt)
     stream_of, s_warns, rsw_in = make_stream_factory(case, pvt)
     for w in list(pvt.assumptions) + s_warns:

@@ -292,3 +292,16 @@ def test_pvt_sensitivity_full(kill_case):
     assert rep["verdict"]["evaluable"]
     assert all(r["flowing"] for r in rep["rows"])
     assert all(len(line) <= 80 for line in ps.format_report(rep).splitlines())
+
+
+def test_every_black_oil_result_says_it_is_unvalidated(examples_dir):
+    """G3 has not run and the PVT hand checks are open, so a black-oil result must lead
+    with that, and a gas result must not carry it. COMPUTED: behaviour check."""
+    from wellsim.core.solver import solve
+    from wellsim.core.solver_black_oil import BLACK_OIL_UNVALIDATED
+
+    oil = solve(load_case(examples_dir / "black_oil_annulus_kill.yaml"))
+    gas = solve(load_case(examples_dir / "dry_gas_vertical.yaml"))
+    assert oil.warnings[0] == BLACK_OIL_UNVALIDATED
+    assert "G3 not run" in BLACK_OIL_UNVALIDATED
+    assert BLACK_OIL_UNVALIDATED not in gas.warnings

@@ -871,3 +871,21 @@ def test_k_annulus_over_its_plausible_range(examples_dir, capsys):
           f"against a 1% tolerance")
     print("  VERDICT: k_annulus is not resolvable by this model over its plausible range,")
     print("  so it comes OFF the hand-check list.")
+
+
+@pytest.mark.slow
+def test_geothermal_bound_runs_and_brackets_the_reported_rate(examples_dir, capsys):
+    """geothermal_bound: true is a documented schema option, and nothing outside Monte
+    Carlo (which forces it off) ever turned it on, so a NameError in its warm start went
+    unnoticed. The fully equilibrated fluid is the hottest case, so its kill rate must be
+    at least the reported one."""
+    case = load_case(examples_dir / "rw_wgr.json")
+    case = case.model_copy(update={"relief_well": case.relief_well.model_copy(update={"geothermal_bound": True})})
+    result = solve(case)
+    geo = result.kill["relief_well"]["temperature"]["geothermal_bound"]
+    q_reported = result.kill["q_k_min"]["q_k_min_bpm"]
+
+    assert geo["q_k_min_bpm"] is not None
+    assert geo["q_k_min_bpm"] >= q_reported
+    print(f"\ngeothermal bound: T {geo['t_inject_degf']:.1f} degF, q_k {geo['q_k_min_bpm']:.4f} "
+          f"bbl/min against the reported {q_reported:.4f}")
