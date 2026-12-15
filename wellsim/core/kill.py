@@ -42,7 +42,9 @@ Reported with every kill rate:
     Static hold on an absolute basis: p_exit + 0.052 rho_k TVD_res against p_r (psia),
     margin in psi; when it fails the result carries the warning "dynamically dead only".
     The Blount-Soeiinah column at rest is the same quantity (the exit pressure plus the
-    exact hydrostatic), so the two verdicts agree in sign.
+    kill-fluid hydrostatic on the same 0.052 basis), so the two verdicts agree in sign. The
+    margin on the exact physical basis (0.0519481) is reported too, and kill_analysis warns
+    when a pass depends on 0.052.
 """
 
 from __future__ import annotations
@@ -61,6 +63,7 @@ from wellsim.core.nodal import NodalResult, find_operating_point_pwf
 from wellsim.core.numerics import brent
 from wellsim.core.pvt.base import M_AIR, P_SC
 from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, T_REF, enthalpy
+from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT, PSI_PER_PPG_FT_EXACT
 from wellsim.core.vlp import two_phase as tp
 from wellsim.core.vlp.march import MarchResult
 
@@ -77,7 +80,6 @@ class KillSearchError(RuntimeError):
     (ks-2 proving check). The message carries both residuals."""
 
 
-PSI_PER_PPG_FT = 0.052  # owner's hydrostatic constant (0.0519 exact from 7.4805 lbm/ft3 per ppg / 144)
 _FT3_PER_BBL = 5.614583
 LBM_PER_FT3_PER_PPG = 7.480519480
 
@@ -155,15 +157,17 @@ def injection_md(case: "Case", z_inj_tvd: float | None) -> float:
 
 def static_hold(case: "Case", kill: KillFluid) -> dict[str, Any]:
     """Absolute basis (M3 closeout): p_exit + 0.052 rho_k TVD_res against p_r (psia), with
-    p_exit the case exit pressure, so a subsea exit counts. Margin in psi."""
+    p_exit the case exit pressure, so a subsea exit counts. Margin in psi. The margin on the
+    exact basis (0.0519481) is carried too, so a pass that depends on 0.052 is flagged."""
     tvd = case.well.md_to_tvd(case.reservoir.depth_md)
     p_exit = case.exit.ambient_pressure
     p_hyd = PSI_PER_PPG_FT * kill.rho_ppg * tvd
     p_sandface = p_exit + p_hyd
     margin = p_sandface - case.reservoir.pressure
+    margin_exact = p_exit + PSI_PER_PPG_FT_EXACT * kill.rho_ppg * tvd - case.reservoir.pressure
     return {"rho_k_ppg": kill.rho_ppg, "tvd_ft": tvd, "p_exit_psia": p_exit, "p_hydrostatic_psi": p_hyd,
             "p_sandface_static_psia": p_sandface, "p_res_psia": case.reservoir.pressure,
-            "margin_psi": margin, "ok": margin >= 0.0}
+            "margin_psi": margin, "ok": margin >= 0.0, "margin_exact_psi": margin_exact, "ok_exact": margin_exact >= 0.0}
 
 
 def _column_pressure(case: "Case", kill: KillFluid, md_inj: float, q_bpm: float) -> tuple[float, list[dict]]:
@@ -183,7 +187,7 @@ def _column_pressure(case: "Case", kill: KillFluid, md_inj: float, q_bpm: float)
         v = q_ft3 / seg.area
         re = reynolds_number(kill.rho, v, seg.d_ft, kill.mu) if v > 0.0 else 0.0
         f = darcy_friction_factor(re, seg.rel_rough) if re > 0.0 else 0.0
-        dp_hyd = kill.rho * tvd / 144.0
+        dp_hyd = kill.rho * tvd * MUD_PSI_FT_PER_LBM_FT3
         dp_fric = f * kill.rho * v * v / (2.0 * G_C * seg.d_ft) / 144.0 * length
         p += dp_hyd + dp_fric
         rows.append({"conduit": seg.conduit, "length_ft": length, "tvd_ft": tvd, "v_ft_s": v, "re": re, "f": f,
@@ -682,6 +686,11 @@ def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float
             f"{st['p_sandface_static_psia']:.0f} psia against p_r {st['p_res_psia']:.0f} psia "
             f"(margin {st['margin_psi']:.0f} psi): dynamically dead only"
         )
+    elif not st["ok_exact"]:
+        warnings.append(
+            f"static hold passes on 0.052 (margin {st['margin_psi']:.1f} psi) but fails on the exact hydrostatic "
+            f"(0.0519481, margin {st['margin_exact_psi']:.1f} psi): treat as dynamically dead only"
+        )
     bs = blount_soeiinah(case, kill, md_inj)
     out: dict[str, Any] = {
         "rho_k_ppg": kill.rho_ppg, "mu_k_cp": kill.mu, "z_inj_tvd_ft": case.well.md_to_tvd(md_inj), "md_inj_ft": md_inj,
@@ -952,7 +961,7 @@ def shoe_report(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_form
     """M4-4 (docs/M4-design.md): the pressure at the casing shoe during the kill against the
     fracture pressure there. Two states: DYNAMIC, the blowing well's own pressure at the
     shoe at q_k_min (residual minimiser, one extra minimum and one outflow call), and STATIC,
-    the kill-fluid column after the kill (p_exit + rho_k TVD_shoe / 144, exact basis). The
+    the kill-fluid column after the kill (p_exit + 0.052 rho_k TVD_shoe). The
     shoe is the bottom of the deepest casing section; no shoe or no formation strength omits
     the comparison with a warning, never a default."""
     from wellsim.core.vlp.march import pressure_at
@@ -969,11 +978,11 @@ def shoe_report(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_form
         )
         return None
     tvd_shoe = case.well.md_to_tvd(md_shoe)
-    p_static = case.exit.ambient_pressure + kill.rho * tvd_shoe / 144.0
+    p_static = case.exit.ambient_pressure + kill.rho * tvd_shoe * MUD_PSI_FT_PER_LBM_FT3
     rep: dict[str, Any] = {
         "md_shoe_ft": md_shoe, "tvd_shoe_ft": tvd_shoe, "p_fracture_psia": p_frac,
         "p_static_kill_column_psia": p_static, "static_margin_psi": p_frac - p_static,
-        "basis": "fracture from formation_strength at the shoe TVD; static column p_exit + rho_k TVD/144",
+        "basis": "fracture from formation_strength at the shoe TVD; static column p_exit + 0.052 rho_k TVD",
     }
     q_k = (kill_out.get("q_k_min") or {}).get("q_k_min_bpm")
     got = kill_profile_at(case, pvt, ipr, kill, q_k, md_inj, liq_form) if q_k else None

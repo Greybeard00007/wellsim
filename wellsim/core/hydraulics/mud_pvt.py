@@ -23,9 +23,10 @@ measured range, warned). With one set the rheology is held at its test temperatu
 OVERSTATES friction downhole, which is the conservative side for swab, surge and ECD alike, and
 the result says so. Pressure effects on rheology are not modelled (warned for oil-based mud).
 
-Hydrostatic pressure: dp/dz = rho(p, T(z)) / 144 integrated down the TVD by RK4 on a fixed
-grid (COMPUTED; checked against the closed form for a constant-compressibility liquid,
-p = p_0 - ln(1 - c rho_0 z / 144) / c).
+Hydrostatic pressure: dp/dz = rho(p, T(z)) g_m integrated down the TVD by RK4 on a fixed grid,
+g_m = 0.052 / 7.480519480 psi/ft per lbm/ft3 (the 0.052 kill-sheet basis, core/units.py, audit
+S1; the physical value is 1/144). COMPUTED; checked against the closed form for a
+constant-compressibility liquid, p = p_0 - ln(1 - c rho_0 g_m z) / c.
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from typing import Any
 import numpy as np
 
 from wellsim.core.hydraulics.rheology import HerschelBulkley, fit_api, fit_least_squares
+from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3
 
 __all__ = ["MudState", "mud_state", "LBM_FT3_PER_PPG"]
 
@@ -106,9 +108,9 @@ class MudState:
         return self.rheo[-1][1]
 
     def static_pressure(self, tvd: float, p_surface: float) -> float:
-        """psia at ``tvd`` in a static column from ``p_surface``: RK4 on dp/dz = rho(p, T(z))/144."""
+        """psia at ``tvd`` in a static column from ``p_surface``: RK4 on dp/dz = rho(p, T(z)) g_m (0.052 basis)."""
         if self.mode == "constant":
-            return p_surface + self.rho_ref * tvd / 144.0
+            return p_surface + self.rho_ref * tvd * MUD_PSI_FT_PER_LBM_FT3
         if self._grid is None or self._grid[2] != p_surface:
             zmax = self.tvd_bottom if self.tvd_bottom else 30000.0
             z = np.linspace(0.0, zmax * 1.05, N_GRID + 1)
@@ -116,18 +118,18 @@ class MudState:
             p[0] = p_surface
             for i in range(N_GRID):
                 h = z[i + 1] - z[i]
-                f = lambda zz, pp: self.density(pp, self.temperature(zz)) / 144.0  # noqa: E731
+                f = lambda zz, pp: self.density(pp, self.temperature(zz)) * MUD_PSI_FT_PER_LBM_FT3  # noqa: E731
                 k1 = f(z[i], p[i])
                 k2 = f(z[i] + h / 2, p[i] + h * k1 / 2)
                 k3 = f(z[i] + h / 2, p[i] + h * k2 / 2)
                 k4 = f(z[i] + h, p[i] + h * k3)
                 p[i + 1] = p[i] + h * (k1 + 2 * k2 + 2 * k3 + k4) / 6.0
-            dp = np.array([self.density(pp, self.temperature(zz)) / 144.0 for zz, pp in zip(z, p)])
+            dp = np.array([self.density(pp, self.temperature(zz)) * MUD_PSI_FT_PER_LBM_FT3 for zz, pp in zip(z, p)])
             self._grid = (z, p, p_surface, dp)
         z, p, _, dp = self._grid
         if tvd > z[-1]:
-            return float(p[-1] + self.density(p[-1], self.temperature(tvd)) * (tvd - z[-1]) / 144.0)
-        # cubic Hermite between RK4 nodes with the exact gradient rho/144 at each node, so the lookup
+            return float(p[-1] + self.density(p[-1], self.temperature(tvd)) * (tvd - z[-1]) * MUD_PSI_FT_PER_LBM_FT3)
+        # cubic Hermite between RK4 nodes with the exact gradient rho g_m at each node, so the lookup
         # is as accurate as the integration (linear interpolation alone was 1e-7 relative)
         i = int(min(max(np.searchsorted(z, tvd) - 1, 0), len(z) - 2))
         h = z[i + 1] - z[i]

@@ -218,8 +218,8 @@ def test_formation_strength_exactly_one(kill_case):
 def test_shoe_and_fracture_pressure(kill_case):
     w = kill_case.well
     assert w.shoe_md == 8500.0  # the bottom of the deepest casing section
-    # COMPUTED: 14.696 + 14.5 ppg x 7.480519480 lbm/ft3/ppg x 8500 ft / 144
-    assert w.fracture_pressure_at_shoe() == pytest.approx(14.696 + 14.5 * 7.480519480 * 8500.0 / 144.0, rel=1e-12)
+    # COMPUTED: 14.696 + 0.052 x 14.5 ppg x 8500 ft (the 0.052 basis, audit S1)
+    assert w.fracture_pressure_at_shoe() == pytest.approx(14.696 + 0.052 * 14.5 * 8500.0, rel=1e-12)
     d = kill_case.model_dump()
     d["well"]["formation_strength"] = {"fracture_pressure": 6000.0}
     assert Case.model_validate(d).well.fracture_pressure_at_shoe() == 6000.0
@@ -242,7 +242,7 @@ def test_black_oil_kill_example(kill_case):
     shoe = k["shoe"]
     assert shoe["md_shoe_ft"] == 8500.0 and shoe["ok"]
     # COMPUTED: the static kill column at the shoe on the exact basis
-    assert shoe["p_static_kill_column_psia"] == pytest.approx(14.7 + 12.5 * 7.480519480 * 8500.0 / 144.0, rel=1e-12)
+    assert shoe["p_static_kill_column_psia"] == pytest.approx(14.7 + 0.052 * 12.5 * 8500.0, rel=1e-12)
     assert shoe["p_dynamic_psia"] < shoe["p_fracture_psia"]
 
 

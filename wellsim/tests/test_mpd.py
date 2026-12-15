@@ -1,5 +1,5 @@
 """Q7: managed pressure drilling (surface back pressure). Every expected value is COMPUTED: a hand
-calculation from the hydrostatic definition (EMW psi = 0.051948 ppg ft, exact 7.480519480/144), an
+calculation from the hydrostatic definition (EMW psi = 0.052 ppg ft, core/units.py), an
 identity between the MPD result and the D3 steady profile it is built on, or a proven search bracket.
 No published MPD worked example with reproducible inputs was found (see PROVENANCE.md, Q7)."""
 
@@ -12,7 +12,7 @@ from wellsim.core.hydraulics import gel as G
 from wellsim.core.hydraulics import mpd, surge
 
 EX = Path(__file__).resolve().parents[1] / "cases" / "examples"
-K = 7.480519480 / 144.0
+K = 0.052  # psi/ft per ppg, core/units.py (audit S1)
 
 
 @pytest.fixture(scope="module")

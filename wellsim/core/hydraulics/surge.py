@@ -11,14 +11,14 @@ Model (COMPUTED from continuity, plus the D2 gradients):
   Q_ann(z) = -V_p A_od(z) - Q_rel. Q_rel is fixed by equal pressure at the bit through both
   paths (both open to atmosphere at surface): sum of annulus friction = sum of bore friction
   plus the bit-nozzle loss rho q^2 / (12031 TFA^2) (gpm, ppg; MEMORY, the form rw-1 uses).
-- Pressure at depth z in the annulus: p(z) = p_surface + rho TVD(z)/144 + sum of G L / 144
+- Pressure at depth z in the annulus: p(z) = p_surface + rho TVD(z) x 0.052/7.4805 (0.052 basis) + sum of G L / 144
   over the annulus above z. Below the bit there is no string and no flow: hydrostatic from the
   bit. Each string component's body and tool-joint lengths are taken in proportion (tool-joint
   length / joint length) over every interval, which is the same pressure drop as alternating
   segments.
 - Limits: over the WHOLE open hole (shoe to TD), p(z) >= p_pore(z) + swab margin (pulling) and
-  p(z) <= p_frac(z) - surge margin (running or pumping). EMW is gauge: p = p_atm + 0.051948 EMW
-  TVD (exact 7.480519480 / 144). The window is linear in TVD between stations; outside the
+  p(z) <= p_frac(z) - surge margin (running or pumping). EMW is gauge: p = p_atm + 0.052 EMW
+  TVD (the rig-standard constant EMWs are defined with; core/units.py). The window is linear in TVD between stations; outside the
   stations it is held at the end value and warned.
 - The trip schedule finds, at each bit depth, the largest PEAK pipe speed that keeps every
   open-hole point inside its limit (the margin is monotone in speed; bisection to 0.5%), and
@@ -37,11 +37,11 @@ from typing import Any
 from wellsim.core.hydraulics import flow
 from wellsim.core.hydraulics.rheology import HerschelBulkley, fit_api, fit_least_squares
 from wellsim.core.numerics import brent
+from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT
 
 __all__ = ["Interval", "Geometry", "build_geometry", "mud_model", "profile", "max_speed", "schedule",
            "PSI_PER_PPG_FT", "GPM_PER_FT3S"]
 
-PSI_PER_PPG_FT = 7.480519480 / 144.0
 GPM_PER_FT3S = 448.8311688
 LBM_FT3_PER_PPG = 7.480519480
 P_ATM = 14.696
@@ -333,11 +333,11 @@ def profile(well, drilling, hb: HerschelBulkley, geom: Geometry, vp: float, q_pu
     for md in (points_md if points_md is not None else check_points(well, drilling)):
         tvd = well.md_to_tvd(md)
         if props is None:
-            p = tr.surface_pressure + rho * tvd / 144.0 + friction_above(min(md, geom.bit_md))
+            p = tr.surface_pressure + rho * tvd * MUD_PSI_FT_PER_LBM_FT3 + friction_above(min(md, geom.bit_md))
         else:
             p = ms.static_pressure(tvd, tr.surface_pressure) + friction_above(min(md, geom.bit_md))
         if cuttings is not None and cuttings[1] > 0.0:
-            p += cuttings[0] * cuttings[1] * min(tvd, well.md_to_tvd(geom.bit_md)) / 144.0
+            p += cuttings[0] * cuttings[1] * min(tvd, well.md_to_tvd(geom.bit_md)) * MUD_PSI_FT_PER_LBM_FT3
         if ecd_add_ppg:
             p += PSI_PER_PPG_FT * ecd_add_ppg * tvd
         pore, frac = _window(drilling, tvd, warns)

@@ -69,7 +69,7 @@ def test_hand_check_vertical_string_open_ended(capsys):
     re = reynolds_number(rho, v, d_ft, 1.0)
     f = darcy_friction_factor(re, STEEL_ROUGHNESS_IN / 4.778)
     dp_fric = f * rho * v * v / (2.0 * 32.174 * d_ft) / 144.0 * 10000.0
-    dp_hyd = rho * 10000.0 / 144.0
+    dp_hyd = PSI_PER_PPG_FT * WATER_PPG * 10000.0  # 0.052 basis (core/units.py, audit S1)
     dp_k = 1.0 * rho * v * v / (2.0 * 32.174) / 144.0
     expected = p_zinj - dp_hyd + dp_fric + dp_k
 
@@ -96,9 +96,8 @@ def test_hand_check_vertical_string_open_ended(capsys):
     print(f"  relative roughness  {STEEL_ROUGHNESS_IN / 4.778:12.3e}")
     print(f"  Moody f             {f:12.6f}")
     print(f"  friction dp         {dp_fric:12.2f} psi  = f rho v2 / (2 gc d) / 144 x 10,000 ft")
-    print(f"  hydrostatic dp      {dp_hyd:12.2f} psi  = rho x 10,000 / 144 (exact basis)")
-    print(f"     0.052 rule       {PSI_PER_PPG_FT * WATER_PPG * 10000.0:12.2f} psi  "
-          f"(rule of thumb, not used)")
+    print(f"  hydrostatic dp      {dp_hyd:12.2f} psi  = 0.052 x 8.33 x 10,000 (kill-sheet basis)")
+    print(f"     exact rho/144    {rho * 10000.0 / 144.0:12.2f} psi  (physical basis, not used)")
     print(f"  restriction dp      {dp_k:12.2f} psi  = K rho v2 / (2 gc) / 144, K = 1.0")
     print(f"  p_pump balance      {point.p_pump_balance_psia:12.2f} psia")
     print(f"  p_pump reported     {point.p_pump_psig:12.2f} psig   on vacuum: {point.on_vacuum}")

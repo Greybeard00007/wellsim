@@ -14,7 +14,7 @@ from wellsim.core import kick_tolerance as K
 from wellsim.core.pvt.dry_gas import DryGasPVT
 
 EX = Path(__file__).resolve().parents[1] / "cases" / "examples"
-KPPG = 7.480519480 / 144.0
+KPPG = 0.052  # psi/ft per ppg, core/units.py (audit S1)
 
 
 @pytest.fixture(scope="module")

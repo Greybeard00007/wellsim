@@ -3,6 +3,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from wellsim.core.units import PSI_PER_PPG_FT
+
 from wellsim.ui import views as V
 
 st.title("Well design", anchor=False)
@@ -144,7 +146,7 @@ with right:
                 p_ = ms.static_pressure(t_, dr.trip.surface_pressure)
                 mrows.append({"TVD, ft": t_, "Value": ms.density(p_, T) / LBM_FT3_PER_PPG, "Quantity": "Local density, ppg"})
                 if t_ > 0:
-                    mrows.append({"TVD, ft": t_, "Value": (p_ - 14.696) / (0.051948 * t_),
+                    mrows.append({"TVD, ft": t_, "Value": (p_ - 14.696) / (PSI_PER_PPG_FT * t_),
                                   "Quantity": "Static column EMW (ESD), ppg"})
             mdf = pd.DataFrame(mrows)
             st.markdown("**Mud downhole** (static column)")

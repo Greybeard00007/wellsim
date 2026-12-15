@@ -4,7 +4,7 @@ Definition (the industry single-bubble method, written out here from first princ
 a gas influx of mass m is taken at the bit with the formation ``intensity`` ppg EMW above the static
 mud column there,
 
-    p_bh = p_static_mud(TVD_bit) + 0.051948 KI TVD_bit,
+    p_bh = p_static_mud(TVD_bit) + 0.052 KI TVD_bit,
 
 the well is shut in, and the gas is circulated out holding the bottomhole pressure at p_bh (the
 driller's method, first circulation: the mud below the gas is the original mud). Kick tolerance is
@@ -23,7 +23,7 @@ Model:
   minus the string, tool joints averaged by length), so the gas is long beside the BHA and short
   beside the drillpipe; the hydrostatic of a column is its TVD extent, so gas in a horizontal
   section costs no hydrostatic at all.
-- Mud: the downhole density of Q2 (constant, compositional or lab table), dp/dTVD = rho(p, T)/144,
+- Mud: the downhole density of Q2 (constant, compositional or lab table), dp/dTVD = rho(p, T) x 0.052/7.4805 (the 0.052 basis, core/units.py),
   at the pressure the column actually sees (elevated beside and above the gas).
 - Annular friction while circulating is NOT added: with the choke holding the bottomhole pressure,
   friction between the bit and a point lowers the pressure at that point, so leaving it out
@@ -54,10 +54,10 @@ from wellsim.core.hydraulics import surge
 from wellsim.core.hydraulics.mud_pvt import mud_state
 from wellsim.core.numerics import brent
 from wellsim.core.pvt.dry_gas import DryGasPVT
+from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT
 
 __all__ = ["KickModel", "kick_tolerance", "tolerance_vs_intensity", "tolerance_vs_depth", "REL_TOL", "N_SWEEP"]
 
-PSI_PER_PPG_FT = 7.480519480 / 144.0
 FT3_PER_BBL = 5.614583333
 REL_TOL = 0.002  # on the kick mass, relative to the answer
 N_SWEEP = 40  # uniform bubble-bottom positions between the bit and the shallowest check point
@@ -147,13 +147,13 @@ class KickModel:
     def mud(self, p0: float, z0: float, z1: float) -> float:
         """psia at TVD z1 in a static mud column that has p0 at TVD z0 (either direction)."""
         if self.ms.mode == "constant":
-            return p0 + self.ms.rho_ref * (z1 - z0) / 144.0
+            return p0 + self.ms.rho_ref * (z1 - z0) * MUD_PSI_FT_PER_LBM_FT3
         n = max(1, math.ceil(abs(z1 - z0) / MUD_STEP))
         h = (z1 - z0) / n
         p, z = p0, z0
 
         def f(zz, pp):
-            return self.ms.density(pp, self.temperature(zz)) / 144.0
+            return self.ms.density(pp, self.temperature(zz)) * MUD_PSI_FT_PER_LBM_FT3
 
         for _ in range(n):
             k1 = f(z, p)

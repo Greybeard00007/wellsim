@@ -54,7 +54,7 @@ from wellsim.core.numerics import brent
 
 __all__ = ["analysis", "Context", "passes", "cap_design", "BBL_FT3", "SBP_TOL", "MARGIN_TOL"]
 
-K = surge.PSI_PER_PPG_FT
+K = surge.PSI_PER_PPG_FT  # EMW conversions (0.052)
 P_ATM = surge.P_ATM
 SBP_TOL = 1e-3  # psi
 BBL_FT3 = 5.614583333
@@ -261,7 +261,7 @@ def cap_design(ctx: Context, spot_md: float, dp_req: float, dp_max: float, cap_d
     ann = _segments_annulus(well, geom)
     bore = [(iv.top, iv.bottom, math.pi * iv.id ** 2 / 4.0 / 144.0) for iv in geom.intervals]
     hole = _segments_hole(well)
-    kd = K * d_rho
+    kd = K * d_rho  # cap minus mud, ppg, on the 0.052 basis
     tvd = well.md_to_tvd
 
     def state(h_in: float, fill: str) -> dict[str, Any]:

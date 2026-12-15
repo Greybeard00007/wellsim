@@ -11,10 +11,10 @@ The balance
     minimiser), never recomputed from a separate model of the blowing well. Everything
     else is single-phase Newtonian kill fluid through the existing Colebrook routine.
 
-    Hydrostatic uses the exact rho_k TVD / 144, the same basis as the Blount-Soeiinah
-    column in ``kill._column_pressure``, not the 0.052 rule of thumb that
-    ``kill.static_hold`` uses; the two differ by 0.1% and the hand-check test prints both
-    so there is no ambiguity about which one a hand calculation should match. Surface
+    Hydrostatic uses 0.052 rho_k TVD (core/units.py, audit S1), the same basis as the
+    Blount-Soeiinah column in ``kill._column_pressure`` and ``kill.static_hold``, so a
+    kill-sheet hand calculation matches it; the note also gives the exact physical
+    rho TVD / 144 figure, 0.1% lower. Surface
     lines are horizontal: they carry friction and no hydrostatic.
 
 Restriction
@@ -72,7 +72,8 @@ from typing import TYPE_CHECKING, Any, Sequence
 
 from wellsim.core.exit import G_C
 from wellsim.core.friction import darcy_friction_factor, reynolds_number
-from wellsim.core.kill import LBM_PER_FT3_PER_PPG, PSI_PER_PPG_FT, KillFluid
+from wellsim.core.kill import KillFluid
+from wellsim.core.units import MUD_PSI_FT_PER_LBM_FT3, PSI_PER_PPG_FT_EXACT
 from wellsim.core.numerics import brent
 
 if TYPE_CHECKING:
@@ -208,7 +209,7 @@ def _legs(rw: "ReliefWell", kill: KillFluid, q_bpm: float) -> tuple[list[Leg], f
         re = reynolds_number(kill.rho, v, d_ft, kill.mu) if v > 0.0 else 0.0
         f = darcy_friction_factor(re, sec.roughness / sec.id) if re > 0.0 else 0.0
         dp = f * kill.rho * v * v / (2.0 * G_C * d_ft) / 144.0 * length
-        dp_hyd = kill.rho * drop / 144.0
+        dp_hyd = kill.rho * drop * MUD_PSI_FT_PER_LBM_FT3
         fric_string += dp
         hydrostatic += dp_hyd
         legs.append(Leg(f"string {i + 1}", length, drop, sec.id, v, re, f, dp, dp_hyd))
@@ -372,11 +373,11 @@ def relief_well_analysis(case: "Case", kill: KillFluid, q_k_min: float | None,
         )
     if not rw.surface_lines:
         notes.append("no surface lines given: the pumps are taken to be at the wellhead")
-    hyd_thumb = PSI_PER_PPG_FT * kill.rho_ppg * rw.bottom_tvd
+    hyd_exact = PSI_PER_PPG_FT_EXACT * kill.rho_ppg * rw.bottom_tvd
     notes.append(
-        f"hydrostatic {at_kill.dp_hydrostatic_psi:,.1f} psi on the exact rho TVD / 144 basis (the "
-        f"Blount-Soeiinah column's basis); the 0.052 rule of thumb gives {hyd_thumb:,.1f} psi, "
-        f"{abs(hyd_thumb - at_kill.dp_hydrostatic_psi) / at_kill.dp_hydrostatic_psi:.2%} different"
+        f"hydrostatic {at_kill.dp_hydrostatic_psi:,.1f} psi on the 0.052 basis (the Blount-Soeiinah "
+        f"column's and the kill sheet's); the exact physical rho TVD / 144 gives {hyd_exact:,.1f} psi, "
+        f"{abs(hyd_exact - at_kill.dp_hydrostatic_psi) / at_kill.dp_hydrostatic_psi:.2%} different"
         if at_kill.dp_hydrostatic_psi > 0.0 else
         "zero-length string: no hydrostatic and no friction, so the balance is p_zinj plus the restriction loss"
     )
