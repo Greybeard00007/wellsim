@@ -33,7 +33,7 @@ def kill_fluid(rho_ppg: float, mu_cp: float = 1.0) -> KillFluid:
     return KillFluid(rho_ppg * LBM_PER_FT3_PER_PPG, mu_cp, 1.0, 30.0, 4900.0)
 
 
-def relief_well(**kw) -> "rwm.ReliefWell":
+def relief_well(**kw) -> rwm.ReliefWell:
     """A ReliefWell built straight from the schema, with no case around it."""
     from wellsim.cases.schema import ReliefWell
 

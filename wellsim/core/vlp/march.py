@@ -179,9 +179,9 @@ class _Trace:
 
 
 def march(
-    pvt: "PVTModel",
-    segments: list["FlowSegment"],
-    temperature: "LinearTemperature",
+    pvt: PVTModel,
+    segments: list[FlowSegment],
+    temperature: LinearTemperature,
     w: float,
     p_start: float,
     md_start: float,

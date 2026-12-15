@@ -12,7 +12,6 @@ from __future__ import annotations
 import io
 import re
 from dataclasses import dataclass, field
-from typing import Union
 
 from wellsim.reports import style as S
 
@@ -70,7 +69,7 @@ class SignOff:
     roles: list[str]
 
 
-Block = Union[Para, Bullets, Steps, Table, Image, ImageRow, Callout, SignOff]
+Block = Para | Bullets | Steps | Table | Image | ImageRow | Callout | SignOff
 
 
 @dataclass

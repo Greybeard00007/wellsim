@@ -38,7 +38,7 @@ class LinearTemperature:
         return "linear"
 
 
-def make_temperature(case: "Case") -> LinearTemperature:
+def make_temperature(case: Case) -> LinearTemperature:
     # The prescribed linear profile is what 'profile' (alias 'linear') uses; the solver also
     # builds it when k_override forces the pre-3b path on an 'adiabatic' case.
     tm = case.temperature

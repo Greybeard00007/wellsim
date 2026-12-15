@@ -98,7 +98,7 @@ class KillFluid:
     carries into the mixing balance, not the column or the friction."""
 
     @classmethod
-    def from_schema(cls, dk: "DynamicKill") -> "KillFluid":
+    def from_schema(cls, dk: DynamicKill) -> KillFluid:
         sigma, w1 = dk.sigma_or_default()
         c, w2 = dk.c_or_default()
         return cls(dk.rho_k * LBM_PER_FT3_PER_PPG, dk.mu_k, dk.cp_k, sigma, c, tuple(w for w in (w1, w2) if w))
@@ -133,7 +133,7 @@ def mixed_liquid(liq_form: tp.LiquidProps | None, w_l: float, kill: KillFluid, w
     )
 
 
-def injection_md(case: "Case", z_inj_tvd: float | None) -> float:
+def injection_md(case: Case, z_inj_tvd: float | None) -> float:
     """Measured depth of the injection point from its TVD (bisection on the survey);
     None means the sandface."""
     res = case.reservoir
@@ -154,7 +154,7 @@ def injection_md(case: "Case", z_inj_tvd: float | None) -> float:
     return 0.5 * (lo + hi)
 
 
-def static_hold(case: "Case", kill: KillFluid) -> dict[str, Any]:
+def static_hold(case: Case, kill: KillFluid) -> dict[str, Any]:
     """Absolute basis (M3 closeout): p_exit + 0.052 rho_k TVD_res against p_r (psia), with
     p_exit the case exit pressure, so a subsea exit counts. Margin in psi. The margin on the
     exact basis (0.0519481) is carried too, so a pass that depends on 0.052 is flagged."""
@@ -169,7 +169,7 @@ def static_hold(case: "Case", kill: KillFluid) -> dict[str, Any]:
             "margin_psi": margin, "ok": margin >= 0.0, "margin_exact_psi": margin_exact, "ok_exact": margin_exact >= 0.0}
 
 
-def _column_pressure(case: "Case", kill: KillFluid, md_inj: float, q_bpm: float) -> tuple[float, list[dict]]:
+def _column_pressure(case: Case, kill: KillFluid, md_inj: float, q_bpm: float) -> tuple[float, list[dict]]:
     """Sandface pressure of the single-phase kill column from the exit to md_inj at rate
     q_bpm: ambient + hydrostatic + Moody friction, segment by segment."""
     res = case.reservoir
@@ -194,7 +194,7 @@ def _column_pressure(case: "Case", kill: KillFluid, md_inj: float, q_bpm: float)
     return p, rows
 
 
-def blount_soeiinah(case: "Case", kill: KillFluid, md_inj: float, q_hi: float = 1000.0) -> dict[str, Any]:
+def blount_soeiinah(case: Case, kill: KillFluid, md_inj: float, q_hi: float = 1000.0) -> dict[str, Any]:
     """Kill rate (bbl/min) at which the single-phase kill column from z_inj to the exit
     gives p_r at the sandface (MEMORY attribution: Blount and Soeiinah 1981). Zero when
     the static column already exceeds p_r. The column below z_inj is the formation liquid
@@ -238,7 +238,7 @@ def _concat_profiles(a: MarchResult, b: MarchResult) -> MarchResult:
     )
 
 
-def _static_below(case: "Case", pvt, liq_form: tp.LiquidProps | None, p_inj: float, t_inj: float,
+def _static_below(case: Case, pvt, liq_form: tp.LiquidProps | None, p_inj: float, t_inj: float,
                   md_inj: float) -> float:
     """Sandface pressure below z_inj with no formation flow: a static column of the
     formation liquid if the case has one, else a static gas column at reservoir
@@ -261,7 +261,7 @@ def _static_below(case: "Case", pvt, liq_form: tp.LiquidProps | None, p_inj: flo
     return p
 
 
-def outflow_with_kill(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, kill: KillFluid, w_k: float,
+def outflow_with_kill(case: Case, pvt, q_gas_mscfd: float, w_liquid: float, kill: KillFluid, w_k: float,
                       md_inj: float, liq_form: tp.LiquidProps | None, t_tol: float = 0.2,
                       p_inj_guess: float | None = None) -> tp.Outflow:
     """Exit state and sandface pressure with w_k (lbm/s) of kill fluid injected at md_inj.
@@ -350,12 +350,12 @@ def outflow_with_kill(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, ki
 
 # --- nodal with injection, kill rate search ---------------------------------------------------------
 
-def _formation_liquid_rate(case: "Case", pwf: float, q_g: float) -> float:
+def _formation_liquid_rate(case: Case, pwf: float, q_g: float) -> float:
     li = case.liquid_inflow
     return 0.0 if li is None else li.liquid_rate(pwf, q_g, case.reservoir.pressure)
 
 
-def kill_nodal(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
+def kill_nodal(case: Case, pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
                liq_form: tp.LiquidProps | None, *, n_scan: int | None = None, derivatives: bool = False,
                outflows: dict | None = None, scan_only: bool = False) -> NodalResult:
     """Nodal solve with q_k_bpm of kill fluid injected at md_inj. ``scan_only`` skips the
@@ -390,7 +390,7 @@ def killed(nodal: NodalResult) -> bool:
     return not nodal.intersections
 
 
-def _residual_fn(case: "Case", pvt, ipr, kill: KillFluid, w_k: float, md_inj: float,
+def _residual_fn(case: Case, pvt, ipr, kill: KillFluid, w_k: float, md_inj: float,
                  liq_form: tp.LiquidProps | None, counter: list):
     """f(pwf) = pwf_vlp(q_g(pwf), q_l(pwf); w_k) - pwf, +inf where not evaluable."""
     res = case.reservoir
@@ -445,7 +445,7 @@ def _warm_bracket(f, p_start: float, p_amb: float, p_res: float, half_frac: floa
         half *= 2.0
 
 
-def residual_minimum(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
+def residual_minimum(case: Case, pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
                      liq_form: tp.LiquidProps | None, *, n_scan: int = 8, counter: list | None = None,
                      golden_iters: int = 6, p_start: float | None = None) -> tuple[float, float]:
     """g(q_k) = min over pwf of the outflow-minus-inflow residual, and the pwf where it sits:
@@ -495,7 +495,7 @@ def residual_minimum(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md
     return best, best_p
 
 
-def min_kill_rate(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_form: tp.LiquidProps | None, *,
+def min_kill_rate(case: Case, pvt, ipr, kill: KillFluid, md_inj: float, liq_form: tp.LiquidProps | None, *,
                   q_start: float | None = None, q_max: float = 200.0, rel_tol: float = 0.01,
                   n_scan_search: int = 8, want_z_inj_state: bool = False) -> dict[str, Any]:
     """Smallest injection rate (bbl/min) at which the well is dead: the root in q_k of
@@ -632,7 +632,7 @@ def _prove_kill_rate(g, q_k: float, rel_tol: float) -> None:
         )
 
 
-def z_inj_state(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
+def z_inj_state(case: Case, pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
                 liq_form: tp.LiquidProps | None, *, p_start: float | None = None,
                 counter: list | None = None) -> dict[str, Any] | None:
     """The blowing well's own state (p, T) at z_inj at the kill condition (rw-1).
@@ -670,7 +670,7 @@ def z_inj_state(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj:
     }
 
 
-def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float | None = None) -> dict[str, Any]:
+def kill_analysis(case: Case, pvt, ipr, *, search: bool = True, q_start: float | None = None) -> dict[str, Any]:
     """Static hold, Blount-Soeiinah rate, q_k_min and (if dynamic_kill.rate_bpm is given)
     the nodal solve at that rate. Never reports a kill rate without the static-hold line."""
     dk = case.dynamic_kill
@@ -750,7 +750,7 @@ def kill_analysis(case: "Case", pvt, ipr, *, search: bool = True, q_start: float
     return out
 
 
-def _arrival_temperature_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
+def _arrival_temperature_runs(case: Case, pvt, ipr, kill: KillFluid, md_inj: float,
                               liq_form: tp.LiquidProps | None, q_seed: float | None,
                               warnings: list[str]):
     """rw-2 first half: the surface-temperature (lower-bound) kill run, then the Ramey
@@ -801,7 +801,7 @@ def _arrival_temperature_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: f
     return report, _replace(kill, t_inject=arrival.t_arrival_degf), q_cold
 
 
-def _close_arrival_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
+def _close_arrival_runs(case: Case, pvt, ipr, kill: KillFluid, md_inj: float,
                         liq_form: tp.LiquidProps | None, out: dict[str, Any],
                         temperature: dict[str, Any], warnings: list[str]) -> None:
     """rw-2 second half: label the headline run, recompute the arrival temperature at the
@@ -904,14 +904,14 @@ def _close_arrival_runs(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float,
         }
 
 
-def geothermal_at(case: "Case", t_surface: float, tvd: float) -> float:
+def geothermal_at(case: Case, t_surface: float, tvd: float) -> float:
     """Geothermal temperature at ``tvd``, linear from ``t_surface`` at surface to the
     reservoir temperature at the datum: the same profile `core/inverse.geothermal` uses."""
     datum = case.reservoir.datum_tvd
     return t_surface + (case.reservoir.temperature - t_surface) * tvd / datum
 
 
-def kill_sweep(case: "Case", pvt, ipr, rho_values, **kw) -> list[dict[str, Any]]:
+def kill_sweep(case: Case, pvt, ipr, rho_values, **kw) -> list[dict[str, Any]]:
     """q_k_min and the Blount-Soeiinah rate over kill-fluid densities (ppg); each row starts
     its bracket from the previous row's q_k_min (q_k_min falls with rho_k)."""
     from wellsim.cases.schema import Case
@@ -934,7 +934,7 @@ def kill_sweep(case: "Case", pvt, ipr, rho_values, **kw) -> list[dict[str, Any]]
 
 # --- M4-4: shoe pressure during the kill against fracture pressure --------------------------------
 
-def kill_profile_at(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
+def kill_profile_at(case: Case, pvt, ipr, kill: KillFluid, q_k_bpm: float, md_inj: float,
                     liq_form: tp.LiquidProps | None):
     """(outflow, pwf) at the kill condition: the residual minimiser at q_k (the state the
     relief-well hydraulics already use, rw-1). None when not evaluable."""
@@ -955,7 +955,7 @@ def kill_profile_at(case: "Case", pvt, ipr, kill: KillFluid, q_k_bpm: float, md_
     return out, p_min
 
 
-def shoe_report(case: "Case", pvt, ipr, kill: KillFluid, md_inj: float, liq_form: tp.LiquidProps | None,
+def shoe_report(case: Case, pvt, ipr, kill: KillFluid, md_inj: float, liq_form: tp.LiquidProps | None,
                 kill_out: dict[str, Any], warnings: list[str]) -> dict[str, Any] | None:
     """M4-4 (docs/M4-design.md): the pressure at the casing shoe during the kill against the
     fracture pressure there. Two states: DYNAMIC, the blowing well's own pressure at the

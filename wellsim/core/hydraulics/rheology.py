@@ -44,11 +44,11 @@ class HerschelBulkley:
             raise ValueError(f"unphysical Herschel-Bulkley parameters tau_y {self.tau_y}, K {self.k}, n {self.n}")
 
     @classmethod
-    def newtonian(cls, mu_cp: float) -> "HerschelBulkley":
+    def newtonian(cls, mu_cp: float) -> HerschelBulkley:
         return cls(0.0, mu_cp * CP_TO_LBF_S_PER_100FT2, 1.0, "newtonian")
 
     @classmethod
-    def bingham(cls, pv_cp: float, yp: float) -> "HerschelBulkley":
+    def bingham(cls, pv_cp: float, yp: float) -> HerschelBulkley:
         """PV in cp, YP in lbf/100 ft2."""
         return cls(yp, pv_cp * CP_TO_LBF_S_PER_100FT2, 1.0, "bingham")
 

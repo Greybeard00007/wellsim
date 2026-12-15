@@ -108,7 +108,7 @@ class AdiabaticGradient:
         return 1.0 - self.det
 
 
-def gas_gradient_adiabatic(pvt: "PVTModel", p: float, t: float, w: float, seg: "FlowSegment") -> AdiabaticGradient:
+def gas_gradient_adiabatic(pvt: PVTModel, p: float, t: float, w: float, seg: FlowSegment) -> AdiabaticGradient:
     """Adiabatic momentum-energy gradient terms at (p, t) for mass rate ``w`` (lbm/s)."""
     st = pvt.state(p, t, True) if isinstance(pvt, DryGasPVT) else pvt.state(p, t)  # warm DAK start
     th = thermo_from_state(pvt, st)
@@ -150,7 +150,7 @@ def gas_gradient_adiabatic(pvt: "PVTModel", p: float, t: float, w: float, seg: "
 
 
 def gas_gradient(
-    pvt: "PVTModel", p: float, t: float, w: float, seg: "FlowSegment", k: float | None = None
+    pvt: PVTModel, p: float, t: float, w: float, seg: FlowSegment, k: float | None = None
 ) -> GasGradient:
     """Gradient terms at (p, t) for mass rate ``w`` (lbm/s) in segment ``seg``. ``k`` None
     means the PVT model's ideal-gas cp0/cv0 at ``t``."""

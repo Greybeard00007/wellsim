@@ -341,7 +341,7 @@ FALLBACKS = {"count": 0}  # perf step 3: how often the closed form failed and th
 _RAMP_REGIMES = ("bubbly", "slug", "churn")
 
 
-def _closed_form_alpha(ctx: "_Ctx", v_sg: float, v_m: float, w_logistic: list, regimes: list) -> float | None:
+def _closed_form_alpha(ctx: _Ctx, v_sg: float, v_m: float, w_logistic: list, regimes: list) -> float | None:
     """alpha_g on the ramp piece that holds it, or None (perf step 3, COMPUTED)."""
     bounds = [1.0] + list(w_logistic) + [0.0]
     w_ramp = w_disp = w_ann = c0 = 0.0
@@ -384,7 +384,7 @@ def _closed_form_alpha(ctx: "_Ctx", v_sg: float, v_m: float, w_logistic: list, r
     return None
 
 
-def _fixed_point_alpha(ctx: "_Ctx", v_sg: float, v_sl: float, v_m: float, blended) -> tuple[float, int]:
+def _fixed_point_alpha(ctx: _Ctx, v_sg: float, v_sl: float, v_m: float, blended) -> tuple[float, int]:
     """The M3-1d damped, bracketed fixed point with the Newton polish (now the fallback).
     The residual alpha - g(alpha) is increasing in alpha (v_d is non-decreasing in alpha),
     so its sign brackets the root; a damped step that leaves the bracket is replaced by

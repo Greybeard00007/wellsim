@@ -24,7 +24,8 @@ speed are inside every limit (the proof is a simulation, not the extrapolation).
 from __future__ import annotations
 
 import math
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import numpy as np
 

@@ -160,7 +160,7 @@ class ThermoState:
     rho_t: float
 
 
-def thermo_from_state(pvt, st, t_ref: float = T_REF) -> "ThermoState":
+def thermo_from_state(pvt, st, t_ref: float = T_REF) -> ThermoState:
     """All departure-based properties from an existing PVT state (no extra Z solve)."""
     from wellsim.core.exit import G_C
 

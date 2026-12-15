@@ -44,7 +44,8 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from wellsim.cases.schema import Case
 from wellsim.core.numerics import brent

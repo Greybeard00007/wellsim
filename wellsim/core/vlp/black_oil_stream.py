@@ -144,7 +144,7 @@ class BlackOilStream:
 
     # -- the split -------------------------------------------------------------------
 
-    def with_kill(self, kill: KillComponent | None) -> "BlackOilStream":
+    def with_kill(self, kill: KillComponent | None) -> BlackOilStream:
         return BlackOilStream(self.pvt, self.q_o, self.q_w, self.rp, self.rsw_in, self.c_l, kill, self.warnings)
 
     @property

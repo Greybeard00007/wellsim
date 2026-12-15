@@ -146,7 +146,7 @@ class LiquidProps:
     warnings: tuple[str, ...] = ()
 
     @classmethod
-    def from_schema(cls, liquid: "Liquid") -> "LiquidProps":
+    def from_schema(cls, liquid: Liquid) -> LiquidProps:
         sigma, w1 = liquid.sigma_or_default()
         c_l, w2 = liquid.c_l_or_default()
         return cls(liquid.rho_l_lbm_ft3, liquid.mu_l, liquid.cp_l, sigma, c_l, tuple(w for w in (w1, w2) if w))
@@ -180,7 +180,7 @@ class Geometry:
         return math.degrees(math.asin(min(1.0, max(0.0, self.sin_theta))))
 
 
-def geometry_of(seg: "FlowSegment") -> Geometry:
+def geometry_of(seg: FlowSegment) -> Geometry:
     return Geometry(seg.area, seg.d_hyd, seg.d_o, seg.d_i, seg.sin_theta, seg.rel_rough, seg.conduit)
 
 
@@ -348,7 +348,7 @@ class TwoPhaseGradient:
 
 
 def two_phase_gradient(pvt, liq: LiquidProps, p: float, t: float, w_g: float, w_l: float,
-                       seg: "FlowSegment", closure=None) -> TwoPhaseGradient:
+                       seg: FlowSegment, closure=None) -> TwoPhaseGradient:
     """``closure`` is forwarded to :func:`mixture_state`, which has always taken one; it is
     exposed here (g2-4) so the G2 gate can run its Beggs-Brill cross-check through this
     function instead of reimplementing the gradient around a different closure."""
@@ -646,7 +646,7 @@ class Outflow:
         return self.profile.p_end if self.profile is not None and self.profile.ok else None
 
 
-def _gas_outflow(case: "Case", pvt, q_gas, segments, a_exit, a_exit_geom, cd, restricted_exit, d_exit_in,
+def _gas_outflow(case: Case, pvt, q_gas, segments, a_exit, a_exit_geom, cd, restricted_exit, d_exit_in,
                  p_in) -> Outflow:
     """The solver's gas branch, unchanged (M3-2 hand-off)."""
     from dataclasses import replace
@@ -701,7 +701,7 @@ def _gas_outflow(case: "Case", pvt, q_gas, segments, a_exit, a_exit_geom, cd, re
     return out
 
 
-def march_leg(case: "Case", pvt, liq: LiquidProps, w_g: float, w_l: float, p_start: float, t_start: float,
+def march_leg(case: Case, pvt, liq: LiquidProps, w_g: float, w_l: float, p_start: float, t_start: float,
               md_start: float, md_end: float) -> MarchResult:
     """A two-phase march from a known state (M3-4: the leg below an injection point)."""
     from wellsim.core.geometry import flow_path_segments
@@ -716,7 +716,7 @@ def march_leg(case: "Case", pvt, liq: LiquidProps, w_g: float, w_l: float, p_sta
     )
 
 
-def outflow_profile(case: "Case", pvt, q_gas_mscfd: float, w_liquid: float, *, p_in: float | None = None,
+def outflow_profile(case: Case, pvt, q_gas_mscfd: float, w_liquid: float, *, p_in: float | None = None,
                     liquid: LiquidProps | None = None, h_total: float | None = None,
                     md_end: float | None = None) -> Outflow:
     """Exit state and downward march for a gas rate (Mscf/d) and a liquid mass rate (lbm/s).
