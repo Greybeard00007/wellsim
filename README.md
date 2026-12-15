@@ -19,7 +19,7 @@ engineering software: review and approve its output before use.
 Needs Python 3.12 or newer.
 
 ```
-pip install -r requirements.txt
+pip install -r requirements-dev.txt     # app + test deps; requirements.txt is app only
 streamlit run streamlit_app.py          # http://localhost:8501
 python -m pytest                        # the default suite
 ```
