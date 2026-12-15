@@ -36,8 +36,8 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+from wellsim.core.constants import G_C
 
-G_C = 32.174
 N_MIN_CELLS = 100  # at least this many travel-time cells: 40 left the time-step check at 0.67% against 0.5%, 100 gives 0.42%
 
 

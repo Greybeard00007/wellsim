@@ -48,10 +48,10 @@ import numpy as np
 
 from wellsim.core.hydraulics import surge
 from wellsim.core.hydraulics.mud_pvt import mud_state
+from wellsim.core.constants import G_C
 
 __all__ = ["MotionProfile", "trip_stand_motion", "simulate", "wave_speed", "G_C"]
 
-G_C = 32.174
 DEFAULT_MUD_COMPRESSIBILITY = 3.0e-6  # 1/psi, MEMORY: water-based mud is about 3e-6, oil-based 4e-6 to 6e-6
 DEFAULT_WALL_COMPLIANCE = 1.0e-6  # 1/psi, MEMORY: casing and formation give, order of magnitude
 WAVE_TOL = 0.03  # largest wave-speed adjustment of a LONG reach

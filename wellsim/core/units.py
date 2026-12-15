@@ -41,6 +41,8 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from wellsim.core.constants import FT3_PER_BBL, LBM_PER_FT3_PER_PPG, P_EXIT_DEFAULT
+
 __all__ = [
     "UnitError",
     "Unit",
@@ -54,22 +56,7 @@ __all__ = [
     "from_internal",
     "parse_quantity",
     "coerce",
-    "PSI_PER_PPG_FT",
-    "PSI_PER_PPG_FT_EXACT",
-    "MUD_PSI_FT_PER_LBM_FT3",
 ]
-
-# Hydrostatic gradient per ppg (audit S1, owner's decision 2026-12-15). Every figure in ppg
-# converts to psi with 0.052, the rig-standard kill-sheet constant: EMWs (LOT/FIT, pore and
-# fracture gradients, kick intensity, ECD/EMW read-outs, margins) and the hydrostatic of a
-# drilling-mud or kill-fluid column, so a hand calc on a kill sheet reproduces the result.
-# Mud and kill-fluid columns are integrated from density in lbm/ft3 (mass, PVT and friction stay
-# on the exact 7.480519480 lbm/ft3 per ppg); their gravity term is rho * MUD_PSI_FT_PER_LBM_FT3,
-# i.e. rho / 143.86 in place of rho / 144. Gas, formation-liquid and multiphase production
-# columns are not mud weights and keep the physical rho / 144 (PSI_PER_PPG_FT_EXACT per ppg).
-PSI_PER_PPG_FT = 0.052
-PSI_PER_PPG_FT_EXACT = 7.480519480 / 144.0
-MUD_PSI_FT_PER_LBM_FT3 = PSI_PER_PPG_FT / 7.480519480
 
 
 class UnitError(ValueError):
@@ -118,7 +105,7 @@ def normalize_unit(unit: str | None) -> str:
 # --- conversion constants (exact or NIST) -------------------------------------
 
 _PSI_PER_ATM = 14.695950
-_PSIG_OFFSET = 14.7  # gauge -> absolute; matches the 14.7 psia default exit pressure
+_PSIG_OFFSET = P_EXIT_DEFAULT  # gauge -> absolute; the 14.7 psia default exit pressure
 _PSI_PER_BAR = 14.503773773
 _PSI_PER_KPA = 0.14503773773
 _FT_PER_M = 1.0 / 0.3048
@@ -126,8 +113,8 @@ _IN_PER_MM = 1.0 / 25.4
 _M3_PER_BBL = 0.158987294928
 _BBL_PER_M3 = 1.0 / _M3_PER_BBL
 _FT3_PER_M3 = _FT_PER_M**3
-_FT3_PER_BBL = 5.614583333
-_LBM_PER_FT3_PER_PPG = 7.480519480
+_FT3_PER_BBL = FT3_PER_BBL
+_LBM_PER_FT3_PER_PPG = LBM_PER_FT3_PER_PPG
 _LBM_PER_FT3_PER_KG_PER_M3 = 0.062427960576
 _HP_PER_KW = 1.341022090
 _RANKINE_OFFSET = 459.67

@@ -11,7 +11,7 @@ from typing import Annotated, Literal, Optional, Union
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from wellsim.core.units import PSI_PER_PPG_FT
+from wellsim.core.constants import PSI_PER_PPG_FT
 from wellsim.cases.quantities import (
     Compressibility,
     Diameter,
@@ -30,13 +30,13 @@ from wellsim.cases.quantities import (
     Time,
     Viscosity,
 )
+from wellsim.core.constants import LBM_PER_FT3_PER_PPG
 
 STEEL_ROUGHNESS_IN = 0.0018  # commercial steel, inches (0.00015 ft)
 OPEN_HOLE_ROUGHNESS_IN = 0.05
 MIN_KILL_FLUID_PPG = 6.0   # below diesel; anything lower is a units mistake
 MAX_KILL_FLUID_PPG = 25.0  # above the heaviest practical mud; lbm/ft3 values start at ~50
 _DEPTH_TOL_FT = 0.01
-LBM_PER_FT3_PER_PPG = 7.480519480  # 231 in3/gal x 1728 in3/ft3 inverse; matches core/units.py
 
 
 class WellsimModel(BaseModel):

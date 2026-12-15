@@ -28,7 +28,7 @@ import math
 import time
 from typing import Any
 
-from wellsim.core.units import PSI_PER_PPG_FT
+from wellsim.core.constants import PSI_PER_PPG_FT
 
 __all__ = ["run", "SHOE_CRITERION", "static_hold_mud_weight_ppg", "format_report"]
 

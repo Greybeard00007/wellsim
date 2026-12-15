@@ -108,6 +108,7 @@ from wellsim.core.pvt.real_gas_thermo import J_FT_LBF_PER_BTU as J, T_REF, entro
 from wellsim.core.vlp.area_change import AreaChange, AreaChangeNotEvaluable, P_FLOOR, crane_contraction_coefficient
 from wellsim.core.vlp.holdup import holdup
 from wellsim.core.vlp.march import InternalChoke, MarchResult, SupersonicError, march
+from wellsim.core.constants import FT3_PER_BBL
 
 if TYPE_CHECKING:
     from wellsim.cases.schema import Case, Liquid
@@ -124,7 +125,6 @@ NAME = "two_phase_drift_flux"
 DEFAULT_C_L_FT_S = 4900.0  # owner's default; water at ambient is about 4,860 ft/s (MEMORY)
 CLOSURE = holdup  # the holdup closure; tests swap in a no-slip closure to check the momentum identity
 _FT3_PER_GAL = 0.133680556
-_FT3_PER_BBL = 5.614583
 
 
 def liquid_mass_rate_gpm(q_gpm: float, rho_l: float) -> float:
@@ -134,7 +134,7 @@ def liquid_mass_rate_gpm(q_gpm: float, rho_l: float) -> float:
 
 def liquid_mass_rate_stbd(q_stbd: float, rho_l: float) -> float:
     """lbm/s from stb/d at the liquid density (lbm/ft3); no shrinkage (rho_l is constant)."""
-    return q_stbd * _FT3_PER_BBL / 86400.0 * rho_l
+    return q_stbd * FT3_PER_BBL / 86400.0 * rho_l
 
 
 @dataclass(frozen=True)

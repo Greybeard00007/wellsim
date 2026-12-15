@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from wellsim.core.units import PSI_PER_PPG_FT
+from wellsim.core.constants import PSI_PER_PPG_FT
 
 from wellsim.ui import views as V
 
