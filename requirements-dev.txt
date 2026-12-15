@@ -1,0 +1,4 @@
+# Runtime plus test dependencies, for running the suite.
+-r requirements.txt
+pypdf==6.21.4
+pytest==9.1.1

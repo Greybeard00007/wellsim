@@ -8,16 +8,26 @@ version = "0.0.1"
 description = "Well control and drilling hydraulics: blowout, dynamic kill, swab/surge, MPD, procedures"
 readme = "README.md"
 requires-python = ">=3.12"
+# Floors only: uv.lock pins the exact tested versions (with hashes).
 dependencies = [
-    "numpy",
-    "scipy",
+    "numpy>=2",
     "pydantic>=2",
-    "PyYAML",
+    "PyYAML>=6",
 ]
 
 [project.optional-dependencies]
-ui = ["streamlit", "altair", "pandas", "matplotlib", "reportlab"]
-dev = ["pytest", "pypdf"]
+ui = [
+    "streamlit>=1.68",
+    "altair>=5",
+    "pandas>=2",
+    "matplotlib>=3.8",
+    "reportlab>=4",
+    "pillow>=13",  # security floor: Pillow 12.x has open advisories
+]
+dev = [
+    "pytest>=8",
+    "pypdf>=6.21.1",  # test-only (reads generated PDFs); security floor
+]
 
 [tool.setuptools.packages.find]
 include = ["wellsim*"]
