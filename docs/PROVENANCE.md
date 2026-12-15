@@ -926,3 +926,13 @@ No number moved: the restyle changes how results are drawn, never what is comput
 | Test / item | Value | Tag | Notes |
 |---|---|---|---|
 | area_change :: test_isentropic_step_at_zero_flow_is_the_inlet_state | w = 0 returns p_in and Mach 0 exactly, T to 1e-6, both area directions | COMPUTED | found by the Linux (Docker) run: test_solver::test_static_warnings failed there because the bracket sat on a residual of 0.0 (Windows) or 1e-16 (Linux); the Windows numbers are unchanged bit for bit, Linux now agrees to 1e-15 |
+
+## Audit fixes (15 Dec 2026)
+
+Behaviour checks added with the MUST FIX audit items. None compares against a physics value.
+
+| Test | What | Tag | Note |
+|---|---|---|---|
+| relief_well :: test_geothermal_bound_runs_and_brackets_the_reported_rate | `geothermal_bound: true` runs to a kill rate at or above the reported one | COMPUTED | `-m slow`. Was a NameError (`q_hot`, removed in rw-3). rw_wgr: 27.9824 against the reported 26.3647 bbl/min. rw-2 recorded 27.9771 for the same bound from a different warm start: 0.02% apart, inside the 1% search tolerance. |
+| black_oil_m4 :: test_every_black_oil_result_says_it_is_unvalidated | the G3-not-run warning leads every black-oil result and is absent from gas results | COMPUTED | |
+| mc_limits :: all | public demo caps, one-run lock, stale-lock expiry, pruning, runner re-check | COMPUTED | No physics. |
