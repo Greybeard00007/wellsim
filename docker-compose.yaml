@@ -7,6 +7,10 @@ services:
     ports:
       - "8081:8080"  # Nginx Proxy Manager forwards wellsim.kcklayton.com here (tailnet only)
     restart: unless-stopped
+    environment:
+      # Public demo: Monte Carlo capped at 200 samples on one worker, one run at a time,
+      # runs older than a day deleted (wellsim/ui/mc_limits.py). Remove for full-size runs.
+      WELLSIM_PUBLIC_DEMO: "1"
     # Limits keep a long calculation from starving the other services on the host.
     cpus: 2.0
     mem_limit: 6g
