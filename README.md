@@ -35,7 +35,7 @@ What each part has been checked against. The full record, with a tag on every ex
 Needs Python 3.12 or newer.
 
 ```
-pip install -r requirements.txt
+pip install -r requirements-dev.txt     # app + test deps; requirements.txt is app only
 streamlit run streamlit_app.py          # http://localhost:8501
 python -m pytest                        # the default suite
 ```
