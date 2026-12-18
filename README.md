@@ -14,6 +14,8 @@ Every number the model reports is traced to a public source or a derivation
 (`docs/PROVENANCE.md`); assumptions are reported as warnings, never applied silently. This is
 engineering software: review and approve its output before use.
 
+**Live demo:** **[wellsim.kirkkeel.com](https://wellsim.kirkkeel.com)** runs the web app.
+
 ## Validation status
 
 What each part has been checked against. The full record, with a tag on every expected value
