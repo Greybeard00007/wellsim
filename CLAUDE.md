@@ -1,5 +1,7 @@
 # wellsim: briefing for a fresh session
 
+> **Read `AGENTS.md` first** for shared agent rules and the mandatory **Handoff rule** (keep `docs/HANDOFF.md` current after every step; run `/handoff` when asked).
+
 ## Purpose
 
 Personal steady-state blowout-rate and dynamic-kill simulator (Stage 1 spec in
