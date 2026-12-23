@@ -15,7 +15,11 @@ import streamlit as st
 from wellsim.ui.state import case_to_yaml, case_from_yaml_text, list_examples, load_example_dict, validate
 
 ASSETS = Path(__file__).parent / "wellsim" / "ui" / "assets"
-st.set_page_config(page_title="wellsim", page_icon=str(ASSETS / "icon.svg"), layout="wide")
+st.set_page_config(
+    page_title="WellSim — Blowout & Dynamic Kill — Kirk Keel",
+    page_icon=str(ASSETS / "icon.svg"),
+    layout="wide",
+)
 st.logo(str(ASSETS / "logo.svg"), icon_image=str(ASSETS / "icon.svg"), size="large")
 
 DEFAULT_EXAMPLE = "dry_gas_vertical.yaml"
@@ -61,6 +65,7 @@ page = st.navigation(
 )
 
 with st.sidebar:
+    st.caption("Blowout & Dynamic Kill · Kirk Keel")
     case = st.session_state.case
     _, errors = validate(case)
     st.caption("Current case")
