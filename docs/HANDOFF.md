@@ -31,4 +31,4 @@ Update the WellSim browser page title and sidebar branding to "WellSim — Blowo
 - Portfolio consolidation plan with `Wells_Suite`.
 
 ## Do Not Touch
-- `origin` remote pushes to mastermind (`100.94.72.122:git/well_control_suite.git`, which runs a post-receive Docker rebuild hook); do not push feature branches to `origin`.
+- `origin` remote pushes to mastermind (the private server, which runs a post-receive Docker rebuild hook); do not push feature branches to `origin`.
