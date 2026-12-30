@@ -1,3 +1,6 @@
+> **This project is now part of Wells Suite** — [https://wells.kirkkeel.com](https://wells.kirkkeel.com) (public repository link to be added).
+> Active development continues in Wells Suite; this standalone repository is kept for reference.
+
 # wellsim
 
 Well control and drilling hydraulics, in one modelling system with a web app and professional
